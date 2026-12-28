@@ -55,6 +55,8 @@ Each row reports mean tokens and seconds per primary request, followed by succes
 
 The compiler received the original owner text. The shared 45-word instruction appeared in the outer system message, outside the compiler's own task analysis. That distinction matters. For N17 the compiler asked for an operating plan, unit economics, a decision gate and more, while the owner asked for a cheap test. Only 9 of 17 G and 11 of 17 H open responses stayed below 45 words, against 16 of 17 for A. G reached the token cap on N17–N20 and N24. H reached it on N07, N18, N19 and N24. These are measurements of short answers on a single local model. Longer deliverables, other models and later revisions need independent evaluation.
 
+A [separate diagnostic](intelligence-revision.md#what-changed-when-the-compiler-saw-the-output-limit) exposed the same 45-word limit to the compiler. Primary strict passes rose to 16 with 30.1% fewer tokens versus G. Second-seed results worsened. These 28 additional calls are excluded from the original trial.
+
 ## What worked and what failed
 
 - **Grounding.** On N17 the compiler response invented a shop, a $150 weekly rental and verification by email. The candidate declined to devise a test. The base response proposed free trials where the route required four paying shops. The reviewer rejected all eight. On N24 the full response invented a buyer's prior workaround. The candidate supplied unsupported dates and a cost ceiling.

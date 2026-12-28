@@ -1,6 +1,8 @@
 # RunOrgs Intelligence
 
-**Engineering report for the local desktop build** · [Employee assignments](intelligence-demonstrations.md) · [Paired evaluations](intelligence-benchmark.md) · [Authoring guide](intelligence-authoring.md) · [Progress log](intelligence-progress.md)
+For the latest implementation and results see the [revised engineering report](intelligence-revision.md) and [RunOrgs Bench](runorgs-bench.md). The setup below also applies to the new controls. The test results, screenshots and limitations in this document describe the earlier build.
+
+**Original engineering report for the local desktop build** · [Employee assignments](intelligence-demonstrations.md) · [Paired evaluations](intelligence-benchmark.md) · [Authoring guide](intelligence-authoring.md) · [Progress log](intelligence-progress.md)
 
 RunOrgs can take a short owner request, build an assignment specific to that employee and company, carry it through Hermes, check the result and retain approved feedback. The most complete workflow in this release is a local website with a real file, responsive browser checks, owner review and versioned edits. Business planning produces reviewable proposals. The experiments below found failures in factual grounding, scope and arithmetic, including some that automated checks missed.
 

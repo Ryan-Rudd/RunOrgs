@@ -14,6 +14,8 @@ For persistent Linux computers, see [setup and verification](computers.md). Choo
 
 Open an assignment to inspect requirements, evidence, checks and feedback. The [employee walkthroughs](intelligence-demonstrations.md) show full assignments, including failed attempts. See [how to contribute a playbook or import a skill](intelligence-authoring.md) and [the paired benchmark](intelligence-benchmark.md).
 
+The [revised engineering report](intelligence-revision.md) covers the experience library, alternatives, review checks, approval and versioning. See [recorded employee runs](intelligence-revised-demonstrations.md), [RunOrgs Bench](runorgs-bench.md), [independent quality tests](intelligence-quality.md), [blinded comparisons](intelligence-comparison.md) and [prompt optimization](intelligence-optimization.md).
+
 ## Run locally
 
 Use Node.js 24, npm, and a graphical desktop. An initial network connection is needed to install dependencies and the Electron binary. Run these commands in the repository root.

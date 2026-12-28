@@ -63,12 +63,15 @@ Ask a live employee **“Should we lower our monthly subscription from $99 to $6
 - In **Intelligence**, record evidence, decisions and experiments. Approve a correction or preference for one conversation, employee, department or company.
 - In an employee’s **Expertise** tab, choose relevant packs and playbooks. **Settings → Intelligence** controls context, evaluation and optional revision attempts.
 - Ask a designer with file permission to build a local website. Inspect the responsive screenshots, review the file and save the HTML. The inquiry form saves a draft locally. Publication and lead delivery stay with you.
+- Open **Assignment details** for the approaches considered, relevant examples, model settings and quality checks. The **Library** includes 23 sourced cases, 20 worked comparisons and 10 industry guides. Prompt changes must qualify in a local trial before the owner can activate them.
 
-[![The live desktop shows a local website assignment, Chrome checks and a file the owner can save.](docs/media/intelligence/website-inspection.png)](docs/intelligence.md)
+[![An actual RunOrgs desktop assignment with an inspected workshop website and a local download](docs/media/judgment/native/website-inspection.png)](docs/intelligence-revision.md)
 
-We tested the service with Hermes, local Qwen and Chrome. The [benchmark](docs/intelligence-benchmark.md) found a tie on the first 100 held-out tasks. A revised compiler passed 26 of 32 fresh tasks against 20 for the baseline, using 25% more tokens. Review factual claims and proposed decisions before acting.
+[Try the local roofing draft](docs/media/judgment/B.html) · [See the exact button edit](docs/media/judgment/F-mobile.jpg) · [Compare a fresh site after feedback](docs/media/judgment/G2-desktop.jpg)
 
-[Engineering report and setup](docs/intelligence.md) · [Employee runs and deliverables](docs/intelligence-demonstrations.md) · [Contribute a method](docs/intelligence-authoring.md)
+**What we measured.** Hermes and Chrome produced a working local website. The exact label edit and style change needed no model calls. On 24 new short tasks, [RunOrgs Bench](docs/runorgs-bench.md) recorded 16 strict passes for the base model and 13 for the full compiler. Passing the same length limit to the compiler in a [separate replay](docs/intelligence-revision.md#what-changed-when-the-compiler-saw-the-output-limit) brought it to 16 passes. The [earlier paired study](docs/intelligence-benchmark.md) had different results on a different task set. Review business claims before acting, especially when the model supplies numbers or describes buyer interest.
+
+[Engineering report](docs/intelligence-revision.md) · [Setup](docs/intelligence.md#try-it-in-a-live-company) · [Employee runs and deliverables](docs/intelligence-revised-demonstrations.md) · [Prompt trials](docs/intelligence-optimization.md) · [Contribute a method](docs/intelligence-authoring.md)
 
 ## From a request to a draft
 
