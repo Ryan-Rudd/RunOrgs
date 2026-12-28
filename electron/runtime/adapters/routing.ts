@@ -101,7 +101,8 @@ export function selectRuntime(
   let reason: string = source
   if (preference === 'auto') {
     const lowMemory = freemem() < 1024 ** 3
-    const shortDeadline = (input.deadline !== undefined && input.deadline - Date.now() <= 60_000) ||
+    const shortDeadline =
+      (input.deadline !== undefined && input.deadline - Date.now() <= 60_000) ||
       /\b(quickly|urgent|right away|immediately|asap)\b/i.test(input.text)
     const compact = runtimeQuality === 'fast' || lowMemory || shortDeadline
     const demanding =
