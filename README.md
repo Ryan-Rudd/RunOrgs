@@ -51,7 +51,7 @@ npm run workstation:build -- runorgs runorgs-development alpine
 npm run workstation:verify -- runorgs runorgs-development alpine
 ```
 
-In a live company, open **Computers → Linux desktops** and enable **Allow Hermes desktop actions**. Choose **Wake computer** or select **Use desktop** on an assignment. Take control to sign in privately, edit a document or review a handoff. Return control when the employee can continue.
+In a live company, open **Computers → Linux desktops** and enable **Allow Hermes desktop actions**. Choose **Start computer** or select **Use desktop** on an assignment. Take control to sign in privately, edit a document or review a handoff. Return control when the employee can continue.
 
 <details>
 <summary>See hiring, desktop control, applications and resource management in the native app</summary>
@@ -65,6 +65,10 @@ In a live company, open **Computers → Linux desktops** and enable **Allow Herm
 | [![Owner controlling a live desktop](docs/media/workstation-takeover.png)](docs/media/workstation-takeover.png) | [![Application inventory and controls](docs/media/workstation-applications.png)](docs/media/workstation-applications.png) |
 | **Resource usage** | **Computer lifecycle** |
 | [![Measured resource usage](docs/media/workstation-resources.png)](docs/media/workstation-resources.png) | [![Lifecycle and recent operations](docs/media/workstation-lifecycle.png)](docs/media/workstation-lifecycle.png) |
+| **Hermes handoff approval** | **Writer document after restart** |
+| [![Owner reviewing the researcher's spreadsheet before sharing](docs/media/workstation-hermes-handoff.png)](docs/media/workstation-hermes-handoff.png) | [![Recipient reopening the saved draft in Writer](docs/media/workstation-hermes-writer.png)](docs/media/workstation-hermes-writer.png) |
+
+See the [TypeScript build](docs/media/workstation-build.png), [saved Calc edit](docs/media/workstation-saved-edit.png) and [Text Diff comparison](docs/media/workstation-text-diff.png) from the [employee software checks](docs/workstation-requests.md).
 
 </details>
 
