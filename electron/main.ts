@@ -16,6 +16,7 @@ import {
   type IpcMainInvokeEvent,
 } from 'electron'
 import { RuntimeHost } from './runtime/host'
+import { readIntegration } from './runtime/integration'
 import { DesktopVault } from './runtime/desktopVault'
 import { usesHermes } from '../src/operations/execution'
 import { isAbsolute, join } from 'node:path'
@@ -319,6 +320,32 @@ async function revealCredential(win: BrowserWindow, ref: unknown) {
 }
 
 function installBridge() {
+  ipcMain.handle('integration-read', (event, data: unknown) => {
+    const win = source(event)
+    const current = () => {
+      if (process.env.RUNORGS_REMOTE_HOST || win !== primary || win.isDestroyed() || source(event) !== win)
+        throw Error('Use the primary window with a local service.')
+      return repository().load()
+    }
+    return readIntegration(data, current, credentials, async (provider, company, scope) => {
+      const label = (value: string) => value.replace(/[\p{Cc}\p{Cf}]/gu, ' ').slice(0, 150)
+      const request =
+        provider === 'GitHub'
+          ? 'Send the repository name to api.github.com and read public metadata without credentials.'
+          : provider === 'Vercel'
+            ? 'Use this Vault token at api.vercel.com to list up to ten project names in its default scope.'
+            : 'Use this restricted test key at api.stripe.com to read test balances only.'
+      const choice = await dialog.showMessageBox(win, {
+        type: 'question',
+        message: 'Allow one read from ' + provider + '?',
+        detail: [label(company), label(scope), '', request, 'No ongoing access will be granted.'].join('\n'),
+        buttons: ['Cancel', 'Allow once'],
+        defaultId: 0,
+        cancelId: 0,
+      })
+      return choice.response === 1
+    })
+  })
   ipcMain.handle('computer-vault', (event, data: unknown) => {
     const win = source(event)
     if (win !== primary) throw Error('Use the main RunOrgs window.')

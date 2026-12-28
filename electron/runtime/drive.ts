@@ -61,6 +61,7 @@ const command = z.discriminatedUnion('action', [
     name,
     content: z.string(),
     ownerId: identity.optional(),
+    privateOnly: z.literal(true).optional(),
   }),
   z.strictObject({ action: z.literal('copy'), id, name, expectedVersion: revision }),
   z.strictObject({ action: z.literal('restore'), id, version: revision, expectedVersion: revision }),
@@ -237,6 +238,8 @@ export class CompanyDrive {
           .filter((f): f is DriveFile => !!f && f.name.normalize('NFKC').toLowerCase().includes(query)),
       }
     }
+    if (c.action === 'put' && c.privateOnly && (actor !== null || c.ownerId !== undefined))
+      throw Error('This write requires a private company file.')
     if (c.action === 'put' && !c.id) {
       if (c.expectedVersion !== undefined) throw Error('A new file cannot specify a prior version.')
       if (c.ownerId && (employee || !org.employees.some((e) => e.id === c.ownerId && !e.archived)))
@@ -282,6 +285,10 @@ export class CompanyDrive {
             .all(file.id) as DriveActivity[],
         }
       case 'put':
+        // Grants can change without incrementing the file version. Recheck
+        // privacy inside this same transaction before writing a new revision.
+        if (c.privateOnly && (file.ownerId !== null || file.grants.length))
+          throw Error('The file is no longer private. Choose a different name.')
         requireAccess(file, 'edit')
         if (file.name !== c.name) requireAccess(file, 'manage')
         if (c.ownerId !== undefined || c.expectedVersion === undefined)

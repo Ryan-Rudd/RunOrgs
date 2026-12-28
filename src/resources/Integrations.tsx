@@ -1,4 +1,5 @@
 import { usesHermes } from '../operations/execution'
+import { OwnerTools } from './connectors/OwnerTools'
 import { RuntimeConnections } from './RuntimeConnections'
 import { services } from '../services'
 import { useState } from 'react'
@@ -81,7 +82,7 @@ export function Integrations() {
     })
   }
   return (
-    <PageView title="Integrations">
+    <PageView title="Integrations" actions={usesHermes(org) ? <OwnerTools key={org.id} org={org} /> : undefined}>
       <Connections value={org.integrations} onChange={save} org={org} full />
     </PageView>
   )

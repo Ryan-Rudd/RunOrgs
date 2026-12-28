@@ -1,3 +1,4 @@
+import type { IntegrationRead, IntegrationResponse } from './runtime/integration'
 import type { Patch } from 'immer'
 import type { Workspace } from '../src/model'
 import type { ComputerVaultRequest, ComputerVaultResult } from './runtime/desktopVault'
@@ -14,6 +15,7 @@ export interface DesktopInfo {
 }
 
 export interface Desktop {
+  readIntegration?(request: IntegrationRead): Promise<IntegrationResponse>
   computerVault(request: ComputerVaultRequest): Promise<ComputerVaultResult>
   runtime(method: string, payload?: unknown): Promise<unknown>
   platform: string
