@@ -162,32 +162,37 @@ export function computerReview(a: Approval) {
   }
   if (d.kind !== 'desktopResearch' || !(d.signIn || d.interactive || d.resumeBrowser)) return
   const hosts = typeof d.hosts === 'string' ? d.hosts.split(',').map((host) => host.trim()) : []
+  const access = ' All apps on this desktop can use public HTTPS temporarily, subject to network rules.'
   if (d.resumeBrowser && d.returnedPage)
     return {
       title: 'Read current page',
       hosts,
       notice:
-        'You took control of Firefox. Allow the configured model to read the current page and continue on the listed sites. Close sensitive screens first.',
+        'You took control of Firefox. Allow the configured model to read the current page and continue on the listed sites. Close sensitive screens first.' +
+        access,
     }
   if (d.resumeBrowser === true)
     return {
       title: 'Read after sign-in',
       hosts,
       notice:
-        'Allow the configured model to read text from the signed-in page. This can include private account information. Close sensitive screens first.',
+        'Allow the configured model to read text from the signed-in page. This can include private account information. Close sensitive screens first.' +
+        access,
     }
   if (d.signIn === true)
     return {
       title: 'Open Firefox for private sign-in',
       hosts,
       notice:
-        'Allow this site for up to 15 minutes. Check the address in Firefox and enter credentials only in private control. Return control to continue.',
+        'Open the sign-in page for up to 15 minutes. Check the address in Firefox and enter credentials only in private control. Return control to continue.' +
+        access,
     }
   return {
     title: 'Browse in Firefox',
     hosts,
     notice:
-      'Allow clicks, scrolling and searches on these sites for this task. The configured model can read public page text.',
+      'Allow clicks, scrolling and searches on these sites for this task. The configured model can read public page text.' +
+      access,
   }
 }
 

@@ -46,6 +46,86 @@ const apps = {
   pdf: 'PDF viewer',
   archive: 'Archive manager',
 } as const
+function PrivateSignIn({
+  orgId,
+  employeeId,
+  lease,
+  taskId,
+  origin,
+}: {
+  orgId: string
+  employeeId: string
+  lease: string
+  taskId: string
+  origin: string
+}) {
+  const [notice, setNotice] = useState('')
+  const sent = useRef(false)
+  return (
+    <form
+      className="ro-private-login"
+      autoComplete="off"
+      onSubmit={async (event) => {
+        event.preventDefault()
+        if (sent.current) return
+        sent.current = true
+        const form = event.currentTarget
+        const fields = new FormData(form)
+        form.reset()
+        setNotice('Submitting privately…')
+        try {
+          const ok = await window.desktop?.privateLogin?.(
+            orgId,
+            employeeId,
+            String(fields.get('password')),
+            lease,
+            {
+              origin,
+              taskId,
+              username: String(fields.get('username')),
+            },
+          )
+          setNotice(
+            ok
+              ? 'Submitted. Check the website before returning control.'
+              : 'Check the website and finish signing in on the desktop.',
+          )
+        } catch {
+          setNotice('Check the website and finish signing in on the desktop.')
+        }
+      }}
+    >
+      <strong>Sign in to {origin}</strong>
+      {notice ? (
+        <span role="status">{notice}</span>
+      ) : (
+        <>
+          <input
+            name="username"
+            aria-label="Website username"
+            placeholder="Email or username"
+            required
+            autoComplete="off"
+            maxLength={320}
+          />
+          <input
+            name="password"
+            aria-label="Website password"
+            placeholder="Password"
+            required
+            type="password"
+            autoComplete="new-password"
+            maxLength={1024}
+          />
+          <button className="primary" type="submit">
+            Sign in
+          </button>
+          <small>Sent directly to this website in Firefox. Kept out of chat and model prompts.</small>
+        </>
+      )}
+    </form>
+  )
+}
 function Instruction({ org, person, disabled }: { org: Org; person: Employee; disabled: boolean }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -348,6 +428,20 @@ export function DesktopPanel({
           <span className="grow">
             Private input · Complete MFA manually.{login && ' Close sensitive screens before returning control.'}
           </span>
+          {remote === false &&
+            !secondary &&
+            !detached &&
+            window.desktop?.privateLogin &&
+            login?.desktop?.loginOrigin && (
+              <PrivateSignIn
+                key={lease + login.id}
+                orgId={org.id}
+                employeeId={person.id}
+                lease={lease}
+                taskId={login.id}
+                origin={login.desktop.loginOrigin}
+              />
+            )}
           {remote === false && !secondary && !detached && window.desktop?.computerVault && (
             <PrivateLogin key={lease} orgId={org.id} employeeId={person.id} lease={lease} />
           )}

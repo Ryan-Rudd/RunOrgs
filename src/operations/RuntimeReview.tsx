@@ -537,7 +537,7 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
                 : a.data.body}
             </div>
           ))}
-        {!!scope?.hosts.length && !block && <p dir="ltr">Allowed sites · {scope.hosts.join(', ')}</p>}
+        {!!scope?.hosts.length && !block && <p dir="ltr">Employee navigation · {scope.hosts.join(', ')}</p>}
         {known && (
           <small className="ops-notice">
             <ShieldCheck />

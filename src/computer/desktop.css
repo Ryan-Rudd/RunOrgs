@@ -201,3 +201,19 @@
     gap: 2px;
   }
 }
+.ro-private-login {
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  gap: 6px;
+  align-items: center;
+}
+.ro-private-login strong,
+.ro-private-login small {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.ro-private-login input {
+  min-width: 0;
+  flex: 1 1 130px;
+}

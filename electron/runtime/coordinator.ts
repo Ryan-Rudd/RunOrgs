@@ -1047,7 +1047,9 @@ export class Coordinator {
             }
           : {}),
         ...(p.action === 'desktopApp' && p.frameReview ? { frameReview: true } : {}),
-        ...(p.action === 'desktopResearch' && p.signIn ? { signIn: true } : {}),
+        ...(p.action === 'desktopResearch' && p.signIn
+          ? { signIn: true, hosts: browserHosts(p.url, !p.interactive).join(', ') }
+          : {}),
         ...(this.readKey(j, p, stamp) ? { rememberRead: true } : {}),
       },
     }

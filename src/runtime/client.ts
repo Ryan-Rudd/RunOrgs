@@ -7,7 +7,7 @@ import type { LiveJob, Snapshot, Method, RuntimeId } from '../../electron/runtim
 export { live }
 export type { LiveJob }
 
-// A click in chat may open a viewer or target an already mounted one.
+// A chat handoff may open a viewer or target an already mounted one.
 // Keep this single-use request out of the workspace and every other window.
 type Visit = { orgId: string; employeeId: string; taskId: string; signIn: boolean; expires: number }
 const visits = create<{ current?: Visit }>(() => ({}))
@@ -39,9 +39,12 @@ function eligible(visit: Visit) {
     (!signIn || (!org.paused && !employee.paused && job.status === 'waiting' && job.desktop.stage === 'signin'))
   )
 }
-export function visitComputer(orgId: string, task: Task, signIn = false) {
+export function visitComputer(orgId: string, task: Task, signIn = false, automatic = false) {
   const current = { orgId, taskId: task.id, employeeId: task.employeeId, signIn, expires: Date.now() + 10_000 }
-  if (!eligible(current)) return toast('This session changed. Check the latest task before opening the computer.')
+  if (!eligible(current))
+    return automatic
+      ? undefined
+      : toast('This session changed. Check the latest task before opening the computer.')
   cancelVisit()
   viewComputer(current.employeeId)
   const off = useApp.subscribe(({ ws, locked }) => {
@@ -305,7 +308,8 @@ function project(o: Org, j: LiveJob, all: LiveJob[]) {
     })
 }
 export function reconcile(snapshot: Snapshot) {
-  const map = new Map((snapshot.full ? [] : changes.getState().jobs).map((j) => [j.id, j]))
+  const previous = changes.getState().jobs
+  const map = new Map((snapshot.full ? [] : previous).map((j) => [j.id, j]))
   for (const job of snapshot.jobs) map.set(job.id, job)
   const all = [...map.values()].sort((a, b) => a.created - b.created)
   changes.setState({ jobs: all, issue: '', connected: true })
@@ -359,6 +363,28 @@ export function reconcile(snapshot: Snapshot) {
       }
     }
   })
+  // Only open a newly requested handoff in the foreground conversation.
+  // Repeated snapshots must never reopen a dismissed panel or reclaim a lease.
+  const { ws, locked, modal, confirm } = useApp.getState()
+  const org = ws.orgs.find((o) => o.id === ws.active)
+  if (locked || modal || confirm || org?.page !== 'Chat' || typeof document === 'undefined' || document.hidden)
+    return
+  for (const job of snapshot.jobs) {
+    if (
+      job.orgId !== org.id ||
+      job.conversationId !== org.chatId ||
+      job.status !== 'waiting' ||
+      job.desktop?.stage !== 'signin' ||
+      previous.some((j) => j.id === job.id && j.status === 'waiting' && j.desktop?.stage === 'signin') ||
+      (org.panel && !org.computers.some((c) => c.id === org.computerId && c.employeeId === job.employeeId))
+    )
+      continue
+    const task = org.tasks.find((t) => t.id === job.id)
+    if (task) {
+      visitComputer(org.id, task, true, true)
+      break
+    }
+  }
 }
 
 export function startRuntime() {

@@ -12,10 +12,11 @@ export type Interactive = Browse | Scratch
 
 // Wikipedia's language portal submits to the selected language wiki. These
 // additional origins are disclosed in the same approval, never a wildcard.
-export function browserHosts(url: string) {
+export function browserHosts(url: string, signInOnly = false) {
   const host = browserUrl(url, undefined, true).hostname
+  if (signInOnly) return [host]
   return ['www.wikipedia.org', 'en.wikipedia.org', 'wikipedia.org'].includes(host)
-    ? [...new Set([host, 'www.wikipedia.org', 'en.wikipedia.org', 'upload.wikimedia.org', 'thumb.wikimedia.org'])]
+    ? [...new Set([host, 'www.wikipedia.org', 'en.wikipedia.org'])]
     : [host]
 }
 
@@ -213,7 +214,7 @@ export class ComputerLoop {
     const p = state.proposal
     if (p.action !== 'desktopResearch' || !adapter.browse)
       throw Error('This employee needs a graphical Firefox desktop.')
-    const hosts = p.signIn && !p.interactive ? [browserUrl(p.url, undefined, true).hostname] : browserHosts(p.url)
+    const hosts = browserHosts(p.url, !p.interactive)
     const employee = !!state.employeeSession
     const perform = async (action: GuestBrowserAction) => {
       check()
@@ -248,6 +249,8 @@ export class ComputerLoop {
       if (view.handoff) {
         if (view.handoff === 'restricted') throw Error('The page is outside the approved browsing scope.')
         j.desktop.stage = 'signin'
+        if (employee && action.op === 'signIn' && view.handoff === 'sign-in')
+          j.desktop.loginOrigin = new URL(action.url).origin
         j.status = 'waiting'
         j.summary = 'Private sign-in or verification needed. Return control when you’re done.'
         report('Paused for private input')

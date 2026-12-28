@@ -346,6 +346,15 @@ function installBridge() {
       return choice.response === 1
     })
   })
+  ipcMain.handle('private-login', async (event, orgId, employeeId, password, lease, login) => {
+    if (source(event) !== primary || !login || typeof login !== 'object') return false
+    try {
+      await runtime.privateInput(orgId, employeeId, password, lease, login)
+      return true
+    } catch {
+      return false
+    }
+  })
   ipcMain.handle('computer-vault', (event, data: unknown) => {
     const win = source(event)
     if (win !== primary) throw Error('Use the main RunOrgs window.')

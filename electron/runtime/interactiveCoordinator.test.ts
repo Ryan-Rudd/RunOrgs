@@ -219,6 +219,24 @@ describe('interactive employee browser', () => {
     expect(JSON.stringify(snapshot())).not.toContain('Private challenge details')
   })
 
+  it('keeps private sign-in navigation scoped to the requested site', async () => {
+    const url = 'https://www.instagram.com/accounts/login/'
+    browse.mockResolvedValueOnce(view('', { url, handoff: 'sign-in' }))
+    const id = assign('Open ' + url + ' so I can sign in.')
+    await reply({ action: 'desktopResearch', url, signIn: true })
+    const review = pending(id)
+    expect(review.data?.hosts).toBe('www.instagram.com')
+    await decide(review)
+    expect(browse).toHaveBeenCalledWith(
+      expect.anything(),
+      { op: 'signIn', url },
+      ['www.instagram.com'],
+      true,
+      expect.any(Function),
+    )
+    expect(job(id).desktop?.stage).toBe('signin')
+  })
+
   it('requires both private input and a second, task-specific approval before reading a signed-in page', async () => {
     browse
       .mockResolvedValueOnce(view('Must never reach the model', { url: login, handoff: 'sign-in' }))

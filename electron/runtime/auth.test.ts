@@ -208,3 +208,39 @@ it('lists only visible account models in priority order without aliases or crede
     codexModels(root, '/trusted', signal, async () => new Response('fixture-access', { status: 403 })),
   ).rejects.toThrow('Could not load ChatGPT models')
 })
+
+it('refreshes rejected device credentials once and filters the refreshed token from the catalog', async () => {
+  const credentials = (apiKey: string) => ({
+    ok: true,
+    output: JSON.stringify({ state: 'connected', apiKey, baseUrl: 'https://chatgpt.com/backend-api/codex' }),
+  })
+  run
+    .mockResolvedValueOnce(credentials('old-key'))
+    .mockResolvedValueOnce(credentials('old-key'))
+    .mockResolvedValueOnce(credentials('new-key'))
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response('', { status: 401 }))
+    .mockResolvedValueOnce(Response.json({ models: [{ slug: 'available' }, { slug: 'new-key' }] }))
+  await expect(codexModels(root, '/trusted', new AbortController().signal, request)).resolves.toEqual([
+    'available',
+  ])
+  expect(run.mock.calls.map((call) => call[1].at(-1))).toEqual(['resolve', 'resolve', 'refresh'])
+  expect(request.mock.calls[1][1]?.headers).toMatchObject({ Authorization: 'Bearer new-key' })
+})
+
+it('stops after one retry when the account still rejects authentication', async () => {
+  run.mockResolvedValue({
+    ok: true,
+    output: JSON.stringify({
+      state: 'connected',
+      apiKey: 'fixture',
+      baseUrl: 'https://chatgpt.com/backend-api/codex',
+    }),
+  })
+  const request = vi.fn(async () => new Response('', { status: 401 }))
+  await expect(codexModels(root, '/trusted', new AbortController().signal, request)).rejects.toThrow(
+    'sign-in expired',
+  )
+  expect(request).toHaveBeenCalledTimes(2)
+})

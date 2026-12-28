@@ -4,7 +4,7 @@ An employee’s Linux computer starts offline. Enable only the websites the job 
 
 ## Choose the sites
 
-Open **Computer settings → Network**. Select the company to set the upper limit for every employee. Select an individual to narrow it. Choosing **Inherit** removes the employee restriction. Disabling the employee’s browsing permission closes guest access. A missing company rule means offline.
+Open **Computer settings → Network**. Select the company to set the upper limit for every employee. Select an individual to narrow it. Choosing **Inherit** removes the employee restriction. Disabling the employee’s browsing permission closes guest access. With no company rule, the computer stays offline except during a permitted interactive browser task or private sign-in. These sessions temporarily enable public HTTPS for the entire guest, including background apps and third-party assets. Employee navigation stays limited to the approved sites. Explicit restrictions still apply.
 
 | Mode | What can connect |
 | --- | --- |

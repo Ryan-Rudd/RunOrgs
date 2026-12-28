@@ -235,10 +235,16 @@ export class RuntimeHost {
   changed() {
     if (this.saved || this.retry || this.read()?.orgs.some(usesHermes)) void this.sync().catch(() => {})
   }
-  async privateInput(orgId: string, employeeId: string, password: string, lease: string) {
+  async privateInput(
+    orgId: string,
+    employeeId: string,
+    password: string,
+    lease: string,
+    login?: { origin: string; username: string; taskId: string },
+  ) {
     if (this.remote || this.read()?.prefs.locked) throw Error('Unlock a local workspace to enter private values.')
     await this.sync()
-    await this.rpc('privateInput', { orgId, employeeId, password, lease })
+    await this.rpc('privateInput', { orgId, employeeId, password, lease, login })
   }
   async request(win: BrowserWindow, primary: boolean, input: unknown, payload: unknown) {
     const method = z.enum(methods).parse(input)

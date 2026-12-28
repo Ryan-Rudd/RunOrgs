@@ -129,7 +129,7 @@ it('watches the current task and shows only its confirmed steps without exposing
   expect(screen.queryByRole('button', { name: 'Watch computer' })).toBeNull()
 })
 
-it('takes private control from chat with one click, requires return confirmation and continues the same job', async () => {
+it('takes private control from chat automatically, requires return confirmation and continues the same job', async () => {
   edit((o) => {
     o.settings.employeeDesktop = true
   })
@@ -172,7 +172,6 @@ it('takes private control from chat with one click, requires return confirmation
     </Tooltip.Provider>,
   )
   expect((screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement).disabled).toBe(true)
-  fireEvent.click(screen.getByRole('button', { name: 'Take control privately' }))
   await screen.findByText(/Complete MFA manually/)
   expect(runtime).toHaveBeenCalledWith('computer', {
     orgId: 'org',
@@ -205,13 +204,29 @@ it('takes private control from chat with one click, requires return confirmation
   expect(runtime.mock.calls.filter(([, d]) => d?.op === 'take')).toHaveLength(1)
 })
 
-it('drops an unclaimed sign-in click when the owner navigates away', async () => {
+it('does not open a background sign-in or reopen a dismissed sign-in on refresh', () => {
+  edit((o) => {
+    o.settings.employeeDesktop = true
+  })
+  const turn = job({ status: 'waiting', desktop: { stage: 'signin' } })
+  project({ ...turn, id: 'other-task', taskId: 'other-task', conversationId: 'other', employeeId: 'analyst' })
+  expect(useApp.getState().ws.orgs[0].panel).toBeFalsy()
+  project()
+  project(turn)
+  expect(useApp.getState().ws.orgs[0].panel).toBe(true)
+  edit((o) => {
+    o.panel = false
+  })
+  project(turn)
+  expect(useApp.getState().ws.orgs[0].panel).toBe(false)
+})
+
+it('drops an unclaimed automatic handoff when the owner navigates away', async () => {
   edit((o) => {
     o.settings.employeeDesktop = true
   })
   project(job({ status: 'waiting', desktop: { stage: 'signin' } }))
   renderChat()
-  fireEvent.click(screen.getByRole('button', { name: 'Take control privately' }))
   expect(useApp.getState().ws.orgs[0].panel).toBe(true)
   act(() =>
     edit((o) => {

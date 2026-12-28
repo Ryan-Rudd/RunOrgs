@@ -84,6 +84,18 @@ npm run workstation:build -- runorgs runorgs-development alpine
 npm run workstation:verify -- runorgs runorgs-development alpine
 ```
 
+### Automatic website access
+
+Ask an employee to open a site. During an approved browser task, Firefox can load scripts, images and styles from other public HTTPS hosts automatically. You can choose **Always ask**, **Automatic** or **Blocked** for public browsing in **Computer approvals**. Private sign-in still requires approval.
+
+**What gets access?** The listed sites limit where the employee can navigate and read. The temporary HTTPS connection is shared by all apps on that employee’s desktop. Company and employee restrictions still apply, including explicit offline mode. When the task ends or you return control, the desktop returns to its saved network policy. [How network rules work](docs/workstation-network.md)
+
+| Instagram in employee Firefox | GitHub in employee Firefox |
+| --- | --- |
+| [![Instagram login page with external assets loaded](docs/media/employee-instagram.jpg)](docs/media/employee-instagram.jpg) | [![GitHub login page with external assets loaded](docs/media/employee-github.jpg)](docs/media/employee-github.jpg) |
+
+Both public login pages loaded in fresh employee desktops without site-specific asset rules. These checks stopped before authentication.
+
 ### Watch an employee browse
 
 In a live company, open **Computers → Linux desktops** and enable **Allow Hermes desktop actions**. A short research task lets you watch an employee use a graphical RunOrgs OS desktop.
@@ -108,7 +120,17 @@ For a task without web access, ask the employee to calculate `37 × 23` in Calcu
 
 When an employee requests an app screenshot, check the preview and the model provider. **Share this screenshot** sends only that image. **Continue without screenshot** lets the employee use text alone. Login screens and private takeover stay out of screenshot sharing.
 
-**Signing in** requires your help. Ask the employee to open the sign-in page, review the address, then choose **Take control privately** in chat. Verify private input and the Firefox address before entering credentials or completing MFA. Close sensitive screens before choosing **Return control**. A separate **Allow signed-in text** decision can expose account information to the model. [Review the handoff and privacy rules](docs/computers.md#sign-in-and-return-control).
+### Sign in privately from chat
+
+1. Ask the employee to open the login page and approve the address. The active chat opens private control automatically. If you switched away, choose **Take control privately**.
+2. Check the site in Firefox. For a supported single-page login, enter your credentials in the private **Sign in** form beside chat. RunOrgs submits them once to the approved HTTPS site. **Keep passwords and codes out of chat messages.** Complete MFA, redirects or multi-page logins directly in Firefox.
+3. Close sensitive screens and choose **Return control**. The original task resumes. If the employee needs to read the page, review **Allow signed-in text** separately. This can share account information with the configured model.
+
+| Private controls in chat | Permission to read after handoff |
+| --- | --- |
+| [![Empty private sign-in fields during the Example Domain test](docs/media/employee-private-sign-in.png)](docs/media/employee-private-sign-in.png) | [![Separate approval for reading page text after control returns](docs/media/employee-return-control.png)](docs/media/employee-return-control.png) |
+
+The screenshots show a disposable company using Example Domain with empty fields. [Review the sign-in safeguards and limitations](docs/computers.md#sign-in-and-return-control).
 
 <details>
 <summary>See hiring, desktop control, applications and resource management in the native app</summary>
@@ -129,7 +151,7 @@ See the [TypeScript build](docs/media/workstation-build.png), [saved Calc edit](
 
 </details>
 
-This preview uses shared-kernel Linux containers for trusted work. Guest networking starts offline. Supported desktops can temporarily reach approved HTTPS sites subject to company and employee restrictions. Private sign-in input and the live screen stream stay out of model prompts. Sharing an app screenshot requires separate review of that image. Existing Debian 12 homes retain their environment until you apply a migration.
+This preview uses shared-kernel Linux containers for trusted work. Guest networking starts offline. During permitted browser tasks, Firefox loads external assets automatically. The whole employee desktop shares temporary public HTTPS access within company and employee restrictions. Private sign-in input and the live screen stream stay out of model prompts. Sharing an app screenshot requires separate review of that image. Existing Debian 12 homes retain their environment until you apply a migration.
 
 [Setup and security](docs/computers.md) · [Supported images](docs/workstation-images.md) · [Resource management](docs/workstation-resources.md) · [Network controls](docs/workstation-network.md) · [Recovery](docs/workstation-recovery.md) · [Tests and measurements](docs/implementation/WORKSTATIONS.md)
 

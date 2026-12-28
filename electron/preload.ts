@@ -30,6 +30,7 @@ listen('edits', (patches: Patch[], own: boolean) => {
 
 const desktop: Desktop = {
   readIntegration: (request) => ipcRenderer.invoke('integration-read', request),
+  privateLogin: (...args) => ipcRenderer.invoke('private-login', ...args),
   computerVault: (request) => ipcRenderer.invoke('computer-vault', request),
   runtime: (method, payload) => ipcRenderer.invoke('runtime', method, payload ?? {}),
   platform: process.platform,

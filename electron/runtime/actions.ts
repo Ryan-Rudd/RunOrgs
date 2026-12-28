@@ -211,7 +211,8 @@ export function policy(o: ExecutionOrg, e: Employee, p: Proposal) {
       if (!validDesktopDomains(domains)) throw Error('The desktop research domain list is invalid.')
       if (
         domains.length &&
-        (!domains.includes(hostname) || (p.interactive && browserHosts(p.url).some((h) => !domains.includes(h))))
+        (!domains.includes(hostname) ||
+          ((p.interactive || p.signIn) && browserHosts(p.url, !p.interactive).some((h) => !domains.includes(h))))
       )
         throw Error('This host is outside the company’s approved desktop research domains.')
     }
@@ -274,6 +275,12 @@ export function policy(o: ExecutionOrg, e: Employee, p: Proposal) {
         rules,
         p.action === 'delegate' ? reports(o, e).map((r) => [r.id, r.name, r.role]) : [],
       ]),
+    )
+    // Existing exact-host approvals cannot authorize a broader connection.
+    .update(
+      p.action === 'desktopResearch' && (p.signIn || p.interactive)
+        ? JSON.stringify(['temporary-public-https', ...browserHosts(p.url, !p.interactive)])
+        : '',
     )
     .digest('hex')
   return { review, stamp }

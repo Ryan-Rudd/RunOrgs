@@ -1,3 +1,4 @@
+import { privateForm } from './privateForm'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
@@ -370,6 +371,28 @@ class Transport {
 export class GuestBrowser {
   private transport?: Transport
   private session = ''
+  private loginOrigin?: string
+  async submitLogin(origin: string, username: string, password: string, guard: () => void) {
+    guard()
+    if (
+      !this.ownerIntervened ||
+      this.session !== 'employee' ||
+      this.loginOrigin !== origin ||
+      !this.transport ||
+      this.transport.closed
+    )
+      throw Error(blocked)
+    this.loginOrigin = undefined
+    const submitted = await this.transport.request('ExecuteScript', {
+      script: privateForm,
+      args: [origin, username, password],
+      newSandbox: true,
+      sandbox: 'default',
+      line: 1,
+      filename: 'private-input',
+    })
+    if (submitted !== true) throw Error(blocked)
+  }
   private ownerIntervened = false
   private tail: Promise<void> = Promise.resolve()
   private epoch = 0
@@ -432,6 +455,7 @@ export class GuestBrowser {
     session: string,
   ): Promise<GuestBrowserView> {
     guard()
+    this.loginOrigin = undefined
     const target =
       'url' in action ? href(action.url, rules, action.op === 'signIn' ? 'signIn' : 'open') : undefined
     if (session !== this.session) {
@@ -501,6 +525,7 @@ export class GuestBrowser {
     if (target) {
       await send('Navigate', { url: target.href })
       actions.push('Opened the website')
+      if (action.op === 'signIn') this.loginOrigin = target.origin
       if (action.op === 'signIn') return { ...stop('sign-in', target.origin), actions }
     }
     const observe = async (heading = '') => {

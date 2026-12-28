@@ -303,8 +303,8 @@ async function run() {
     await button('Allow once').click()
     const current = async () => (await progress()).jobs.find((j) => j.id === proposal.taskId)
     await waitFor('private handoff', async () => (await current()).desktop?.stage === 'signin')
-    await button('Take control privately').click()
     await waitFor('private control', async () => (await status('james')).private, 15000)
+    await page.getByLabel('Website password', { exact: true }).waitFor({ timeout: 10000 })
     const desktop = await identifyDesktop((await status('james')).container)
     await waitFor(
       'Firefox Example Domain title',
@@ -314,6 +314,12 @@ async function run() {
     assert.equal((await status('james')).network.status.state, 'ready')
     event('Verified Firefox opened the approved page without manual network setup')
 
+    if (process.argv.includes('--capture-example')) {
+      await expect(page.getByLabel('Website password', { exact: true })).toHaveValue('')
+      await expect(page.getByLabel('Website username', { exact: true })).toHaveValue('')
+      await page.getByAltText(/Live desktop for James/).waitFor({ timeout: 15000 })
+      await capture('example-private-form')
+    }
     await button('Return control').click()
     const confirm = button('Confirm')
     await confirm.click({ timeout: 5000 })
@@ -322,6 +328,11 @@ async function run() {
       assert.equal(consent.taskId, proposal.taskId)
       assert.equal(consent.data.resumeBrowser, true)
       assert.equal((await status('james')).network.status.state, 'offline')
+      if (process.argv.includes('--capture-example')) {
+        await button('Allow signed-in text').waitFor()
+        await page.getByAltText(/Live desktop for James/).waitFor({ timeout: 15000 })
+        await capture('example-return')
+      }
       await button('Allow signed-in text').click()
     }
     await waitFor('resumed task', async () => (await current()).status === 'completed')

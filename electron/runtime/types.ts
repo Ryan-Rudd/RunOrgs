@@ -78,6 +78,7 @@ export type LiveJob = {
     note?: string
     revision?: string
     interrupted?: boolean
+    loginOrigin?: string
     steps?: number
   }
   model?: string

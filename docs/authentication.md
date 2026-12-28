@@ -36,6 +36,8 @@ Finish or stop running work in the affected companies before switching. Existing
 4. Return to the app. Hermes handles polling, token exchange, storage and refresh. The countdown follows the 15-minute polling window in the pinned release. **Cancel sign-in** stops the local login process.
 5. After Hermes reports a connected account, select a model from the account catalog. Use **Refresh models** to retry if the list is unavailable. Confirm the employee scope and select **Verify and use model**. Successful sign-in alone does not establish access to a particular model.
 
+If ChatGPT rejects a model list request with HTTP 401, RunOrgs asks Hermes to refresh the saved sign-in and retries once. If the second request is rejected, reconnect ChatGPT in **Shared default**.
+
 The desktop broker uses [the pinned Hermes authentication commands](https://github.com/NousResearch/hermes-agent/blob/9259d1e5dacbaae8f6692d9e910c190e64f234a9/hermes_cli/auth_commands.py) for `hermes auth add openai-codex --label RunOrgs` and removal. It uses [Hermes status and refresh handling](https://github.com/NousResearch/hermes-agent/blob/9259d1e5dacbaae8f6692d9e910c190e64f234a9/hermes_cli/auth.py) to check the outcome. [Current Hermes documentation](https://hermesagent.com/docs/integrations/providers) describes an additional browser callback flow. This pinned CLI lacks the Codex `--browser` flag. If your account disables device login, choose a different permitted provider or wait for a compatible runtime update.
 
 | Situation                         | Action                                                                                                                        |

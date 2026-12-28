@@ -16,7 +16,7 @@ const scopes = [
     action: 'search',
     capability: 'browse',
     label: 'Public browsing and search',
-    hint: 'Search terms go to the public site. Domain restrictions still apply.',
+    hint: 'Search terms go to the site. Desktop apps share public HTTPS during browsing. Domain restrictions apply.',
   },
   {
     key: 'computerScratch',

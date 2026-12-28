@@ -16,6 +16,13 @@ export interface DesktopInfo {
 
 export interface Desktop {
   readIntegration?(request: IntegrationRead): Promise<IntegrationResponse>
+  privateLogin?(
+    orgId: string,
+    employeeId: string,
+    password: string,
+    lease: string,
+    login: { origin: string; username: string; taskId: string },
+  ): Promise<boolean>
   computerVault(request: ComputerVaultRequest): Promise<ComputerVaultResult>
   runtime(method: string, payload?: unknown): Promise<unknown>
   platform: string

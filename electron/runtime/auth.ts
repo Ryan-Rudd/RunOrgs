@@ -94,6 +94,26 @@ def check():
         return {'state':'rate-limited'}
     if not status.get('logged_in'):
         return {'state':'reauthentication-required' if count else 'disconnected'}
+    if sys.argv[1] == 'refresh':
+        # Device sign-in via "hermes auth add" uses the credential pool.
+        # The singleton resolver's force_refresh skips pool-only accounts.
+        if count:
+            from agent.credential_pool import load_pool
+            pool = load_pool(provider)
+            if len(pool.entries()) != 1:
+                return {'state':'multiple'}
+            if not pool.select() or not pool.try_refresh_current():
+                return {'state':'reauthentication-required'}
+            auth = resolve_runtime_provider(requested=provider)
+        else:
+            from hermes_cli.auth import resolve_codex_runtime_credentials, AuthError
+            try:
+                auth = resolve_codex_runtime_credentials(force_refresh=True)
+            except AuthError as exc:
+                return {'state':'reauthentication-required' if getattr(exc,'relogin_required',False) else 'failed'}
+        if auth.get('provider') != provider:
+            return {'state':'failed'}
+        return {'state':'connected','apiKey':auth.get('api_key'),'baseUrl':auth.get('base_url')}
     if sys.argv[1] == 'resolve':
         auth = resolve_runtime_provider(requested=provider)
         if auth.get('provider') != provider or auth.get('api_mode') != 'codex_responses':
@@ -104,7 +124,7 @@ with contextlib.redirect_stdout(sys.stderr):
     result = check()
 print(json.dumps(result))`
 
-async function query(ctx: Context, action: 'status' | 'resolve' | 'count') {
+async function query(ctx: Context, action: 'status' | 'resolve' | 'refresh' | 'count') {
   ctx.signal?.throwIfAborted()
   const result = await runRuntime(ctx.python, ['-I', '-B', '-u', '-c', probe, action], { ...ctx, timeout: 45_000 })
   if (!result.ok) return { state: 'failed' }
@@ -142,13 +162,17 @@ export async function codexCredential(
   root: string,
   checkout: string,
   signal: AbortSignal,
+  rejectedKey?: string,
 ): Promise<{ apiKey: string; baseUrl: string }> {
   const state = broker(root)
   if (state.active) throw Error('Finish signing in to OpenAI Codex before starting work.')
   return serialize(state, async () => {
     signal.throwIfAborted()
     const ctx = await context(root, checkout, signal)
-    const result = await query(ctx, 'resolve')
+    let result = await query(ctx, 'resolve')
+    // A concurrent request may already have refreshed this account under the broker lock.
+    if (rejectedKey && result.apiKey === rejectedKey && result.state === 'connected')
+      result = await query(ctx, 'refresh')
     if (result.state !== 'connected') throw Error(publicStatus(result.state).detail)
     const { apiKey, baseUrl } = result
     if (
@@ -172,19 +196,30 @@ export async function codexModels(
   levels = new Map<string, string[]>(),
   imageModels = new Set<string>(),
 ) {
-  const { apiKey, baseUrl } = await codexCredential(root, checkout, signal)
-  let data: unknown
-  try {
-    const response = await request(baseUrl + '/models?client_version=1.0.0', {
+  const credential = await codexCredential(root, checkout, signal)
+  const { baseUrl } = credential
+  let { apiKey } = credential
+  const load = () =>
+    request(baseUrl + '/models?client_version=1.0.0', {
       headers: { Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
       redirect: 'error',
       credentials: 'omit',
       signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+    }).catch(() => {
+      throw Error('Could not reach ChatGPT. Check your connection and refresh models.')
     })
-    data = await responseJson(response)
-  } catch {
-    throw Error('Could not load ChatGPT models. Check your connection or sign in again.')
+  let response = await load()
+  if (response.status === 401) {
+    await response.body?.cancel().catch(() => {})
+    apiKey = (await codexCredential(root, checkout, signal, apiKey)).apiKey
+    response = await load()
   }
+  if (response.status === 401) throw Error('ChatGPT sign-in expired. Reconnect ChatGPT under Shared default.')
+  if (response.status === 429) throw Error(limited().detail)
+  if (response.status === 403) throw Error('Could not load ChatGPT models. Check account permissions.')
+  const data = await responseJson(response).catch(() => {
+    throw Error('Could not load ChatGPT models. Try refreshing the list.')
+  })
   if (!data || typeof data !== 'object' || !('models' in data) || !Array.isArray(data.models))
     throw Error('ChatGPT returned an invalid model list. Try again.')
   const choices = new Map<string, number>()

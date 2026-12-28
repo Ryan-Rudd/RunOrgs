@@ -113,6 +113,7 @@ export type GuestResult = {
   headless?: boolean
 }
 export interface ComputerProvider {
+  submitLogin?(origin: string, username: string, password: string, guard: () => void): Promise<void>
   browserStep?(
     action: GuestBrowserAction,
     policies: NetworkPolicy[],
@@ -282,6 +283,10 @@ export class DockerComputer implements ComputerProvider {
   async drainSteps() {
     revokeGuestApps(this.name)
     await Promise.all([this.browser?.drain(), this.appRunning?.catch(() => {})])
+  }
+  async submitLogin(...args: Parameters<GuestBrowser['submitLogin']>) {
+    if (!this.browser) throw Error('Browser unavailable.')
+    await this.browser.submitLogin(...args)
   }
   browserStep(...args: Parameters<NonNullable<ComputerProvider['browserStep']>>) {
     if (!this.host) throw Error('Computer offline.')

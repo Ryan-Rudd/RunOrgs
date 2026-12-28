@@ -84,7 +84,7 @@ function Request({ org, approval: a }: { org: Org; approval: Approval }) {
       ) : (
         <p>{displayText(a.title)}</p>
       )}
-      {!!scope?.hosts.length && !block && <small dir="ltr">Allowed sites · {scope.hosts.join(', ')}</small>}
+      {!!scope?.hosts.length && !block && <small dir="ltr">Employee navigation · {scope.hosts.join(', ')}</small>}
       {scope && <small>{scope.notice}</small>}
       {block && <small>{block}</small>}
       {error && <small role="alert">{error}</small>}

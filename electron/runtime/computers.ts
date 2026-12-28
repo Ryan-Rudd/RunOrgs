@@ -1,5 +1,6 @@
 import type { GuestBrowserAction } from './guestBrowser'
 import type { GuestAppAction } from './guestApps'
+import { validDesktopDomains } from '../../src/operations/domains'
 import { randomUUID, createHash } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { basename } from 'node:path'
@@ -272,21 +273,27 @@ export class Computers implements DesktopOperations {
   private policies(m: Machine) {
     const { company, employee } = this.network(m)
     let permit = false
+    let domains: string[] | undefined
     try {
-      permit = this.valid(m).e.permissions?.browse !== false
+      const { o, e } = this.valid(m)
+      const configured = o.settings.desktopDomains
+      if (configured === undefined || validDesktopDomains(configured)) {
+        domains = configured
+        permit = e.permissions?.browse !== false
+      }
     } catch {
       /* revoked */
     }
-    // Only replace the implicit offline default. Explicit policies still intersect.
-    const temporary = m.signInAccess
-    const approved =
-      temporary && temporary.until > Date.now()
-        ? { mode: 'approved' as const, approved: temporary.hosts, blocked: [] }
-        : undefined
-    const rules = networkPolicies(company ?? approved, employee, permit)
-    // Sync and the browser must present identical rules throughout navigation.
-    // Switching policies closes existing HTTPS tunnels, even mid-redirect.
-    if (company && approved) rules.push(approved)
+    // The CONNECT relay sees destinations, not which script initiated a request.
+    // Give the guest temporary public HTTPS while retaining every explicit limit.
+    const session = m.signInAccess && m.signInAccess.until > Date.now()
+    const rules = networkPolicies(
+      company ?? (session ? { mode: 'standard', approved: [], blocked: [] } : undefined),
+      employee,
+      permit,
+    )
+    if (session && domains?.length)
+      rules.push(...networkPolicies({ mode: 'approved', approved: domains, blocked: [] }))
     return rules
   }
   private async updateNetwork(m: Machine) {
@@ -1053,11 +1060,22 @@ export class Computers implements DesktopOperations {
     return this.drive.request(org, actor ?? null, request)
   }
   async privateInput(data: unknown) {
-    const { orgId, employeeId, lease, password } = z
+    const { orgId, employeeId, lease, password, login } = z
       .strictObject({
         orgId: identity,
         employeeId: identity,
         lease: z.uuid(),
+        login: z
+          .strictObject({
+            origin: z.string().max(300),
+            taskId: identity,
+            username: z
+              .string()
+              .min(1)
+              .max(320)
+              .regex(/^[^\p{Cc}]+$/u),
+          })
+          .optional(),
         password: z
           .string()
           .min(1)
@@ -1068,6 +1086,26 @@ export class Computers implements DesktopOperations {
     const m = this.machine(orgId, this.coordinator().authorize(orgId, employeeId).e)
     this.owner(m, lease)
     if (!m.saved.private) throw Error('Private input mode is required.')
+    if (login) {
+      const guard = () => {
+        this.owner(m, lease)
+        const access = m.signInAccess
+        if (
+          !m.saved.private ||
+          !access ||
+          access.until <= Date.now() ||
+          access.taskId !== login.taskId ||
+          !this.coordinator().awaitingSignIn(orgId, employeeId, login.taskId) ||
+          !access.hosts.some(
+            (host) => login.origin === 'https://' + host && permittedWebsite(this.policies(m), host),
+          )
+        )
+          throw Error(changed)
+      }
+      if (!m.device.submitLogin) throw Error(changed)
+      await m.device.submitLogin(login.origin, login.username, password, guard)
+      return { ok: true }
+    }
     await m.device.request({ op: 'input', kind: 'text', text: password }, () => {
       this.owner(m, lease)
       if (!m.saved.private) throw Error(changed)
@@ -1634,10 +1672,16 @@ export class Computers implements DesktopOperations {
         await m.device.setNetwork(permission())
         check()
         if (m.device.networkStatus?.().state !== 'ready') throw Error('Use a network-enabled Firefox desktop.')
-        const view = await m.device.browserStep(action, permission(), check, ctx.signal, {
-          session: employee ? 'employee' : 'public',
-          taskId: ctx.taskId,
-        })
+        const view = await m.device.browserStep(
+          action,
+          [...permission(), { mode: 'approved', approved: hosts, blocked: [] }],
+          check,
+          ctx.signal,
+          {
+            session: employee ? 'employee' : 'public',
+            taskId: ctx.taskId,
+          },
+        )
         check()
         return view
       },
@@ -1679,9 +1723,7 @@ export class Computers implements DesktopOperations {
       await this.work(
         ctx,
         async (run) => {
-          if (!this.network(m).company) {
-            m.signInAccess = { hosts: [url.hostname], taskId: ctx.taskId, until: Date.now() + 15 * 60_000 }
-          }
+          m.signInAccess = { hosts: [url.hostname], taskId: ctx.taskId, until: Date.now() + 15 * 60000 }
           check()
           await this.updateNetwork(m)
           check()

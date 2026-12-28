@@ -275,14 +275,14 @@ it('joins a simultaneous first wake without treating an active provision as a cr
   expect(devices[0].start).toHaveBeenCalledTimes(1)
 })
 
-it('limits one-time sign-in to one host and employee and expires it without changing saved rules', async () => {
+it('limits temporary public HTTPS to the signing-in employee and expires it without changing saved rules', async () => {
   const setNetwork = vi.fn(async (_policies: unknown) => {})
   Object.assign(devices[0], { setNetwork, networkStatus: () => ({ state: 'ready' }) })
   vi.spyOn(controller, 'awaitingSignIn').mockReturnValue(true)
   await wake()
   const ctx = { orgId: 'org', employeeId: 'a', taskId: 'task', signal: new AbortController().signal }
   await manager.signIn(ctx, 'https://example.org/login')
-  expect(setNetwork).toHaveBeenLastCalledWith([{ mode: 'approved', approved: ['example.org'], blocked: [] }])
+  expect(setNetwork).toHaveBeenLastCalledWith([{ mode: 'standard', approved: [], blocked: [] }])
   expect((await status()).network?.company).toBeUndefined()
   expect((await status('b')).network?.company).toBeUndefined()
   vi.setSystemTime(Date.now() + 901000)
@@ -329,8 +329,38 @@ it('keeps each approved redirect online through workspace sync and revokes the s
   expect(browserStep).toHaveBeenCalledTimes(2)
   expect(setNetwork.mock.calls.length).toBeGreaterThan(2)
   for (const [rules] of setNetwork.mock.calls)
-    expect(rules).toEqual([{ mode: 'approved', approved: hosts, blocked: [] }])
+    expect(rules).toEqual([{ mode: 'standard', approved: [], blocked: [] }])
+  expect(browserStep).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.arrayContaining([{ mode: 'approved', approved: hosts, blocked: [] }]),
+    expect.any(Function),
+    ctx.signal,
+    expect.anything(),
+  )
   await manager.endBrowsing(ctx)
   expect(setNetwork).toHaveBeenLastCalledWith([expect.objectContaining({ mode: 'offline' })])
   expect((await status()).network?.company).toBeUndefined()
+})
+
+it('keeps company, employee and research restrictions on secondary HTTPS requests', async () => {
+  const company = { mode: 'standard' as const, approved: [], blocked: ['ads.example.org'] }
+  const employee = { mode: 'approved' as const, approved: ['assets.example.org', 'example.org'], blocked: [] }
+  org.settings.desktopDomains = ['example.org', 'assets.example.org', 'ads.example.org']
+  controller.sync([org])
+  manager.sync([org])
+  const setNetwork = vi.fn(async (_rules: unknown) => {})
+  Object.assign(devices[0], { setNetwork, networkStatus: () => ({ state: 'ready' }) })
+  await request({ op: 'network', scope: 'company', policy: company })
+  await request({ op: 'network', scope: 'employee', policy: employee })
+  vi.spyOn(controller, 'awaitingSignIn').mockReturnValue(true)
+  await wake()
+  const ctx = { orgId: 'org', employeeId: 'a', taskId: 'task', signal: new AbortController().signal }
+  await manager.signIn(ctx, 'https://example.org/login')
+  expect(setNetwork).toHaveBeenLastCalledWith([
+    company,
+    employee,
+    { mode: 'approved', approved: ['ads.example.org', 'assets.example.org', 'example.org'], blocked: [] },
+  ])
+  await manager.endBrowsing(ctx)
+  expect(setNetwork).toHaveBeenLastCalledWith([company, employee])
 })
