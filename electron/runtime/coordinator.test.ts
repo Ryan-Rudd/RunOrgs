@@ -920,3 +920,44 @@ describe('project reports', () => {
     expect(snapshot().jobs.filter((t) => t.status === 'failed')).toHaveLength(2)
   })
 })
+
+describe('owner constraints', () => {
+  it('stops a manager review when money or required wording conflicts with the brief', async () => {
+    const input = request('analyst')
+    const work = [
+      {
+        id: input.id,
+        employeeId: 'analyst',
+        text: 'Capital 1000. Monthly ceiling: 0.',
+        title: 'Plan',
+        after: [],
+        required: ['10-minute interview'],
+        mode: 'analysis',
+      },
+      {
+        id: randomUUID(),
+        employeeId: 'chief',
+        mode: 'review',
+        text: 'Read report',
+        title: 'Review',
+        after: [input.id],
+      },
+    ]
+    run.mockResolvedValueOnce(response('Capital $1,000. Monthly cap: $1,000.'))
+    owner.enqueue({ orgId: 'a', projectId: 'goal', work })
+    await advance()
+    expect(job(input.id)).toMatchObject({ needsReview: true })
+    expect(job(input.id).result).toContain('monthly limit')
+    expect(job(input.id).result).toContain('10-minute interview')
+    await advance()
+    expect(job(work[1].id).status).toBe('failed')
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+  it('keeps matching limits and unrelated figures distinct', async () => {
+    const input = { ...request(), text: 'Monthly budget: $1,200.50' }
+    run.mockResolvedValueOnce(response('Monthly cap: USD 1200.50. Capital: 5000.'))
+    owner.enqueue(input)
+    await advance()
+    expect(job(input.id).needsReview).not.toBe(true)
+  })
+})

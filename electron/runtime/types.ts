@@ -40,6 +40,7 @@ export type LiveJob = {
     mode: 'analysis' | 'review' | 'revision'
     after: string[]
     batch: string
+    required?: string[]
     sources?: { id: string; digest: string; characters: number }[]
   }
   deadline?: number

@@ -1,3 +1,4 @@
+import { deadline, refs } from '../business/project'
 import { desktopModes } from './DesktopFields'
 import { useRef, useState } from 'react'
 import { ArrowLeft, Check } from 'lucide-react'
@@ -184,8 +185,8 @@ export function Appoint() {
               <p className="pe-hint">
                 {connected ? (
                   <>
-                    This creates a private conversation in {org.name}. Work will start when a task or
-                    message is submitted.
+                    This creates a private conversation in {org.name}. Work will start when a task or message is
+                    submitted.
                   </>
                 ) : (
                   <>This AI employee will join {org.name} in demo mode. A private conversation will be created.</>
@@ -238,6 +239,10 @@ export function AssignTask({ id }: { id: string }) {
     connected && !parent
       ? org.founder?.assignments.find((a) => 'founder:' + a.id === parentId && a.employeeId === id)
       : undefined
+  const [projectId, link] = useState(
+    proposed?.objectiveId || (parentId?.startsWith('project:') ? parentId.slice(8) : ''),
+  )
+  const project = org.objectives.find((x) => x.id === projectId)
   const [title, set] = useState(proposed?.title || '')
   const [instructions, describe] = useState(proposed?.instructions || '')
   const employee = candidates.find((e) => e.id === selected)
@@ -264,6 +269,14 @@ export function AssignTask({ id }: { id: string }) {
             setPending(true)
             fail('')
             try {
+              if (
+                project &&
+                (['Complete', 'Cancelled', 'Blocked', 'Paused'].includes(String(project.data?.status)) ||
+                  refs(project.data?.requires).some(
+                    (key) => !org.objectives.some((g) => g.id === key && g.data?.status === 'Complete'),
+                  ))
+              )
+                throw Error('Open this project and complete its prerequisites first.')
               const current =
                 org.page === 'Chat' && !parent
                   ? org.conversations.find(
@@ -286,6 +299,7 @@ export function AssignTask({ id }: { id: string }) {
                 desktop,
                 model,
                 runtime,
+                project ? { projectId: project.id, deadline: deadline(project) } : undefined,
               )
               if (useApp.getState().modal === popup) close()
               toast('Task submitted for ' + employee.name + '.')
@@ -353,6 +367,19 @@ export function AssignTask({ id }: { id: string }) {
             onChange={(e) => describe(e.target.value)}
           />
         </label>
+        {connected && !parent && org.objectives.length > 0 && (
+          <label className="field">
+            Project or objective
+            <select value={projectId} onChange={(e) => link(e.target.value)}>
+              <option value="">No project</option>
+              {org.objectives.map((g) => (
+                <option value={g.id} key={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {connected && (
           <p className="pe-hint">
             {parent && !candidates.length

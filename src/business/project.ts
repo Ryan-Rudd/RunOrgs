@@ -79,14 +79,17 @@ export type Step = {
   text: string
   title: string
   after: string[]
+  required?: string[]
   mode: 'analysis' | 'review' | 'revision'
 }
 export function advisory(question: string, reviewers: string[], lead: string): Step[] {
+  const topic = question.match(/^[^?\n]+\??/)?.[0] || question
+  const subject = topic.length > 92 ? topic.slice(0, 88).replace(/\s+\S*$/, '') + '…' : topic
   const panel = reviewers.map((employeeId): Step => ({
     id: uid(),
     employeeId,
     mode: 'analysis',
-    title: 'Independent view · ' + question.slice(0, 85),
+    title: 'Independent view · ' + subject,
     after: [],
     text:
       question +
@@ -98,7 +101,7 @@ export function advisory(question: string, reviewers: string[], lead: string): S
       id: uid(),
       employeeId: lead,
       mode: 'review',
-      title: 'Board recommendation · ' + question.slice(0, 85),
+      title: 'Board recommendation · ' + subject,
       after: panel.map((t) => t.id),
       text:
         question +

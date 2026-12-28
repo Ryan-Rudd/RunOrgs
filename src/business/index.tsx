@@ -20,6 +20,8 @@ import { metric, briefing, deadline, ancestors, refs, advisory, graph, matches, 
 import { Founder } from './founder'
 import { Finance } from './finance'
 import { Automation } from './automation'
+import { ProjectViews } from './ProjectViews'
+import { Ask } from './Ask'
 import { Apps } from './apps'
 import './business.css'
 
@@ -237,6 +239,7 @@ function Projects() {
     [selected, select] = useState(''),
     [timeline, sort] = useState(false)
   const [compose, plan] = useState<Step[]>()
+  const [view, show] = useState('List')
   const current = o.objectives.find((x) => x.id === selected) ?? o.objectives[0]
   const items = o.objectives.filter((x) =>
     [x.name, x.data?.labels, x.data?.status, x.data?.department]
@@ -258,12 +261,27 @@ function Projects() {
     <section className="biz-page">
       <header>
         <h2>Projects & objectives</h2>
-        <button className="btn row" onClick={() => open('objective')}>
-          <Plus size={14} />
-          Add objective
-        </button>
+        <div className="row">
+          <select aria-label="Project view" value={view} onChange={(e) => show(e.target.value)}>
+            {['List', 'Board', 'Calendar', 'Dependencies', 'Deliverables', 'Activity'].map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+          <button className="btn row" onClick={() => open('objective')}>
+            <Plus size={14} />
+            Add objective
+          </button>
+        </div>
       </header>
-      {!current ? (
+      {view !== 'List' ? (
+        <ProjectViews
+          view={view}
+          choose={(id) => {
+            select(id)
+            show('List')
+          }}
+        />
+      ) : !current ? (
         <p className="muted">Add a project or goal, then connect assignments and evidence.</p>
       ) : (
         <div className="biz-columns biz-project">
@@ -371,7 +389,12 @@ function Detail({ item, jobs, plan }: { item: Item; jobs: LiveJob[]; plan: (s: S
                   {emp?.name} · {t.status}
                   {t.dependencies?.length
                     ? ' · After ' +
-                      t.dependencies.map((x) => o.tasks.find((i) => i.id === x)?.title || 'prior work').join(', ')
+                      t.dependencies
+                        .map((x) => {
+                          const owner = o.tasks.find((i) => i.id === x)?.employeeId
+                          return o.employees.find((person) => person.id === owner)?.name || 'prior work'
+                        })
+                        .join(', ')
                     : ''}
                 </small>
               </span>
@@ -383,34 +406,49 @@ function Detail({ item, jobs, plan }: { item: Item; jobs: LiveJob[]; plan: (s: S
                   Read submission{j.work.sources?.length ? ' · ' + j.work.sources.length + ' sources' : ''}
                 </summary>
                 <p className="biz-text">{displayText(j.result)}</p>
-                <div className="row">
-                  <button
-                    disabled={!canRun}
-                    className="btn"
-                    onClick={() =>
-                      plan([
-                        step(
-                          emp?.managerId || e?.id || '',
-                          'review',
-                          [t.id],
-                          'Inspect this submission against the following criteria. Cite specific evidence and request changes where needed. ' +
-                            String(d.criteria || ''),
-                        ),
-                      ])
-                    }
-                  >
-                    Manager review
-                  </button>
-                  <button
-                    disabled={!canRun}
-                    className="btn"
-                    onClick={() =>
-                      plan([step(t.employeeId, 'revision', [t.id, ...(j.work?.after || []).slice(0, 5)])])
-                    }
-                  >
-                    Request revision
-                  </button>
-                </div>
+                {j.needsReview ? (
+                  <div className="row">
+                    <button
+                      className="btn"
+                      disabled={!canRun}
+                      onClick={() =>
+                        plan([{ ...step(t.employeeId, 'analysis', [], j.text), required: j.work?.required }])
+                      }
+                    >
+                      Revise brief
+                    </button>
+                    <small>Review needed. This report cannot be forwarded.</small>
+                  </div>
+                ) : (
+                  <div className="row">
+                    <button
+                      disabled={!canRun}
+                      className="btn"
+                      onClick={() =>
+                        plan([
+                          step(
+                            emp?.managerId || e?.id || '',
+                            'review',
+                            [t.id],
+                            'Inspect this submission against the following criteria. Cite specific evidence and request changes where needed. ' +
+                              String(d.criteria || ''),
+                          ),
+                        ])
+                      }
+                    >
+                      Manager review
+                    </button>
+                    <button
+                      disabled={!canRun}
+                      className="btn"
+                      onClick={() =>
+                        plan([step(t.employeeId, 'revision', [t.id, ...(j.work?.after || []).slice(0, 5)])])
+                      }
+                    >
+                      Request revision
+                    </button>
+                  </div>
+                )}
               </details>
             )}
           </div>
@@ -420,6 +458,13 @@ function Detail({ item, jobs, plan }: { item: Item; jobs: LiveJob[]; plan: (s: S
         <button className="btn row" disabled={!canRun} onClick={() => plan([step(e?.id || '')])}>
           <Plus size={14} />
           Plan work
+        </button>
+        <button
+          className="btn"
+          disabled={!canRun}
+          onClick={() => open('assign', item.employeeId, 'project:' + item.id)}
+        >
+          Assign task here
         </button>
         <button className="btn" onClick={() => openBusiness('review')}>
           Board
@@ -586,6 +631,15 @@ function Composer({
                   maxLength={16000}
                   value={t.text}
                   onChange={(e) => set(t.id, { text: e.target.value })}
+                />
+              </label>
+              <label className="field">
+                Required wording (optional)
+                <input
+                  placeholder="Separate phrases with a | character"
+                  value={t.required?.join('|') || ''}
+                  maxLength={960}
+                  onChange={(e) => set(t.id, { required: e.target.value ? e.target.value.split('|') : undefined })}
                 />
               </label>
               {!!previous.length && (
@@ -759,7 +813,9 @@ function Board() {
         </aside>
       </div>
       {steps && item && <Composer item={item} jobs={jobs} initial={steps} dismiss={() => prepare(undefined)} />}
-      <h3>Recommendations</h3>
+      {jobs.some((j) => j.work?.mode === 'review' && j.title.startsWith('Board recommendation')) && (
+        <h3>Recommendations</h3>
+      )}
       {jobs
         .filter((j) => j.work?.mode === 'review' && j.title.startsWith('Board recommendation'))
         .map((j) => (
@@ -795,6 +851,7 @@ function Records() {
           All activity
         </button>
       </header>
+      <Ask />
       <label className="row">
         <Search size={16} />
         <input

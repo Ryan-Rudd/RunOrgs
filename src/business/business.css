@@ -91,7 +91,7 @@
   border-bottom: 1px solid var(--line);
   text-align: left;
 }
-.biz-item span {
+.biz-item > span:not(.ro-avatar) {
   flex: 1;
   min-width: 0;
 }
@@ -148,4 +148,30 @@ label.biz-item:hover {
   .biz-nav {
     gap: 14px;
   }
+}
+.biz-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 24px;
+  margin-top: 25px;
+}
+.biz-board .row {
+  align-items: baseline;
+}
+.biz-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(85px, 1fr));
+  overflow: auto;
+}
+.biz-calendar > div {
+  background: var(--secondary);
+  border: 1px solid var(--line);
+  min-height: 64px;
+  padding: 5px;
+}
+.biz-calendar button {
+  font-size: 12px;
+}
+.biz-calendar button small {
+  display: none;
 }

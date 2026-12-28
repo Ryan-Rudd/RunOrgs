@@ -25,6 +25,7 @@ import {
 import type { Connection, ExecutionOrg, LiveJob, Review, Schedule } from './types'
 import type { BrowserProvider } from './browser'
 import { selectRuntime, validateRuntime, recentLocal, type RuntimeTaskInput } from './adapters'
+import { submissionIssues } from './submission'
 import { BudgetLedger, BudgetBlocked } from './budget'
 
 export const id = z.string().regex(/^[a-zA-Z0-9_.-]{1,128}$/)
@@ -56,6 +57,7 @@ const workRequest = z.strictObject({
         title: z.string().trim().min(1).max(250),
         text,
         after: z.array(z.uuid()).max(6),
+        required: z.array(z.string().trim().min(1).max(120)).max(8).optional(),
         mode: z.enum(['analysis', 'review', 'revision']),
       }),
     )
@@ -241,7 +243,7 @@ export class Coordinator {
       const pending = new Set(plan.work.map((t) => t.id))
       if (pending.size !== plan.work.length) throw Error('Duplicate assignment ID.')
       return this.ledger.atomic(() => {
-        for (const { id, title, text, employeeId, after, mode } of plan.work) {
+        for (const { id, title, text, employeeId, after, mode, required } of plan.work) {
           if (new Set(after).size !== after.length || after.some((ref) => pending.has(ref)))
             throw Error('Use each earlier step only once.')
           if (mode !== 'analysis' && !after.length) throw Error('Select work to inspect.')
@@ -267,7 +269,7 @@ export class Coordinator {
             },
             'owner',
             undefined,
-            { batch, mode, after },
+            { batch, mode, after, required },
           )
           pending.delete(id)
         }
@@ -1019,7 +1021,15 @@ export class Coordinator {
                 isolated || j.desktop ? (j.knowledge ? 'knowledge:' : 'desktop:') + j.attemptId : j.conversationId,
               sessionId: session && !j.desktop ? String(session.handle) : undefined,
               instructions: redact(plan.system),
-              prompt: redact(j.text) + context + knowledge.context + guestContext + plan.extra,
+              prompt:
+                redact(j.text) +
+                context +
+                knowledge.context +
+                guestContext +
+                plan.extra +
+                (j.work?.required?.length
+                  ? '\nInclude each exact phrase in your answer: ' + redact(j.work.required.join(', '))
+                  : ''),
               signal,
               onText: (chunk) => {
                 if (!signal.aborted && !plan.assignment?.structuredReport)
@@ -1081,6 +1091,19 @@ export class Coordinator {
           this.finish(j)
           this.ledger.write(j, 'Review', 'Independent checks requested a bounded revision.')
           return
+        }
+      }
+      if (!action && j.result) {
+        const issues = submissionIssues(j)
+        if (issues.length) {
+          j.needsReview = true
+          j.result = 'Needs review · ' + issues.join(' ') + '\n\n' + j.result
+          this.ledger.log(
+            o.id,
+            'Review',
+            'Failed ' + issues.length + ' owner constraint checks. Downstream use blocked.',
+            j,
+          )
         }
       }
       if (action && !site)

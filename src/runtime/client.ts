@@ -59,6 +59,7 @@ async function queue(
   desktop = false,
   model?: string,
   runtime?: RuntimeId,
+  project?: { projectId: string; deadline?: number },
 ) {
   const o = useApp.getState().ws.orgs.find((o) => o.id === orgId)
   if (!o || !live(o)) throw Error('Select a live organization.')
@@ -85,6 +86,7 @@ async function queue(
     ...(desktop ? { desktop: true } : {}),
     ...(model ? { model } : {}),
     ...(runtime ? { runtime } : {}),
+    ...project,
     id: crypto.randomUUID(),
   })
 }
@@ -107,6 +109,7 @@ export function assignLive(
   desktop = false,
   model?: string,
   runtime?: RuntimeId,
+  project?: { projectId: string; deadline?: number },
 ) {
   return queue(
     orgId,
@@ -118,6 +121,7 @@ export function assignLive(
     desktop,
     model,
     runtime,
+    project,
   )
 }
 export async function controlLive(orgId: string, taskId: string, action: 'stop' | 'retry') {
