@@ -5,13 +5,14 @@
 <p align="center">
   <a href="#try-it-locally">Quick start</a> &nbsp;·&nbsp;
   <a href="#from-a-request-to-a-draft">Live walkthrough</a> &nbsp;·&nbsp;
+  <a href="docs/computers.md">Employee computers</a> &nbsp;·&nbsp;
   <a href="docs/README.md">Desktop guide</a> &nbsp;·&nbsp;
   <a href="docs/self-hosting.md">Self-hosting</a> &nbsp;·&nbsp;
   <a href="docs/comparison.md">Compare tools</a> &nbsp;·&nbsp;
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-**RunOrgs is an open-source desktop for supervising AI employees across companies.** Give your CEO an assignment, see who picks up each task, take control of a browser and check a draft against its source.
+**RunOrgs is an open-source desktop for supervising AI employees across companies.** Give your CEO an assignment, see who picks up each task, take control of a Linux desktop and check a draft against its source.
 
 RunOrgs manages the organization. [Hermes](docs/hermes.md) runs each employee’s work on demand. Employees keep their identities and conversation history between tasks. In our [local benchmark](docs/benchmarks.md), 100 idle employees needed **zero running Hermes processes**.
 
@@ -32,6 +33,16 @@ npm run dev
 
 - **Run a live team.** Choose **Get started → Run locally**. Use an existing compatible Hermes installation or install the pinned version with Git and `uv`. Select a model, verify it and create a **Founding team**. Our [step-by-step setup](docs/execution-report.md#run-it-locally) uses Hermes 0.17.0, Ollama with `qwen3:4b-instruct` at 65,536 tokens of context, and Chrome for browser work.
 - **Try the offline demo.** Choose **Explore a demo workspace → Enter demo workspace**. Four sample companies open with scripted tasks. No model, account or API key is required. [Try the spreadsheet and draft review](#explore-the-offline-demo).
+
+## Give an employee a Linux computer
+
+For an optional persistent desktop, start Docker Desktop on Apple silicon or Docker Engine on the execution host. From the repository, run `npm run computer:build` and `npm run computer:proof`. In a live company open **Computers → Linux desktops** and enable desktop actions. Choose **Wake computer** or check **Use desktop** on a suitable assignment.
+
+The employee keeps a private home, application preferences and saved documents between boots. You can take over Calc, change a cell, then return control for a fresh review before the employee shares the file. **Files** opens real documents and manages Company Drive permissions and versions.
+
+[![A live RunOrgs owner session editing a researcher’s LibreOffice Calc spreadsheet](docs/media/computer-control.webp)](docs/computers.md)
+
+This preview uses shared-kernel containers for trusted work. The guest has no direct internet access. Its Firefox reader displays approved public text retrieved by RunOrgs. No screen or credentials are supplied to the model. [Setup, security and evidence](docs/computers.md) · [Linux service](docs/computer-host.md) · [Measured capacity](docs/computer-benchmarks.md) · [Recovery](docs/computer-storage.md)
 
 ## Customize your team
 

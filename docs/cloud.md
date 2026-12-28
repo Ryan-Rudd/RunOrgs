@@ -11,9 +11,9 @@ Imagine asking for a morning report, closing your laptop and returning to a fini
 | Need | Open-source desktop today | Possible managed service |
 | --- | --- | --- |
 | Run work overnight | Awake desktop in background mode or a separately operated coordinator | Managed workers, capacity planning and incident response |
-| Inspect an employee computer | Private Chrome profiles, owner takeover and an approved reader | Managed remote desktops with temporary access and teardown |
+| Inspect an employee computer | Private Chrome profiles and [persistent Linux desktops](computers.md) with owner takeover and approved public text | Managed remote desktops with temporary access and teardown |
 | Share decisions | One owner reviews requests and activity | Team accounts, reviewer roles and approval routing |
-| Recover a workspace | Local SQLite, manual exports and backups | Managed backups, tested restores and retention controls |
+| Recover a workspace | Local SQLite, exports, home snapshots and [encrypted volume backups](computer-storage.md) | Managed backups, tested restores and retention controls |
 
 The desktop code remains available under [Apache 2.0](../LICENSE). Other operators may offer hosting too. The proposed business is to charge for reliable operations, compute and support. The current local demo needs no subscription.
 

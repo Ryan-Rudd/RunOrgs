@@ -1,6 +1,6 @@
 # How RunOrgs executes a task
 
-The owner works in the original Electron desktop. A single service called `runorgsd` keeps work moving across company switches and while the window is hidden. Employees retain a private identity on disk. Starting a task allocates a Hermes process. Opening a computer allocates a browser separately. Closing the managed desktop with **Quit** stops its service. A [standalone service](self-hosting.md) has its own lifetime.
+The owner works in the original Electron desktop. A single service called `runorgsd` keeps work moving across company switches and while the window is hidden. Employees retain a private identity on disk. Starting a task allocates a Hermes process. The restricted browser and [persistent Linux computers](computers.md) are separate resources. A desktop assignment requests a guest only when a permitted operation requires it. Closing the managed desktop with **Quit** stops its service. A [standalone service](self-hosting.md) has its own lifetime.
 
 ```mermaid
 flowchart LR

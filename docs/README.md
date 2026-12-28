@@ -4,6 +4,10 @@
 
 RunOrgs is a single-owner workspace. **Hermes** companies use an execution service and a configured model. **Demo** companies run scripted tasks locally without an account. The browser preview is limited to demonstration workflows.
 
+For persistent Linux computers, see [setup and verification](computers.md). Choose the [dedicated Linux service](computer-host.md) for a separate execution host. Computer homes and the versioned Company Drive require [separate backups](computer-storage.md) from ordinary workspace exports.
+
+[![Take control of LibreOffice Calc in a real Linux desktop](media/computer-control.webp)](computers.md)
+
 ## Run locally
 
 Use Node.js 24, npm, and a graphical desktop. An initial network connection is needed to install dependencies and the Electron binary. Run these commands in the repository root.

@@ -39,7 +39,15 @@
     "smoke:setup": "node scripts/desktop-setup.mjs",
     "proof:desktop": "node scripts/desktop-proof.mjs",
     "computer:build": "docker build -t runorgs-computer:1 infra/computer",
-    "computer:proof": "node scripts/computer-proof.mjs"
+    "computer:proof": "node scripts/computer-proof.mjs",
+    "computer:recovery": "node scripts/computer-recovery.mjs",
+    "computer:benchmark": "node scripts/computer-benchmark.mjs",
+    "computer:login": "node scripts/computer-login.mjs",
+    "computer:private": "node scripts/computer-private.mjs",
+    "computer:vault": "node scripts/computer-vault.mjs",
+    "computer:apps": "node scripts/computer-apps.mjs",
+    "computer:files": "node scripts/computer-files.mjs",
+    "computer:acceptance": "node scripts/computer-acceptance.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.1",

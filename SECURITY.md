@@ -28,3 +28,11 @@ Use the preview on a trusted, single-owner machine. Treat the OS account, local 
 | Availability | Capacity limits, attempt limits, cancellation, stop controls, timeouts and restart detection. | Stopping cannot retract a request already sent to a provider. During disconnection a remote service may run its last authorized configuration. Use the execution host to stop it directly if a command goes unacknowledged. |
 
 Keep the service behind a private network. Restrict access to the control token and TLS files. Avoid sharing the execution root or reusing a browser profile across installations. For recovery, stop work, disconnect questionable providers, revoke access at their source and follow [recovery instructions](docs/troubleshooting.md). [Self-hosting](docs/self-hosting.md) covers credential rotation and listener configuration.
+
+## Linux employee computers
+
+The [desktop provider](docs/computers.md) trusts the owner, coordinator, host administrator and local Docker engine. Docker authority is effectively host administrator access. Keep it on a dedicated execution host. Do not give a guest the host socket, personal mounts or a privileged container. The standard provider shares a kernel. Keep hostile programs and real high-value credentials out of it. The optional Kata path requires independent isolation verification.
+
+A stopped volume can retain browser cookies and document contents. Encrypt the host disk and protect [backups](docs/computer-storage.md). Revoking a Vault grant prevents future broker input but cannot invalidate existing sessions or recover shared copies. Private mode limits viewer access and caching. It cannot protect a password from the guest application receiving it. Revoke sessions at their source before offboarding.
+
+The public reader checks exact approved URLs. Guest egress is disabled. Review office documents as untrusted input, including hidden or embedded data. A file grant can transfer complete document bytes. The owner controls access across the whole company. Keep raw execution records, desktop images, screenshots, private keys and unreviewed acceptance evidence out of public reports.

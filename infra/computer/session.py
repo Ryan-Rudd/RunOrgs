@@ -66,4 +66,3 @@ while wm.poll() is None and display.poll() is None:
     if Path("/tmp/runtime/logout").exists():
         shutdown()
     time.sleep(.5)
-

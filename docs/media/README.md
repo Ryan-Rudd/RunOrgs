@@ -57,3 +57,15 @@ The office was generated with OpenAI ImageGen. Use the checked-in image to repro
 > Photograph a miniature modernist office model in a dark studio, elevated isometric view. Three brushed-metal desks with warm monitors, a ribbed glass conference room, one tree and three vivid chartreuse lamps. A slim lime line connects the desks along the graphite plinth. Show the entire model centered in a square, with a matte near-black background and crisp silver highlights. Leave out people, lettering, logos and interface elements.
 
 Check any new third-party asset terms before distribution.
+
+## Employee Linux desktop screenshots
+
+Follow the [live acceptance instructions](../computers.md#repeat-the-checks) and the separate Files test. Inspect the generated screenshots and the local evidence report. The report must show a successful run with no cleanup failure. Check every image for credentials, identities, host paths and sensitive data. Use the disposable publisher company only.
+
+The [media script](../../scripts/computer-media.mjs) verifies the selected acceptance screenshot hashes, then encodes them as lossless WebP. It takes the Files screenshot from the separate owner transfer test. Replace the example directory with the reviewed run’s directory.
+
+```sh
+node scripts/computer-media.mjs qa/computer-acceptance-9d00e6a8 --reviewed
+```
+
+Do not commit raw evidence directories, generated office files, guest home data or archives.

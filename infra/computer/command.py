@@ -111,4 +111,3 @@ for line in sys.stdin:
         print(json.dumps(result), flush=True)
     except Exception as error:
         print(json.dumps({"error":type(error).__name__}), flush=True)
-

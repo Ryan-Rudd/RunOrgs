@@ -1,5 +1,8 @@
 # Self-host the RunOrgs coordinator
 
+**Running employee computers?** Follow the [dedicated Linux host guide](computer-host.md). The controller-only container does not provide an employee desktop engine. Keep Docker sockets out of guests.
+
+
 Use one `runorgsd` process per workspace. The coordinator owns execution identities, scheduled jobs, attempts, approvals and event history. Electron remains the management client. It retains the desktop workspace, including conversations and files. Back up both stores.
 
 Choose **one** execution host for each company. Pause work and check pending actions on the old host before changing hosts. The SQLite ledger supports a single coordinator. There is no distributed lock, replicated database, automatic failover or migration between independent hosts. Work depends on an awake host, a configured provider and available capacity. Closing a laptop that runs the coordinator interrupts progress.
