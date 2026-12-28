@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode, type PointerEvent } from 'react'
+import { reportingTree } from './people/hierarchy'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent } from 'react'
 import {
   Bell,
   Search,
@@ -300,6 +301,64 @@ function TeamMember({ employee: e, org: o }: { employee: Employee; org: Org }) {
     />
   )
 }
+function PeopleTree({ org }: { org: Org }) {
+  const branches = useMemo(() => reportingTree(org.employees), [org.employees])
+  const active = org.page === 'Chat' ? org.conversations.find((c) => c.id === org.chatId)?.members[0] : undefined
+  const key = 'people-tree:' + org.id
+  const [choices, setChoices] = useState(
+    () => new Map<string, boolean>(JSON.parse(sessionStorage.getItem(key) || '[]')),
+  )
+  const compact = org.employees.filter((e) => !e.archived).length > 7
+  const path = new Set<string>()
+  const parents = new Map<string, string>()
+  for (const [parent, team] of branches) for (const e of team) parents.set(e.id, parent)
+  let id = active && parents.get(active)
+  while (id && !path.has(id)) {
+    path.add(id)
+    id = parents.get(id)
+  }
+  function toggle(id: string, expanded: boolean) {
+    const next = new Map(choices).set(id, !expanded)
+    setChoices(next)
+    sessionStorage.setItem(key, JSON.stringify([...next]))
+  }
+  function branch(parent: string, depth: number) {
+    return (
+      <ul className="ro-tree" aria-label={depth ? undefined : 'Reporting hierarchy'}>
+        {branches.get(parent)?.map((person) => {
+          const count = branches.get(person.id)?.length ?? 0
+          const expanded = choices.get(person.id) ?? (depth === 0 || !compact || path.has(person.id))
+          const reports = count + (count === 1 ? ' direct report' : ' direct reports')
+          return (
+            <li key={person.id} className={count ? undefined : 'ro-tree-leaf'}>
+              <div className="ro-tree-line">
+                {count > 0 && (
+                  <button
+                    className="ro-tree-toggle"
+                    aria-expanded={expanded}
+                    aria-label={(expanded ? 'Hide' : 'Show') + ' reports for ' + person.name}
+                    title={reports}
+                    onClick={() => toggle(person.id, expanded)}
+                  >
+                    <ChevronRight size={14} />
+                  </button>
+                )}
+                <TeamMember employee={person} org={org} />
+                {count > 0 && !expanded && (
+                  <span className="ro-tree-count" aria-hidden="true">
+                    {count}
+                  </span>
+                )}
+              </div>
+              {count > 0 && expanded && branch(person.id, depth + 1)}
+            </li>
+          )
+        })}
+      </ul>
+    )
+  }
+  return branch('', 0)
+}
 export function Sidebar({ width, collapsed }: { width: number; collapsed: boolean }) {
   const o = useOrg(),
     owner = useApp((s) => s.ws.owner)
@@ -424,7 +483,7 @@ export function Sidebar({ width, collapsed }: { width: number; collapsed: boolea
                 <Plus size={16} />
               </IconButton>
             </div>
-            {showPeople && people.slice(0, 6).map((e) => <TeamMember key={e.id} employee={e} org={o} />)}
+            {showPeople && <PeopleTree key={o.id} org={o} />}
             <div className="section-label">Workspace</div>
           </>
         ) : (
