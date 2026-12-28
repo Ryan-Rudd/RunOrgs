@@ -9,6 +9,12 @@ import { grantPayload } from '../../src/resources/knowledgeGrant'
 import { selectKnowledge, contextFor } from './knowledge'
 import { Coordinator } from './coordinator'
 
+// Keep the scheduler test independent of real desktop VMs running alongside Vitest.
+vi.mock('node:os', async (original) => ({
+  ...(await original<typeof import('node:os')>()),
+  freemem: () => 2 ** 30,
+}))
+
 function company() {
   const org = newOrg('North')
   org.settings.execution = 'hermes'

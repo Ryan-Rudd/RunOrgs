@@ -25,6 +25,8 @@ function project(w: Workspace) {
         Object.entries(settings).filter(([k]) =>
           [
             'execution',
+            'employeeDesktop',
+            'desktopDomains',
             'knowledgeLimit',
             'maxChildren',
             'approveDelegation',
@@ -64,6 +66,9 @@ function project(w: Workspace) {
             Object.entries(profile || {}).filter(([k]) =>
               [
                 'purpose',
+                'desktopMode',
+                'desktopPreset',
+                'computer',
                 'responsibilities',
                 'communication',
                 'escalation',
@@ -115,6 +120,7 @@ export class RuntimeHost {
         'TMP',
         'RUNORGS_HERMES_CHECKOUT',
         'RUNORGS_CHROME',
+        'RUNORGS_DOCKER_RUNTIME',
       ])
         if (process.env[name]) env[name] = process.env[name]
       const child = utilityProcess.fork(join(__dirname, 'runorgsd.cjs'), [], {
@@ -177,18 +183,36 @@ export class RuntimeHost {
   changed() {
     if (this.saved || this.retry || this.read()?.orgs.some(usesHermes)) void this.sync().catch(() => {})
   }
+  async privateInput(orgId: string, employeeId: string, password: string, lease: string) {
+    if (this.remote || this.read()?.prefs.locked) throw Error('Unlock a local workspace to enter private values.')
+    await this.sync()
+    await this.rpc('privateInput', { orgId, employeeId, password, lease })
+  }
   async request(win: BrowserWindow, primary: boolean, input: unknown, payload: unknown) {
     const method = z.enum(methods).parse(input)
     if (this.read()?.prefs.locked) throw Error('Unlock the workspace first.')
     if (
       !primary &&
-      !['snapshot', 'enqueue', 'decision', 'control', 'browser', 'config', 'emergency', 'health'].includes(method)
+      ![
+        'snapshot',
+        'enqueue',
+        'decision',
+        'control',
+        'browser',
+        'computer',
+        'drive',
+        'config',
+        'emergency',
+        'health',
+      ].includes(method)
     )
       throw Error('Use the main RunOrgs window.')
     // A stop must remain available even if a workspace revision fails to sync.
     if (
       (method === 'emergency' && z.object({ paused: z.literal(true) }).safeParse(payload).success) ||
       (method === 'control' && z.object({ action: z.literal('stop') }).safeParse(payload).success) ||
+      (method === 'computer' &&
+        z.object({ op: z.enum(['stop', 'forceStop', 'pause']) }).safeParse(payload).success) ||
       (method === 'browser' &&
         z.object({ action: z.enum(['stop', 'abandon', 'release']) }).safeParse(payload).success)
     )
@@ -254,6 +278,8 @@ export class RuntimeHost {
         'control',
         'enqueue',
         'browser',
+        'computer',
+        'drive',
         'schedule',
         'schedules',
         'configure',

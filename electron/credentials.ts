@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync, existsSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { SafeStorage } from 'electron'
 
@@ -65,19 +66,51 @@ export class Credentials {
     throw Error('Credential unavailable. Please re-enter it.')
   }
 
-  save(ref: string, value: string | null): 'secure' | 'session' {
+  // A grant is bound to the exact encrypted login revision. Listing grants
+  // must never decrypt the password or accept a session-only fallback.
+  computerVersion(ref: string) {
+    if (!ref.startsWith('vault:') || this.session.has(ref) || !this.secure()) return
+    const file = this.file(ref)
+    if (existsSync(file)) return createHash('sha256').update(readFileSync(file)).digest('hex')
+  }
+
+  forPrivateInput(ref: string, version: string) {
+    if (!version || version !== this.computerVersion(ref)) throw Error('Login changed.')
+    return this.read(ref)
+  }
+
+  computerPolicy(ref: string): unknown {
+    if (!ref.startsWith('vault:') || !this.secure()) throw Error('Encrypted storage required.')
+    const path = this.file(ref) + '.access'
+    if (!existsSync(path)) return
+    const record = JSON.parse(this.service.decryptString(readFileSync(path)))
+    if (record.ref !== 'access:' + ref || !record.policy) throw Error('Invalid login policy.')
+    return record.policy
+  }
+
+  setComputerPolicy(ref: string, policy: unknown) {
+    if (!ref.startsWith('vault:') || !this.secure()) throw Error('Encrypted storage required.')
+    this.writeEncrypted(this.file(ref) + '.access', { ref: 'access:' + ref, policy })
+  }
+
+  private writeEncrypted(file: string, data: unknown) {
+    const encrypted = this.service.encryptString(JSON.stringify(data))
+    mkdirSync(this.directory, { recursive: true, mode: 0o700 })
+    writeFileSync(file + '.tmp', encrypted, { mode: 0o600 })
+    renameSync(file + '.tmp', file)
+  }
+
+  save(ref: string, value: string | null, requireSecure = false): 'secure' | 'session' {
     const file = this.file(ref)
     const secure = this.secure()
+    if (value !== null && requireSecure && !secure) throw Error('Encrypted storage required.')
     if (value !== null && (typeof value !== 'string' || !value.length || value.length > 65_536)) {
       throw Error('Check the credential length.')
     }
     try {
-      if (value && secure) {
-        const encrypted = this.service.encryptString(JSON.stringify({ ref, value }))
-        mkdirSync(this.directory, { recursive: true, mode: 0o700 })
-        writeFileSync(file + '.tmp', encrypted, { mode: 0o600 })
-        renameSync(file + '.tmp', file)
-      } else if (existsSync(file)) unlinkSync(file)
+      if (value && secure) this.writeEncrypted(file, { ref, value, revision: randomUUID() })
+      else if (existsSync(file)) unlinkSync(file)
+      if (value === null && existsSync(file + '.access')) unlinkSync(file + '.access')
     } catch {
       throw Error('Operating system credential storage failed. Please retry.')
     }
@@ -90,7 +123,7 @@ export class Credentials {
     this.session.clear()
     if (!existsSync(this.directory)) return
     for (const file of readdirSync(this.directory)) {
-      if (/^[\w-]+\.enc(?:\.tmp)?$/.test(file)) unlinkSync(join(this.directory, file))
+      if (/^[\w-]+\.enc(?:\.access)?(?:\.tmp)?$/.test(file)) unlinkSync(join(this.directory, file))
     }
   }
 }

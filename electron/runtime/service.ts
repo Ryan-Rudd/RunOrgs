@@ -1,3 +1,4 @@
+import { Computers } from './computers'
 import { z } from 'zod'
 import { org } from '../validate'
 import { discoverModels } from '../discovery'
@@ -53,6 +54,7 @@ const limits = z.strictObject({
 type Probe = Awaited<ReturnType<typeof discover>>
 
 export class Service {
+  readonly computers = new Computers(() => this.coordinator)
   readonly browser: BrowserManager
   readonly coordinator: Coordinator
   private route: Connection = { ...empty }
@@ -67,15 +69,25 @@ export class Service {
   private closing = false
   constructor(readonly root: string) {
     this.browser = new BrowserManager(root)
-    this.coordinator = new Coordinator(root, this.browser, runHermes, () => ({
-      ...this.route,
-      checkout: this.checkout,
-      apiKey: this.key,
-    }))
+    this.coordinator = new Coordinator(
+      root,
+      this.browser,
+      runHermes,
+      () => ({
+        ...this.route,
+        checkout: this.checkout,
+        apiKey: this.key,
+      }),
+      this.computers,
+    )
     this.checkout = this.coordinator.ledger.get('checkout', '') || process.env.RUNORGS_HERMES_CHECKOUT || ''
     this.route = { ...this.coordinator.ledger.get('connection', empty), ready: false }
   }
   async restore() {
+    if (!process.parentPort)
+      this.computers.sync(
+        this.coordinator.ledger.get<string[]>('enabled', []).map((id) => this.coordinator.ledger.org(id)),
+      )
     const { provider, model, endpoint } = this.route
     if (provider === 'Ollama' || provider === 'openai-codex') {
       try {
@@ -149,6 +161,7 @@ export class Service {
           }
         }
         c.sync(orgs)
+        this.computers.sync(orgs)
         return { ok: true }
       }
       case 'health':
@@ -179,8 +192,19 @@ export class Service {
         return c.decision(data)
       case 'control':
         return c.control(data)
-      case 'emergency':
-        return c.emergency(data)
+      case 'privateInput':
+        if (remote) throw Error('Private fill requires a local service.')
+        return this.computers.privateInput(data)
+      case 'drive':
+        return this.computers.driveRequest(data)
+      case 'computer':
+        return this.computers.request(data)
+      case 'emergency': {
+        const { paused, orgId } = z.strictObject({ paused: z.boolean(), orgId: id.optional() }).parse(data)
+        const result = c.emergency(data)
+        if (paused) await this.computers.halt(orgId)
+        return result
+      }
       case 'aws':
         return awsRequest(data)
       case 'browser': {
@@ -270,6 +294,7 @@ export class Service {
     this.closing = true
     this.installation?.abort()
     this.lifetime.abort()
+    await this.computers.close()
     await Promise.allSettled([this.cleanup, this.test, cancelActiveLogin(this.root), this.coordinator.close()])
   }
 }

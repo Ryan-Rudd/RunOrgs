@@ -16,6 +16,8 @@ import {
   type IpcMainInvokeEvent,
 } from 'electron'
 import { RuntimeHost } from './runtime/host'
+import { DesktopVault } from './runtime/desktopVault'
+import { usesHermes } from '../src/operations/execution'
 import { isAbsolute, join } from 'node:path'
 import { mkdirSync, statSync } from 'node:fs'
 import { z } from 'zod'
@@ -38,6 +40,11 @@ const credentials = new Credentials(join(app.getPath('userData'), 'credentials')
 const icon = join(app.getAppPath(), app.isPackaged ? 'dist' : 'build', 'icon.png')
 let db: WorkspaceRepository | undefined
 const runtime = new RuntimeHost(() => repository().load())
+const computerVault = new DesktopVault(
+  credentials,
+  () => repository().load(),
+  (orgId, employeeId, password, lease) => runtime.privateInput(orgId, employeeId, password, lease),
+)
 let primary: BrowserWindow | undefined
 let tray: Tray | undefined
 let quitting = false,
@@ -312,6 +319,31 @@ async function revealCredential(win: BrowserWindow, ref: unknown) {
 }
 
 function installBridge() {
+  ipcMain.handle('computer-vault', (event, data: unknown) => {
+    const win = source(event)
+    if (win !== primary) throw Error('Use the main RunOrgs window.')
+    return computerVault.request(data, async ({ company, employee, login, website }) => {
+      if (process.env.RUNORGS_REMOTE_HOST || win.isDestroyed()) return false
+      const label = (value: string) => value.replace(/[\r\n\t]/g, ' ').slice(0, 90)
+      const choice = await dialog.showMessageBox(win, {
+        type: 'warning',
+        message: 'Type the saved password into the focused field?',
+        detail: [
+          'Only continue if you verified the destination and focused its password field. RunOrgs cannot check the field or website.',
+          '',
+          label(company) + ' · ' + label(employee),
+          label(login),
+          website ? 'Saved website · ' + label(website) : '',
+        ].join('\n'),
+        buttons: ['Cancel', 'Type password'],
+        cancelId: 0,
+        defaultId: 0,
+      })
+      if (choice.response !== 1) return false
+      if (canUnlock()) await systemPreferences.promptTouchID('use this password on the selected computer')
+      return !win.isDestroyed() && win === primary && source(event) === win
+    })
+  })
   ipcMain.handle('runtime', (event, method: unknown, payload: unknown) => {
     const win = source(event)
     return runtime.request(win, win === primary, method, payload)
@@ -356,7 +388,16 @@ function installBridge() {
     })
   })
   ipcMain.handle('secret', (event, ref: string, value: string | null) => {
-    source(event)
+    const win = source(event)
+    if (typeof ref === 'string' && ref.startsWith('vault:')) {
+      const ws = repository().load()
+      const org = ws?.orgs.find((o) => o.id === ref.split(':')[1])
+      if (!org || ws?.prefs.locked) throw Error('Unlock the workspace first.')
+      if (usesHermes(org)) {
+        if (win !== primary || ws?.active !== org.id) throw Error('Open the company in the main window.')
+        return credentials.save(ref, value, true)
+      }
+    }
     return credentials.save(ref, value)
   })
   ipcMain.handle('reveal', (event, ref: unknown) => revealCredential(source(event), ref))

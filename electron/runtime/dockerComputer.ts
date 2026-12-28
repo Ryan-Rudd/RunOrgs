@@ -17,6 +17,8 @@ export function runtimeArgs(runtime = process.env.RUNORGS_DOCKER_RUNTIME) {
   return ['--runtime', runtime]
 }
 const isolation = [
+  '--log-driver',
+  'none',
   '--network',
   'none',
   '--read-only',
@@ -32,21 +34,47 @@ const isolation = [
   '256m',
 ]
 const home = '/home/employee'
+// Resolve once so switching the owner's Docker context cannot redirect a running
+// viewer (including private keystrokes) to a different machine.
+let engine: Promise<string> | undefined
+async function localEngine() {
+  if (!engine) {
+    engine = run(docker, ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'], { timeout: 5000 })
+      .then(({ stdout }) => {
+        const host = stdout.trim()
+        if (!/^unix:\/\/\/[^\r\n]+$/.test(host))
+          throw Error('Use a local Docker socket. Connect to other execution hosts through RunOrgs with mTLS.')
+        return host
+      })
+      .catch((error) => {
+        engine = undefined
+        throw error
+      })
+  }
+  return engine
+}
 const mount = (name: string, path = home, ro = false) => [
   '--mount',
   'type=volume,source=' + name + ',target=' + path + (ro ? ',readonly' : ''),
 ]
 async function cli(...args: string[]) {
   try {
-    const { stdout } = await run(docker, args, { timeout: 45000, maxBuffer: 1024 * 1024, encoding: 'utf8' })
+    const { stdout } = await run(docker, ['--host', await localEngine(), ...args], {
+      timeout: 45000,
+      maxBuffer: 1024 * 1024,
+      encoding: 'utf8',
+    })
     return stdout.trim()
   } catch (e) {
     const msg = String((e as { stderr?: string }).stderr)
     if (/No such (volume|container|object)/i.test(msg)) throw new Missing('Computer or volume is missing.')
-    if (/Cannot connect|daemon|connection refused/i.test(msg) || (e as NodeJS.ErrnoException).code === 'ENOENT')
-      throw Error('Start Docker Desktop or Docker Engine on the execution host.')
-    if (/pull access denied|image .*not found|No such image/i.test(msg))
+    if (
+      /pull access denied|image .*not found|No such image/i.test(msg) ||
+      (args[0] === 'image' && /No such/i.test(msg))
+    )
       throw Error('Run npm run computer:build on the execution host.')
+    if (/Cannot connect|connection refused/i.test(msg) || (e as NodeJS.ErrnoException).code === 'ENOENT')
+      throw Error('Start Docker Desktop or Docker Engine on the execution host.')
     throw Error('Docker could not complete ' + args[0] + '. Check image, disk and resource availability.')
   }
 }
@@ -85,49 +113,31 @@ export async function capacity() {
   if (!cpu || !memory) throw Error('Docker resource capacity is unavailable.')
   return { cpu, memory: Math.floor((memory / 1048576) * 0.9) }
 }
-export class DockerComputer implements ComputerProvider {
+// Keep framebuffer capture independent of long-running LibreOffice operations.
+// All input and automation share one ordered channel for takeover barriers.
+class Channel {
+  constructor(
+    private name: string,
+    private host: string,
+  ) {}
+  close() {
+    this.host = ''
+    this.pending?.reject(Error('Computer stopped.'))
+    this.pending = undefined
+    this.process?.stdin.end()
+    this.process?.kill()
+    this.process = undefined
+  }
   private process?: ChildProcessWithoutNullStreams
   private pending?: { resolve: (v: GuestResult) => void; reject: (e: Error) => void }
   private tail = Promise.resolve()
-  constructor(readonly name: string) {
-    if (!/^runorgs-[a-z0-9-]{1,90}$/.test(name)) throw Error('Invalid computer identity.')
-  }
-  async provision() {
-    await cli('volume', 'create', '--label', 'runorgs.home', this.name)
-  }
-  async start(cpu: number, memory: number) {
-    await cli('volume', 'inspect', this.name)
-    await cli('image', 'inspect', '--format', '{{.Id}}', image)
-    // Never pull an unverified image when a host has not built the recipe.
-    await cli(
-      'run',
-      '--pull',
-      'never',
-      '-d',
-      '--name',
-      this.name,
-      '--label',
-      'runorgs.desktop',
-      ...isolation,
-      ...runtimeArgs(),
-      '--memory',
-      memory + 'm',
-      '--memory-swap',
-      memory + 'm',
-      '--cpus',
-      String(cpu),
-      ...mount(this.name),
-      image,
-    )
-    try {
-      if (!(await this.request({ op: 'ping' })).ready) throw Error('Display did not start.')
-    } catch (e) {
-      await this.stop(true)
-      throw e
-    }
-  }
   private connect() {
-    const child = spawn(docker, ['exec', '-i', this.name, 'python3', '/opt/runorgs/command.py'], { stdio: 'pipe' })
+    if (!this.host) throw Error('Start a computer before connecting.')
+    const child = spawn(
+      docker,
+      ['--host', this.host, 'exec', '-i', this.name, 'python3', '/opt/runorgs/command.py'],
+      { stdio: 'pipe' },
+    )
     this.process = child
     let buffer = ''
     const end = () => {
@@ -174,9 +184,10 @@ export class DockerComputer implements ComputerProvider {
         new Promise<GuestResult>((resolve, reject) => {
           const child = this.process ?? this.connect()
           const timer = setTimeout(() => {
+            this.process = undefined
             child.kill()
             reject(Error('Desktop command timed out.'))
-          }, 30000)
+          }, 40000)
           this.pending = {
             resolve: (r) => {
               clearTimeout(timer)
@@ -196,8 +207,63 @@ export class DockerComputer implements ComputerProvider {
     )
     return p
   }
+}
+export class DockerComputer implements ComputerProvider {
+  private host = ''
+  private actions?: Channel
+  private frames?: Channel
+  constructor(readonly name: string) {
+    if (!/^runorgs-[a-z0-9-]{1,90}$/.test(name)) throw Error('Invalid computer identity.')
+  }
+  async provision() {
+    await cli('volume', 'create', '--label', 'runorgs.home', this.name)
+  }
+  async start(cpu: number, memory: number) {
+    this.host = await localEngine()
+    await cli('volume', 'inspect', this.name)
+    await cli('image', 'inspect', '--format', '{{.Id}}', image)
+    // Never pull an unverified image when a host has not built the recipe.
+    await cli(
+      'run',
+      '--pull',
+      'never',
+      '-d',
+      '--name',
+      this.name,
+      '--label',
+      'runorgs.desktop',
+      ...isolation,
+      ...runtimeArgs(),
+      '--memory',
+      memory + 'm',
+      '--memory-swap',
+      memory + 'm',
+      '--cpus',
+      String(cpu),
+      ...mount(this.name),
+      image,
+    )
+    try {
+      if (!(await this.request({ op: 'ping' })).ready) throw Error('Display did not start.')
+    } catch (e) {
+      await this.stop(true)
+      throw e
+    }
+  }
+
+  request(q: Record<string, unknown>): Promise<GuestResult> {
+    if (!this.host) return Promise.reject(Error('Computer offline.'))
+    const channel =
+      q.op === 'frame'
+        ? (this.frames ??= new Channel(this.name, this.host))
+        : (this.actions ??= new Channel(this.name, this.host))
+    return channel.request(q)
+  }
   async stop(force = false) {
-    this.process?.stdin.end()
+    this.host = ''
+    this.frames?.close()
+    this.actions?.close()
+    this.frames = this.actions = undefined
     if (!force) {
       // Signal the session supervisor directly. dbus-run-session does not forward TERM.
       await optional('exec', this.name, 'touch', '/tmp/runtime/logout').catch(() => {})
@@ -207,8 +273,6 @@ export class DockerComputer implements ComputerProvider {
       }
     }
     await optional('rm', '-f', this.name)
-    this.process?.kill()
-    this.process = undefined
   }
   private point(id: string) {
     if (!/^[a-z0-9-]{1,64}$/.test(id)) throw Error('Invalid snapshot.')

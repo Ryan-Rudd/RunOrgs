@@ -465,3 +465,378 @@ it('blocks scoped knowledge from flowing into a dependency session', async () =>
   expect(snapshot().jobs.find((j) => j.employeeId === 'editor')?.error).toMatch(/scoped/)
   expect(run).toHaveBeenCalledTimes(1)
 })
+
+describe('typed employee computer operations', () => {
+  let rows: string[][], blocked: boolean
+  const adapter = {
+    isBlocked: () => blocked,
+    page: vi.fn(async () => {}),
+    spreadsheet: vi.fn(async () => ({ id: 'guest-table' })),
+    read: vi.fn(async () => structuredClone(rows)),
+    share: vi.fn(async () => ({ id: 'drive-table' })),
+    open: vi.fn(async () => structuredClone(rows)),
+    document: vi.fn(async () => ({ id: 'guest-doc' })),
+  }
+  const table = () => JSON.stringify({ action: 'spreadsheet', name: 'Data.ods', rows })
+  const ownerContext = {
+    employeeId: 'analyst',
+    taskId: expect.any(String),
+    orgId: 'a',
+    signal: expect.any(AbortSignal),
+  }
+  const page = JSON.stringify({ action: 'desktopResearch', url: 'https://example.org/guide' })
+  const document = JSON.stringify({ action: 'desktopDocument', name: 'Follow up.odt', body: 'Draft text' })
+  const handoff = JSON.stringify({ action: 'shareSpreadsheet', note: 'Review the saved corrections.' })
+  const reply = async (text: string) => {
+    run.mockResolvedValueOnce(response(text))
+    await advance()
+  }
+  const assign = async () => {
+    const parent = owner.enqueue({ ...request(), desktop: true })
+    await reply(delegate)
+    const children = snapshot().jobs.filter((j) => j.parentId === parent)
+    return {
+      first: children.find((j) => j.employeeId === 'analyst')!.id,
+      second: children.find((j) => j.employeeId === 'editor')!.id,
+    }
+  }
+  beforeEach(async () => {
+    await owner.close()
+    blocked = false
+    rows = [
+      ['Source', 'Date'],
+      ['Public report', 'July'],
+    ]
+    vi.clearAllMocks()
+    org.settings.employeeDesktop = true
+    owner = new Coordinator(root, browser, run, () => route, adapter)
+    owner.sync([org])
+  })
+
+  it('requires owner review for an exact host and after clearing the company list', async () => {
+    org.settings.desktopDomains = ['example.org']
+    owner.sync([org])
+    const id = await propose(page.replace('example.org', 'EXAMPLE.org'))
+    expect(job(id).status).toBe('waiting')
+    expect(browser.read).not.toHaveBeenCalled()
+    await owner.decision(decision('decline'))
+    org.settings.desktopDomains = []
+    owner.sync([org])
+    expect(job(await propose(page.replace('example.org', 'docs.example.org'))).status).toBe('waiting')
+    expect(browser.read).not.toHaveBeenCalled()
+  })
+
+  it.each(['docs.example.org', 'notexample.org', 'example.org.other.org', 'example.org.', '127.0.0.1'])(
+    'rejects nonmatching desktop research host %s before approval',
+    async (host) => {
+      org.settings.desktopDomains = ['example.org']
+      owner.sync([org])
+      expect(job(await propose(page.replace('example.org', host))).status).toBe('failed')
+      expect(snapshot().reviews).toHaveLength(0)
+      expect(browser.read).not.toHaveBeenCalled()
+    },
+  )
+
+  it('fails closed on invalid storage and keeps the separate managed browser policy', async () => {
+    org.settings.desktopDomains = ['example.org', '*.example.org']
+    owner.sync([org])
+    expect(job(await propose(page)).error).toContain('invalid')
+    org.settings.desktopDomains = 'example.org'
+    owner.sync([org])
+    expect(job(await propose(page)).error).toContain('invalid')
+    expect(job(await propose(research)).status).toBe('waiting')
+    expect(browser.read).not.toHaveBeenCalled()
+  })
+
+  it('expires review when the owner removes the host', async () => {
+    org.settings.desktopDomains = ['example.org']
+    owner.sync([org])
+    await propose(page)
+    const pending = decision()
+    org.settings.desktopDomains = ['other.org']
+    owner.sync([org])
+    await expect(owner.decision(pending)).rejects.toThrow(/expired/)
+    expect(browser.read).not.toHaveBeenCalled()
+  })
+
+  it('never opens a late document when the host list changes during retrieval', async () => {
+    const id = await propose(page)
+    let finish!: (text: string) => void
+    browser.read.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+    await owner.decision(decision())
+    org.settings.desktopDomains = ['other.org']
+    owner.sync([org])
+    finish('Late document')
+    await setImmediate()
+    expect(job(id).status).toBe('failed')
+    expect(adapter.page).not.toHaveBeenCalled()
+  })
+
+  it('checks the company list again before sending saved text to Hermes', async () => {
+    const id = await propose(page)
+    await owner.decision(decision())
+    await setImmediate()
+    expect(adapter.page).toHaveBeenCalledOnce()
+    org.settings.desktopDomains = ['other.org']
+    owner.sync([org])
+    await advance()
+    expect(job(id).error).toContain('approved desktop research domains')
+    expect(run).toHaveBeenCalledOnce()
+  })
+
+  it('permits ordinary text work when a desktop preference is overridden by company policy', async () => {
+    org.employees[0].profile = { desktopMode: 'always' }
+    org.settings.employeeDesktop = false
+    owner.sync([org])
+    expect(job(await propose('Text answer'))).toMatchObject({ status: 'completed', result: 'Text answer' })
+    expect(() => owner.enqueue({ ...request(), desktop: true })).toThrow(/desktop/)
+    expect(run.mock.calls[0][0].instructions).not.toContain('desktopResearch')
+  })
+
+  it('reads a reviewed page, waits for the owner across restart, rereads and shares only the edited table', async () => {
+    const { first, second } = await assign()
+    await reply(page)
+    expect(adapter.page).not.toHaveBeenCalled()
+    expect(snapshot().reviews[0].data?.kind).toBe('desktopResearch')
+    await owner.decision(decision())
+    await setImmediate()
+    expect(adapter.page).toHaveBeenCalledWith(ownerContext, 'https://example.org/guide', 'Public report')
+    expect(job(first)).toMatchObject({ status: 'queued', desktop: { stage: 'research' } })
+    await reply(table())
+    expect(run.mock.calls.at(-1)![0].prompt).toContain('Public report')
+    expect(adapter.spreadsheet).toHaveBeenCalledWith(ownerContext, 'Data.ods', rows)
+    expect(job(first)).toMatchObject({ status: 'waiting', desktop: { stage: 'review' } })
+    expect(owner.health().workers).toBe(0)
+    await owner.close()
+    owner = new Coordinator(root, browser, run, () => route, adapter)
+    const marker = randomUUID()
+    rows[1][1] = marker
+    owner.desktopReturned('other', 'analyst')
+    await advance()
+    expect(job(first).status).toBe('waiting')
+    owner.desktopReturned('a', 'analyst')
+    await reply(handoff)
+    const input = run.mock.calls.at(-1)![0]
+    expect(input.prompt).toContain(marker)
+    expect(input.prompt).toContain('"before":"July"')
+    expect(input.instructions).toContain('Owner intervention')
+    expect(input.sessionId).toBeUndefined()
+    expect(adapter.share).not.toHaveBeenCalled()
+    expect(job(second).status).toBe('blocked')
+    const approval = decision()
+    const request = snapshot().reviews.find((r) => r.id === approval.id)!
+    expect(request.data?.recipient).toContain('editor')
+    expect(request.data?.body).toContain(marker)
+    await owner.decision(approval)
+    await setImmediate()
+    expect(adapter.share).toHaveBeenCalledExactlyOnceWith(ownerContext, 'guest-table', 'editor', rows)
+    await expect(owner.decision(approval)).rejects.toThrow()
+    expect(job(first)).toMatchObject({ status: 'completed', desktop: { stage: 'shared', id: 'drive-table' } })
+    await reply(document)
+    expect(adapter.open).toHaveBeenCalledWith({ ...ownerContext, employeeId: 'editor' }, 'drive-table')
+    expect(run.mock.calls.at(-1)![0].prompt).toContain(marker)
+    expect(adapter.document).toHaveBeenCalledWith(
+      { ...ownerContext, employeeId: 'editor' },
+      'Follow up.odt',
+      'Draft text',
+    )
+    expect(job(second)).toMatchObject({ status: 'completed', desktop: { stage: 'document', id: 'guest-doc' } })
+    expect(job(second).artifact).toBeUndefined()
+    expect(owner.health()).toMatchObject({ workers: 0, calls: 5 })
+  })
+
+  it('requires a new decision after another takeover and rejects surprise edits after handoff review', async () => {
+    const { first, second } = await assign()
+    await reply(table())
+    owner.desktopReturned('a', 'analyst')
+    await reply(handoff)
+    const stale = decision()
+    owner.desktopReturned('a', 'analyst')
+    await expect(owner.decision(stale)).rejects.toThrow()
+    rows[1][0] = 'Second review'
+    await reply(handoff)
+    const approval = decision()
+    rows[1][0] = 'Changed after review'
+    await owner.decision(approval)
+    await setImmediate()
+    expect(adapter.share).not.toHaveBeenCalled()
+    expect(job(first).status).toBe('failed')
+    await advance()
+    expect(job(second).status).toBe('failed')
+    expect(adapter.open).not.toHaveBeenCalled()
+  })
+
+  it('keeps owner-held computers out of dispatch and never executes an approved operation under a lease', async () => {
+    org.settings.approveFiles = true
+    owner.sync([org])
+    const task = owner.enqueue({ ...request(), desktop: true })
+    blocked = true
+    await advance()
+    expect(job(task).status).toBe('queued')
+    expect(run).not.toHaveBeenCalled()
+    blocked = false
+    await reply(document)
+    blocked = true
+    const approval = decision()
+    await expect(owner.decision(approval)).rejects.toThrow(/return control/i)
+    expect(adapter.document).not.toHaveBeenCalled()
+    blocked = false
+    await owner.decision(approval)
+    await setImmediate()
+    expect(job(task).status).toBe('completed')
+    expect(adapter.document).toHaveBeenCalledTimes(1)
+  })
+
+  it('prevents grants to another identity and enforces permissions on a pending share', async () => {
+    const { first } = await assign()
+    await reply(table())
+    owner.desktopReturned('a', 'analyst')
+    await reply(handoff)
+    const approval = decision()
+    org.employees[2].permissions = { files: false }
+    owner.sync([org])
+    await expect(owner.decision(approval)).rejects.toThrow(/expired/)
+    expect(job(first).status).toBe('cancelled')
+    expect(adapter.share).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    JSON.stringify({ action: 'spreadsheet', name: 'Data', rows: [['=1+1']] }),
+    JSON.stringify({ action: 'spreadsheet', name: '../other', rows: [['data']] }),
+    JSON.stringify({ action: 'shareSpreadsheet', note: 'Not allowed', employeeId: 'analyst' }),
+    JSON.stringify({ action: 'shareSpreadsheet', note: 'No recipient' }),
+    JSON.stringify({ action: 'desktopResearch', url: 'https://example.org/path?private=1' }),
+  ])('refuses unsafe or unbound proposals (%s)', async (text) => {
+    const id = await propose(text)
+    expect(job(id).status).toBe('failed')
+    expect(snapshot().reviews).toHaveLength(0)
+    expect(adapter.spreadsheet).not.toHaveBeenCalled()
+    expect(adapter.share).not.toHaveBeenCalled()
+    expect(browser.read).not.toHaveBeenCalled()
+  })
+
+  it('stops an approved desktop operation during emergency suspension and never replays it on resume', async () => {
+    const id = await propose(page)
+    let finish!: (text: string) => void
+    browser.read.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve
+        }),
+    )
+    await owner.decision(decision())
+    expect(owner.active.has(id)).toBe(true)
+    const stopped = await owner.emergency({ orgId: 'a', paused: true })
+    expect(stopped).toEqual({ active: 1, paused: true })
+    finish('The browser completed late')
+    await setImmediate()
+    expect(job(id).status).toBe('cancelled')
+    expect(adapter.page).not.toHaveBeenCalled()
+    await owner.emergency({ orgId: 'a', paused: false })
+    await advance()
+    expect(browser.read).toHaveBeenCalledTimes(1)
+    expect(adapter.page).not.toHaveBeenCalled()
+    expect(owner.active.size).toBe(0)
+  })
+
+  it('discards a pending model plan on a second takeover and re-reads after returning control', async () => {
+    const { first } = await assign()
+    await reply(table())
+    rows[1][1] = 'Initial correction'
+    owner.desktopReturned('a', 'analyst')
+    let finish!: (value: ReturnType<typeof response>) => void
+    run.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+    await advance()
+    expect(job(first).status).toBe('running')
+    rows[1][1] = 'Later correction'
+    owner.desktopReturned('a', 'analyst')
+    finish(response(handoff))
+    await setImmediate()
+    expect(job(first).status).toBe('queued')
+    expect(snapshot().reviews).toHaveLength(0)
+    await reply(handoff)
+    expect(run.mock.calls.at(-1)![0].prompt).toContain('Later correction')
+    expect(snapshot().reviews[0].data?.body).toContain('Later correction')
+  })
+
+  it('revalidates department policy and reporting relationships for the shared drive recipient', async () => {
+    await assign()
+    await reply(table())
+    owner.desktopReturned('a', 'analyst')
+    await reply(handoff)
+    const approval = decision()
+    org.policies.push({
+      id: 'deny',
+      name: 'Private role',
+      data: { action: 'files', scope: 'e:editor', behavior: 'Block' },
+    })
+    owner.sync([org])
+    await expect(owner.decision(approval)).rejects.toThrow(/expired/)
+    expect(adapter.share).not.toHaveBeenCalled()
+  })
+
+  it('keeps an approved worker within company capacity and permits retry after a busy response', async () => {
+    org.settings.workerLimit = 1
+    owner.sync([org])
+    await propose(page)
+    const approval = decision()
+    run.mockImplementationOnce(hold)
+    const running = owner.enqueue(request('editor'))
+    await advance()
+    await expect(owner.decision(approval)).rejects.toThrow(/busy/)
+    expect(browser.read).not.toHaveBeenCalled()
+    owner.control({ orgId: org.id, taskId: running, action: 'stop' })
+    await setImmediate()
+    await owner.decision(approval)
+    await setImmediate()
+    expect(adapter.page).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not send altered Company Drive contents to the dependent employee model', async () => {
+    const { second } = await assign()
+    await reply(table())
+    owner.desktopReturned('a', 'analyst')
+    await reply(handoff)
+    await owner.decision(decision())
+    await setImmediate()
+    rows[1][1] = 'Sneaked edit'
+    const before = run.mock.calls.length
+    await advance()
+    expect(job(second).error).toContain('changed after approval')
+    expect(run).toHaveBeenCalledTimes(before)
+    expect(adapter.document).not.toHaveBeenCalled()
+  })
+
+  it('checks file access for the offline Firefox copy before any network read', async () => {
+    org.employees[0].permissions = { browse: true, files: false }
+    owner.sync([org])
+    const id = await propose(page)
+    expect(job(id).status).toBe('failed')
+    expect(run.mock.calls.at(-1)![0].instructions).not.toContain('"desktopResearch"')
+    expect(browser.read).not.toHaveBeenCalled()
+    expect(job(await propose(research)).status).toBe('waiting')
+  })
+
+  it('honors profile opt-outs and keeps the original browser and file workflows available in automatic mode', async () => {
+    org.employees[0].profile = { desktopMode: 'none' }
+    owner.sync([org])
+    expect(() => owner.enqueue({ ...request(), desktop: true })).toThrow(/desktop/)
+    expect(job(await propose(document)).status).toBe('failed')
+    expect(adapter.document).not.toHaveBeenCalled()
+    org.employees[0].profile = { desktopMode: 'automatic' }
+    owner.sync([org])
+    const id = await propose(file)
+    expect(job(id).artifact?.name).toBe('Plan.txt')
+    expect(run.mock.calls.at(-1)![0].instructions).toContain('desktopDocument')
+  })
+})

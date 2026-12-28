@@ -22,6 +22,14 @@ export type LiveJob = {
   attempt: number
   depends?: string
   artifact?: { name: string; text: string }
+  desktop?: {
+    stage: 'assigned' | 'research' | 'review' | 'returned' | 'shared' | 'opened' | 'document' | 'saved'
+    id?: string
+    name?: string
+    recipient?: string
+    note?: string
+    revision?: string
+  }
   source: 'owner' | 'schedule' | 'employee'
   due: number
   priority: number
@@ -98,6 +106,8 @@ export const methods = [
   'oauth',
   'aws',
   'browser',
+  'drive',
+  'computer',
   'enqueue',
   'control',
   'emergency',

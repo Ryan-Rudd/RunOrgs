@@ -24,7 +24,10 @@ export type Employee = {
   autonomy?: Level
   model?: string
   schedule?: string
-  profile?: Options
+  profile?: Options & {
+    desktopMode?: 'automatic' | 'always' | 'none'
+    desktopPreset?: 'micro' | 'standard' | 'professional' | 'developer'
+  }
   permissions?: Options
   memory?: Item[]
 }

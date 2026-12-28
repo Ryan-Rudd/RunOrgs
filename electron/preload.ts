@@ -29,6 +29,7 @@ listen('edits', (patches: Patch[], own: boolean) => {
 })
 
 const desktop: Desktop = {
+  computerVault: (request) => ipcRenderer.invoke('computer-vault', request),
   runtime: (method, payload) => ipcRenderer.invoke('runtime', method, payload ?? {}),
   platform: process.platform,
   async load() {
