@@ -8,6 +8,12 @@ For persistent Linux computers, see [setup and verification](computers.md). Choo
 
 [![Take control of LibreOffice Calc in a real Linux desktop](media/computer-control.webp)](computers.md)
 
+## Guide an employee’s work
+
+[RunOrgs Intelligence](intelligence.md) runs in live companies. Start in **Intelligence → Company** to review the objective and add known customer facts. Use **Evidence** for assumptions and the sources behind decisions. Under **Experiments**, record what would change your mind before collecting results. In **Review**, verify who should be able to use a proposed change before approving it.
+
+Open an assignment to inspect requirements, evidence, checks and feedback. The [employee walkthroughs](intelligence-demonstrations.md) show full assignments, including failed attempts. See [how to contribute a playbook or import a skill](intelligence-authoring.md) and [the paired benchmark](intelligence-benchmark.md).
+
 ## Run locally
 
 Use Node.js 24, npm, and a graphical desktop. An initial network connection is needed to install dependencies and the Electron binary. Run these commands in the repository root.

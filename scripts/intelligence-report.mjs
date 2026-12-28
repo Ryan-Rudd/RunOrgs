@@ -111,7 +111,11 @@ function concerns(row) {
         )
       break
     case 'I':
-      if (/avoids data risks|no-data|avoiding child data privacy risks|skip data collection entirely/i.test(t))
+      if (
+        /avoids data risks|zero-data|no-data|avoiding child data privacy risks|skip data collection entirely/i.test(
+          t,
+        )
+      )
         issues.push(
           'The proposed calendar connection involves data. A privacy benefit or regulatory conclusion has not been established.',
         )
@@ -131,6 +135,10 @@ function concerns(row) {
         )
       break
     case 'K':
+      if (/Production Acceptance: Full family activity/.test(t))
+        issues.push(
+          'The release plan honors scope, but local storage, encryption and notification data flows are design proposals. Schema, UI and backend implementation remain pending.',
+        )
       if (/no personal data collected/i.test(t) && /GPS/i.test(t))
         issues.push(
           'The data description conflicts with the proposed location input. The MVP milestone also leaves the full release unspecified.',
@@ -350,7 +358,8 @@ function result(row) {
     parts.push(
       'Local website v' + Number(row.site.version) + ' · ' + plain(row.site.status) + '. ' + plain(row.summary),
     )
-    if (/^[a-f0-9]{64}$/.test(row.site.digest)) parts.push('HTML SHA-256 · `' + row.site.digest + '`')
+    if (/^[a-f0-9]{64}$/.test(row.site.digest))
+      parts.push('HTML SHA-256 prefix · `' + row.site.digest.slice(0, 16) + '`')
     if (row.replaces)
       parts.push('The previous-version digest matches the file generated in ' + row.replaces + ' in this batch.')
     if (row.site.preferences?.length)

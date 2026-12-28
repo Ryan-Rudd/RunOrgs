@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="#try-it-locally">Quick start</a> &nbsp;·&nbsp;
+  <a href="#runorgs-intelligence">Intelligence</a> &nbsp;·&nbsp;
   <a href="#from-a-request-to-a-draft">Live walkthrough</a> &nbsp;·&nbsp;
   <a href="docs/computers.md">Employee computers</a> &nbsp;·&nbsp;
   <a href="docs/README.md">Desktop guide</a> &nbsp;·&nbsp;
@@ -54,6 +55,20 @@ Each person has an SVG avatar. Pick from six shapes, five expressions and eight 
     <img src="docs/media/avatar-light.webp" width="340" alt="Avatar editor showing the mint Bloom character and controls for shape, expression, color and shuffle.">
   </picture>
 </p>
+
+## RunOrgs Intelligence
+
+Ask a live employee **“Should we lower our monthly subscription from $99 to $69?”** Open the assignment to see which methods the employee used, what the numbers support and what evidence is missing. Here the company would need **43.48% more paid customer-months** just to keep revenue level. Profitability also depends on costs.
+
+- In **Intelligence**, record evidence, decisions and experiments. Approve a correction or preference for one conversation, employee, department or company.
+- In an employee’s **Expertise** tab, choose relevant packs and playbooks. **Settings → Intelligence** controls context, evaluation and optional revision attempts.
+- Ask a designer with file permission to build a local website. Inspect the responsive screenshots, review the file and save the HTML. The inquiry form saves a draft locally. Publication and lead delivery stay with you.
+
+[![The live desktop shows a local website assignment, Chrome checks and a file the owner can save.](docs/media/intelligence/website-inspection.png)](docs/intelligence.md)
+
+We tested the service with Hermes, local Qwen and Chrome. The [benchmark](docs/intelligence-benchmark.md) found a tie on the first 100 held-out tasks. A revised compiler passed 26 of 32 fresh tasks against 20 for the baseline, using 25% more tokens. Review factual claims and proposed decisions before acting.
+
+[Engineering report and setup](docs/intelligence.md) · [Employee runs and deliverables](docs/intelligence-demonstrations.md) · [Contribute a method](docs/intelligence-authoring.md)
 
 ## From a request to a draft
 

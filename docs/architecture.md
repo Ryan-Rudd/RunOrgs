@@ -8,7 +8,12 @@ flowchart LR
   Main --> W[("workspace.sqlite")]
   Main -->|private socket or mutual TLS| Service["runorgsd"]
   Service --> L[("control.sqlite")]
-  Service -->|ACP over stdio| Worker["Hermes worker"]
+  Service --> Planning["Scope, intent, methods and brief"]
+  L -->|approved records| Planning
+  Planning -->|ACP over stdio| Worker["Hermes worker"]
+  Planning -->|local calculations or edits| Checks["Checks and version history"]
+  Worker -->|draft| Checks
+  Checks --> L
   Worker -->|explicit model| Provider["Ollama or configured provider"]
   Worker -->|proposal| Review["RunOrgs policy + approval"]
   Review -->|permitted local actions| Service
@@ -26,13 +31,19 @@ flowchart LR
 - The trusted main process sends the execution host an extract of live company settings, policies, duties, working hours, employee IDs, reporting structure and explicitly shared notes. Credentials, unrelated conversations, attachments, photos and Vault contents stay out of this projection. A remote execution host also receives submitted prompts and stores results. Operate one desktop workspace per service.
 - Imports clear knowledge grants and put imported live companies on hold. Check the connected host, retained jobs, provider, schedules and all permissions before resuming. Matching IDs can reconnect retained service history. Use a fresh private execution directory to explore a copy. Never import untrusted data into a working profile.
 
+## Intelligence on the execution host
+
+[RunOrgs Intelligence](intelligence.md) runs inside the coordinator. Live settings and employee expertise travel with the company projection. Versioned records, retrieval history, assignments, assessments and website bytes stay in the service ledger. The desktop reads them through scoped requests. Back up both stores. An ordinary workspace export omits the service archive.
+
+Before invoking Hermes the coordinator checks scope and compiles a brief. A local calculation, missing input or a supported edit can finish without a model. Review turns use separate sessions, suppress tool proposals and reject attempts to act. An approved research result can queue an analysis turn. The [website renderer](../electron/intelligence/site/) accepts a bounded copy schema, builds the HTML locally, exercises it in offline Chrome and submits the exact version for file review. Individual procedures cannot grant permissions.
+
 ## From chat to completion
 
 1. The desktop flushes edits, validates the company and submits a UUID, employee, conversation and instructions. The service checks membership, holds and route readiness before persisting a job. Repeating the same request ID does not run it twice.
 2. A deterministic timer checks due work every 500 ms. It handles one-time or fixed-interval schedules, skipped or single missed runs, employee wall-clock shifts, capacity, priorities and dependencies. It makes no model calls for idle employees. The service counts attempts per UTC day. The default is 100 attempts and one worker on hosts with up to 16 GiB of RAM, otherwise two. Change these under **Settings → Execution**. A daily attempt cap cannot enforce a dollar budget.
 3. A transaction claims an eligible job and records an attempt. One employee runs one turn at a time. A 30-second lease is refreshed while active. A four-minute worker deadline and cancellation bound the attempt. Interrupted work becomes visible for inspection and manual retry, with up to four total attempts. An interrupted external request is never automatically replayed.
 4. The [Hermes adapter](hermes.md) verifies the pinned checkout and starts a process with separate home, workspace and transcript storage. It speaks ACP 1 over stdio. A live turn can resume only the matching employee, company, conversation and provider route. Short-lived retrieval turns recheck note access and use an independent session. See [knowledge permissions](governance.md).
-5. The service accepts ordinary text or validates one structured action against a closed schema. Supported actions are delegation to direct reports, text-file creation, a public document read and an unsent draft. A second delegation can depend on the first. Only a bounded source excerpt is passed onward. Results derived from scoped notes cannot be forwarded automatically as dependency context. Model output has no direct command channel.
+5. The service accepts ordinary text or validates one structured action against a closed schema. Supported operations include delegation to direct reports, local files, public document reads, unsent drafts and separately gated desktop actions. A second delegation can depend on the first. Only a bounded source excerpt is passed onward. Results derived from scoped notes cannot be forwarded automatically as dependency context. Model output has no direct command channel.
 6. A review binds the proposal to the task, policy and one version. It expires after 24 hours. The service checks the current policy again at decision time and atomically consumes the request. A reader task fetches the approved document anonymously, renders escaped text in [Chrome](browser-environments.md) and records its source. Approving a draft saves a file. There is no mail transport.
 7. The renderer polls the service cursor more quickly during active jobs. Streaming text is transient. The primary window materializes messages, tasks, events, notifications and artifacts using stable IDs. Other windows receive persisted edits and can display live status. A new service session requests a fresh snapshot.
 
