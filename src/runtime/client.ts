@@ -38,7 +38,12 @@ export async function runtimeCall<T = unknown>(method: Method, payload: unknown 
   }
   try {
     const result = await window.desktop.runtime(method, payload)
-    if (['enqueue', 'decision', 'control', 'emergency', 'configure'].includes(method)) wake()
+    if (
+      ['enqueue', 'decision', 'control', 'emergency', 'configure', 'inheritProvider', 'disconnect'].includes(
+        method,
+      )
+    )
+      wake()
     return result as T
   } catch (e) {
     throw Error(

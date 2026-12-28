@@ -51,7 +51,8 @@ import { categories } from './notifications'
 import { keys, shortcuts } from './commands'
 import { runtimeCall } from './runtime/client'
 import type { Stats } from '../electron/runtime/types'
-import { RuntimeSetup } from './runtime/Setup'
+import { ProviderSettings, RuntimeSetup } from './runtime/Setup'
+import { displayProvider, type ActiveConnection } from './onboarding/runtime-types'
 import { Execution, InfrastructureOverview } from './runtime/Execution'
 import { usesHermes } from './operations/execution'
 import { IntelligenceSettings } from './intelligence/Settings'
@@ -152,6 +153,37 @@ function Profile() {
     </form>
   )
 }
+function CompanyModel({ orgId }: { orgId: string }) {
+  const { data, isError } = useQuery({
+    queryKey: ['runtime', 'model', orgId],
+    queryFn: () => runtimeCall<ActiveConnection>('config', { orgId }),
+    retry: false,
+    gcTime: 0,
+  })
+  const summary = data?.provider
+    ? [
+        displayProvider(data.provider),
+        data.model,
+        data.reasoningEffort,
+        data.overridden ? 'Company override' : 'Shared default',
+        !data.ready && 'Reconnect',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : isError
+      ? 'Service unavailable'
+      : data
+        ? 'Choose a model for this company.'
+        : 'Checking provider…'
+  return (
+    <Row label="Provider and model" note={summary}>
+      <button type="button" className="btn" onClick={() => open('settings', undefined, 'AI providers')}>
+        Change
+      </button>
+    </Row>
+  )
+}
+
 export function OrganizationSettings({ id }: { id?: string }) {
   const org = useApp((s) => s.ws.orgs.find((o) => o.id === (id || s.ws.active)))!
   const [value, set] = useState(org)
@@ -201,6 +233,7 @@ export function OrganizationSettings({ id }: { id?: string }) {
   return (
     <PageView title="Organization settings">
       <div className="ro-settings-body">
+        {window.desktop && usesHermes(org) && <CompanyModel orgId={org.id} />}
         {form}
         <Row label="Operating permissions" note={org.autonomy}>
           <button className="btn" onClick={() => go('Governance')}>
@@ -434,12 +467,12 @@ export function Settings({ tab }: { tab?: string }) {
       case 'AI providers':
         return (
           <>
-            {desktop && <RuntimeSetup initial="provider" />}
+            {desktop && <ProviderSettings key={active?.id} />}
             <details className="rt-demo" open={!desktop}>
               <summary>Demonstration providers</summary>
               <p className="muted">
                 Demo connections support model discovery on desktop. Employee replies and usage in demonstration
-                organizations are simulated. These preferences do not change the shared Hermes model.
+                organizations are simulated. These preferences do not change any live company’s model.
               </p>
               <ProviderFields />
             </details>
@@ -737,7 +770,7 @@ export function Help({ privacy }: { privacy?: boolean }) {
             </p>
             <p>
               Demo workflows are simulated. In live organizations, requests and task context can be sent to the
-              shared model provider. Approved browsing can contact external sites. Credentials are managed
+              company’s model provider. Approved browsing can contact external sites. Credentials are managed
               separately from workspace exports.
             </p>
           </>

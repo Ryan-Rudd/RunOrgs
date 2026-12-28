@@ -42,6 +42,7 @@ it('shows inherited department scope, preserves drafts until save and stores onl
     </Tooltip.Provider>,
   )
   expect(await screen.findByText('Inherit · Automatic · Department')).toBeTruthy()
+  expect(ipc).toHaveBeenCalledWith('config', { orgId: 'org' })
   const select = screen.getByLabelText(/^Employee runtime/)
   fireEvent.change(select, { target: { value: 'local' } })
   expect(useApp.getState().ws.orgs[0].employees[0].profile?.runtime).toBeUndefined()
@@ -56,7 +57,7 @@ it('sends an explicit assignment runtime without replacing employee defaults', a
     </Tooltip.Provider>,
   )
   fireEvent.click(screen.getByText('Runtime · Inherit employee settings'))
-  await waitFor(() => expect(ipc).toHaveBeenCalledWith('adapters', {}))
+  await waitFor(() => expect(ipc).toHaveBeenCalledWith('adapters', { orgId: 'org' }))
   await screen.findByRole('option', { name: 'RunOrgs Local' })
   fireEvent.change(screen.getByLabelText(/^Assignment runtime/), { target: { value: 'local' } })
   fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Check guidance' } })

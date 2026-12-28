@@ -36,7 +36,7 @@ The route selection lives in [hermes.ts](../electron/runtime/hermes.ts). Consult
 | Ollama | OpenAI-compatible chat completions at the selected server's `/v1` base | **Live** with `qwen3:4b-instruct` and 65,536 server context. `qwen2.5:1.5b` was rejected by the [64,000 token check](https://github.com/NousResearch/hermes-agent/blob/9259d1e5dacbaae8f6692d9e910c190e64f234a9/agent/agent_init.py#L1583-L1593). |
 | Custom OpenAI-compatible endpoint | Explicit HTTPS or loopback HTTP base | **Fixture** using local authenticated streaming chat completions. Server-specific dialects remain unverified. |
 | OpenAI Codex | Hermes device authorization and the pinned Codex Responses route | CLI and isolated credential checks. No subscription sign-in, real token refresh or live account inference verified. The pinned CLI lacks `auth add --browser`. |
-| OpenAI API | Responses at `api.openai.com` | Reviewed. No live key or paid request. |
+| OpenAI API | Responses at `api.openai.com` | [Offline SDK capture](../electron/runtime/acpReasoning.test.ts) through pinned Hermes verified `gpt-6.3-astra` and all five fixed reasoning levels. No live key or paid request. |
 | Anthropic | Anthropic Messages at `api.anthropic.com` | Reviewed. No live key or paid request. |
 | Google Gemini | Chat completions through the Google OpenAI-compatible endpoint | Reviewed. No live key or paid request. |
 | OpenRouter | Chat completions at `openrouter.ai/api/v1` | Reviewed. No live key or paid request. |

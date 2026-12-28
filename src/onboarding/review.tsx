@@ -151,7 +151,7 @@ export function Review({ org, provider, edit }: Props) {
           <div>{live ? model : provider}</div>
           <p>
             {live
-              ? 'All employees in this organization use the shared model. Requests can consume provider quota.'
+              ? 'This company starts with the shared default. Change it in Organization settings. Requests can consume provider quota.'
               : 'Employee responses and computer sessions are simulated.'}
           </p>
         </>,

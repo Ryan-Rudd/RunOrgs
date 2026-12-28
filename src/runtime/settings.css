@@ -116,3 +116,10 @@
 .ob-step[data-step='3']:has(.rt-settings) {
   max-width: 640px;
 }
+
+.provider-scope button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: left;
+}

@@ -123,9 +123,10 @@ function ServiceStatus({ health }: { health: Health }) {
 export function InfrastructureOverview({ onExecution }: { onExecution: () => void }) {
   const health = useHealth()
   const profile = useApp((s) => s.ws.prefs.awsProfile)
+  const orgId = useApp((s) => s.ws.orgs.find((o) => o.id === s.ws.active && usesHermes(o))?.id)
   const model = useQuery({
-    queryKey: ['runtime', 'model'],
-    queryFn: () => runtimeCall<ActiveConnection>('config'),
+    queryKey: ['runtime', 'model', orgId],
+    queryFn: () => runtimeCall<ActiveConnection>('config', orgId ? { orgId } : {}),
     retry: false,
     refetchInterval: 10_000,
     gcTime: 0,
@@ -142,7 +143,7 @@ export function InfrastructureOverview({ onExecution }: { onExecution: () => voi
                 ? 'Checking model…'
                 : model.data.ready
                   ? displayProvider(model.data.provider) + ' · ' + model.data.model
-                  : 'Connect a shared model in AI providers'}
+                  : 'Connect a model in AI providers'}
           </p>
           <p className="ob-hint">
             {profile ? 'Saved AWS profile · ' + profile + ' · Verify in AWS connections' : 'No AWS profile saved'}
@@ -369,8 +370,8 @@ function ScheduleForm({ org, onCancel, onSave }: { org: Org; onCancel: () => voi
           an hour when daylight saving changes. Employee work hours still apply.
         </p>
         <p className="ob-hint">
-          Scheduled work can use the shared model and incur provider charges. Runs wait for the execution service
-          and a verified connection.
+          Scheduled work can incur charges. If no provider is configured, the first run will use this company’s
+          first available connection. Recreate schedules after changing the connection.
         </p>
         {error && <p role="alert">{error}</p>}
         <div className="row">
@@ -452,7 +453,11 @@ function Responsibilities({ org }: { org: Org }) {
                 <p>{s.text}</p>
                 <p className="ob-hint">
                   {employee?.name || 'Unavailable employee'} · {cadence(s.interval)} ·{' '}
-                  {s.enabled ? 'Due ' + clock(s.due) : 'Disabled'}
+                  {!s.enabled
+                    ? 'Disabled · Recreate to use the current connection'
+                    : !s.route
+                      ? 'Waiting for the first connection'
+                      : 'Due ' + clock(s.due)}
                 </p>
                 <small className="muted">
                   {s.missed === 'skip' ? 'Skip missed runs' : 'Run once after a missed run'}

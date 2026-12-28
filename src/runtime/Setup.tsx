@@ -17,7 +17,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { Aws } from './Aws'
-import { runtimeCall } from './client'
+import { live, runtimeCall } from './client'
 import { Intelligence } from '../onboarding/Intelligence'
 import { connectionError, useRemoteHost, type Probe } from '../onboarding/runtime-types'
 import { confirmAction, update, useApp } from '../store'
@@ -364,6 +364,41 @@ export function HermesSetup({
   )
 }
 
+export function ProviderSettings({ onBusy }: { onBusy?: (busy: boolean) => void }) {
+  const active = useApp((s) => s.ws.orgs.find((o) => o.id === s.ws.active))
+  const company = active && live(active) ? active : undefined
+  const [shared, setShared] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const current = shared ? undefined : company
+  return (
+    <div className="rt-settings stack">
+      {company && (
+        <div className="rt-tabs provider-scope" role="group" aria-label="Apply model settings to">
+          <button type="button" disabled={busy} aria-pressed={!shared} onClick={() => setShared(false)}>
+            {company.name}
+          </button>
+          <button type="button" disabled={busy} aria-pressed={shared} onClick={() => setShared(true)}>
+            Shared default
+          </button>
+        </div>
+      )}
+      {current?.settings.intelligenceModel && (
+        <p className="ob-hint">
+          Intelligence locks this company to {current.settings.intelligenceModel}. A different model will block
+          assignments until you unlock it under Intelligence.
+        </p>
+      )}
+      <Intelligence
+        orgId={current?.id}
+        onBusy={(value) => {
+          setBusy(value)
+          onBusy?.(value)
+        }}
+      />
+    </div>
+  )
+}
+
 const tabs = {
   runtime: 'Hermes runtime',
   provider: 'AI providers',
@@ -405,7 +440,7 @@ export function RuntimeSetup({ initial = 'runtime' }: { initial?: keyof typeof t
           }}
         />
       )}
-      {section === 'provider' && <Intelligence onBusy={setBusy} />}
+      {section === 'provider' && <ProviderSettings onBusy={setBusy} />}
       {section === 'execution' && (
         <>
           <ExecutionEnvironment selected={destination} onSelect={setDestination} />

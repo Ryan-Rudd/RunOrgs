@@ -1,0 +1,65 @@
+.model-connection {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.model-connection .rt-status-line {
+  flex-wrap: wrap;
+}
+.model-connection .rt-status-line > .grow {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+.model-connection .rt-status-line > button {
+  padding: 7px 0;
+}
+.model-connection .model-origin {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  margin-top: 4px;
+}
+.model-connection .model-catalog,
+.model-connection .model-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.model-connection .model-catalog > .row {
+  align-items: flex-end;
+}
+.model-connection .model-catalog label.grow {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+.model-connection .model-catalog .ob-link {
+  padding: 2px;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.model-connection .model-results {
+  max-height: 174px;
+  padding: 4px;
+  overflow-y: auto;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+.model-connection .model-results button {
+  padding: 7px 9px;
+  width: 100%;
+  display: block;
+  text-align: left;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  border-radius: 5px;
+}
+.model-connection .model-results button:hover,
+.model-connection .model-results button[aria-pressed='true'] {
+  background: var(--selected);
+  color: var(--text);
+}
+.model-connection .model-results button[aria-pressed='true'] {
+  font-weight: 600;
+}

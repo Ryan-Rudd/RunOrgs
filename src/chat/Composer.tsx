@@ -374,7 +374,7 @@ function ComposeBox({
             {problem || (issue && displayText(issue, 'Check the provider connection.')) || 'Submitting…'}
           </span>
           {issue && (
-            <button onClick={() => open('settings', undefined, 'Infrastructure')}>Check connection</button>
+            <button onClick={() => open('settings', undefined, 'AI providers')}>Check connection</button>
           )}
         </div>
       )}

@@ -101,7 +101,7 @@ The demo starts with an existing request for 25 prospects. James has entered 18 
 | Area | Local behavior |
 | --- | --- |
 | Desktop | Native window controls, menus, SQLite, file selection, downloads, optional notifications, audio recording with permission, launch preferences on supported builds, and OS-backed secret handling when available |
-| AI providers | Live companies share one explicitly selected model connection. A catalog test checks model visibility. A completed task verifies inference. [Provider matrix](compatibility.md) |
+| AI providers | Live companies can [choose their own provider and model](authentication.md#choose-a-model-for-one-company) or inherit the shared default. A catalog test checks model visibility. A completed task verifies inference. [Provider matrix](compatibility.md) |
 | Computers | Live companies support isolated Chromium profiles, a streamed display and supervised reads. The demo uses simulated pages, documents and spreadsheets. |
 | Communications and finance | Hermes can propose an unsent draft. Approval stores a file. Sending, publishing, spending, bank accounts and real MCP calls are disabled. The demo illustrates financial and delivery decisions. |
 | Files and knowledge | Files are stored in workspace data, with a 5 MB limit per upload. XLSX exchange focuses on cell values. The reader bounds declared uncompressed input. Formulas, macros and workbook styling are outside its scope. PDF previews use PDF.js. Knowledge editing uses Markdown with formatting controls, previews and version history. |

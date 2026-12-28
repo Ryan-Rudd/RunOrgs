@@ -10,9 +10,21 @@ RunOrgs tests Python imports, `hermes acp --check` and the authentication CLI be
 
 For an existing installation, select the repository containing `.git`, `uv.lock` and `venv`. [Hermes 0.17.0 declares support for Python 3.11–3.13](https://github.com/NousResearch/hermes-agent/blob/9259d1e5dacbaae8f6692d9e910c190e64f234a9/pyproject.toml). RunOrgs was tested on 3.11.15. A checkout with a project `.env` is rejected because Hermes loads that file as a fallback. Keep personal settings intact and install a managed copy if needed. Git checks cover tracked files. Only use trusted local environments, as installed packages and untracked files can contain executable code.
 
+## Choose a model for one company
+
+1. Open a live company. Choose **Organization settings → Provider and model → Change** or **Change model** in a live chat’s menu. In **Settings → AI providers**, check that the company name is selected. **Shared default** controls the default for new companies and those that still inherit it.
+2. Select a provider. Enter its key or endpoint if required. **Load models** requests the provider’s catalog through the execution service without sending any conversation or running inference. Search and pick the exact ID or enter it directly.
+3. For example, choose **OpenAI** and select `gpt-6.3-astra` if available. The optional **Reasoning effort** control applies to this API model. [OpenAI lists five fixed levels](https://developers.openai.com/api/docs/models/gpt-6.3-astra), up to **Max**. Higher effort can increase usage and latency. **Provider default** leaves the effort unspecified. RunOrgs does not translate “Ultra” into a model or reasoning level.
+4. Confirm the company name and choose **Verify and use model**. API and Ollama connections require the exact ID in the catalog. A catalog match cannot confirm chat compatibility, billing or successful inference. Sign-in through ChatGPT has a separate verification process below.
+5. **Use shared default** removes this company’s override. If the shared connection is unavailable, connect it first or expect work to wait. An unavailable override stays separate even when a shared connection works.
+
+[View the company model form](implementation/runtime/company-model.png) with an example OpenAI selection before verification. The current model remains active until you save.
+
+Finish or stop running work in the affected companies before switching. Existing model locks and local-only employee requirements still apply. A changed connection starts a fresh model session while the desktop keeps your chat history. Review previous actions before resubmitting queued requests or recreating schedules bound to an old connection. A schedule created before any model is selected binds on its first eligible run.
+
 ## OpenAI Codex
 
-1. In **AI providers**, select **Sign in with ChatGPT**.
+1. In **AI providers**, open **Shared default** if a company tab is selected, then choose **Sign in with ChatGPT**. All Codex connections on a service use the same login. A company can select **OpenAI Codex → Check ChatGPT connection** to use that login with its own model ID.
 2. Choose **Use existing Hermes connection** to check a previously authorized RunOrgs connection. This checks the service's private Hermes profile. Your personal Hermes and Codex profiles remain separate.
 3. For a new connection choose **Start device sign-in**. Use **Open verification page** to visit [OpenAI's device page](https://auth.openai.com/codex/device) in your browser. Enter only the code issued for your own request. Keep the code out of messages, screenshots and issue reports.
 4. Return to the app. Hermes handles polling, token exchange, storage and refresh. The countdown follows the 15-minute polling window in the pinned release. **Cancel sign-in** stops the local login process.
@@ -32,9 +44,9 @@ The desktop broker uses [the pinned Hermes authentication commands](https://gith
 
 ## API keys and local models
 
-The shared live model can also use OpenAI API, Anthropic, Google Gemini, OpenRouter, Ollama or an OpenAI-compatible endpoint. Enter the model ID and, where needed, a key in the dedicated provider field. A custom endpoint must use HTTPS or local loopback HTTP. Only use a server you trust with the prompts and key. Live API keys are held by the service in memory. Reconnect after a service restart. The desktop's separate catalog test checks model discovery and does not prove that inference works.
+Live companies can use OpenAI API, Anthropic, Google Gemini, OpenRouter, Ollama or an OpenAI-compatible endpoint. Enter the model ID and, where needed, a key in the dedicated provider field. A custom endpoint must use HTTPS or local loopback HTTP. Only use a server you trust with the prompts and key. Live API keys are held by the service in memory. Reconnect after a service restart. The desktop's separate catalog test checks model discovery and does not prove that inference works.
 
-**Scope matters.** Model selection is shared across current and future live organizations. It is separate from business integrations, browser logins and AWS credentials. This build does not issue per-employee subscriptions, enforce provider-side spending limits or export local OAuth to remote machines.
+**Reuse current session key** is available only for the same provider and endpoint. Saving an override with the shared key gives that company its own in-memory copy. Rotating or removing the shared key leaves that copy in place until the company changes it or the service stops. Re-entered keys after a restart count as new connections for pending work. Model settings are separate from business integrations, browser logins and AWS credentials. This build does not issue per-employee subscriptions, enforce provider-side spending limits or export local OAuth to remote machines.
 
 ## Storage and verification
 

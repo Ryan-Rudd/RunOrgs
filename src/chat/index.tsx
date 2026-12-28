@@ -182,7 +182,7 @@ function ActiveChat({ org, thread }: { org: Org; thread: Conversation }) {
                 icon: Cpu,
                 onSelect: () =>
                   connected
-                    ? open('settings', undefined, 'Infrastructure')
+                    ? open('settings', undefined, 'AI providers')
                     : open('employee', lead.id, 'Intelligence'),
               },
               {

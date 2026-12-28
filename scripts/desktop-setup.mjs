@@ -70,7 +70,7 @@ try {
   await input('Default model').fill(model)
   await p.getByRole('checkbox', { name: /Allow all live employees/ }).check()
   await button('Verify and use model').click()
-  await expect(p.getByText('Model selected for live employees.')).toBeVisible({ timeout: 60000 })
+  await expect(p.getByText('Shared default updated.')).toBeVisible({ timeout: 60000 })
   expect(await rpc('config')).toMatchObject({ provider: 'Ollama', model, ready: true })
   console.log('Live Hermes diagnostics and Ollama catalog verification passed.')
   await next()

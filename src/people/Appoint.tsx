@@ -129,7 +129,7 @@ export function Appoint() {
                   [
                     'Model',
                     connected
-                      ? 'Shared provider connection'
+                      ? 'Company provider connection'
                       : draft.model || String(draft.profile?.provider || org.settings.provider || 'RunOrgs Demo'),
                   ],
                   [

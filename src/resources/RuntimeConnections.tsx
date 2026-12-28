@@ -27,18 +27,19 @@ export function RuntimeConnections({ org, full }: { org: Org; full: boolean }) {
   useEffect(() => {
     let disposed = false
     setChecking(true)
-    void Promise.allSettled([runtimeCall<Probe>('discover'), runtimeCall<Connection>('config')]).then(
-      ([hermes, config]) => {
-        if (disposed) return
-        setProbe(hermes.status === 'fulfilled' ? hermes.value : undefined)
-        setConnection(config.status === 'fulfilled' ? config.value : undefined)
-        setChecking(false)
-      },
-    )
+    void Promise.allSettled([
+      runtimeCall<Probe>('discover'),
+      runtimeCall<Connection>('config', { orgId: org.id }),
+    ]).then(([hermes, config]) => {
+      if (disposed) return
+      setProbe(hermes.status === 'fulfilled' ? hermes.value : undefined)
+      setConnection(config.status === 'fulfilled' ? config.value : undefined)
+      setChecking(false)
+    })
     return () => {
       disposed = true
     }
-  }, [refresh])
+  }, [refresh, org.id])
   const visible = (Object.keys(capabilities) as Capability[]).filter((key) =>
     (capabilities[key] + ' ' + summaries[key]).toLowerCase().includes(query.trim().toLowerCase()),
   )

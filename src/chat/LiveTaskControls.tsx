@@ -112,7 +112,7 @@ export function LiveTaskControls({ org, task }: { org: Org; task: Task }) {
           </button>
         )}
         {issue && (
-          <button className="btn" onClick={() => open('settings', undefined, 'Infrastructure')}>
+          <button className="btn" onClick={() => open('settings', undefined, 'AI providers')}>
             Provider settings
           </button>
         )}

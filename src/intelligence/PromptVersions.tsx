@@ -43,6 +43,7 @@ function Versions() {
     queryFn: async () => {
       const { provider, model, ready } = await runtimeCall<{ provider?: string; model?: string; ready: boolean }>(
         'config',
+        { orgId: org.id },
       )
       return provider && model && ready ? { provider, model } : null
     },

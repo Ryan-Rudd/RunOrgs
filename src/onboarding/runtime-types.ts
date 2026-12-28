@@ -27,6 +27,10 @@ export type Probe = {
   }
 }
 export type ActiveConnection = {
+  reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  overridden?: boolean
+  overriddenOrgIds?: string[]
+  hasKey?: boolean
   vision?: boolean
   verifiedAt?: number
   provider: string

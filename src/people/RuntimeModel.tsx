@@ -58,6 +58,7 @@ export function RuntimeModel({
   person?: Employee
   set?: (person: Employee) => void
 }) {
+  const orgId = useOrg().id
   const [configuration, setConfiguration] = useState<Configuration>()
   const [error, setError] = useState('')
   const [attempt, retry] = useState(0)
@@ -70,7 +71,7 @@ export function RuntimeModel({
   useEffect(() => {
     let current = true
     setError('')
-    void runtimeCall<Configuration>('config', {})
+    void runtimeCall<Configuration>('config', { orgId })
       .then((config) => {
         if (current) setConfiguration(config)
       })
@@ -81,7 +82,7 @@ export function RuntimeModel({
     return () => {
       current = false
     }
-  }, [attempt])
+  }, [attempt, orgId])
   return (
     <div className="stack">
       {configuration ? (
@@ -108,7 +109,7 @@ export function RuntimeModel({
       )}
       {person && set && <EmployeeRuntime person={person} set={set} config={configuration} defaults={settings} />}
       <p className="pe-hint">
-        The shared connection is managed in Infrastructure. Provider charges may apply. Employee records and files
+        Manage this company’s connection in AI providers. Provider charges may apply. Employee records and files
         stay in this workspace when you change providers.
       </p>
       {settings && (
@@ -122,7 +123,7 @@ export function RuntimeModel({
               className="btn"
               type="button"
               disabled={dirty}
-              onClick={() => open('settings', undefined, 'Infrastructure')}
+              onClick={() => open('settings', undefined, 'AI providers')}
             >
               Provider settings
             </button>
@@ -145,12 +146,13 @@ function usePreferences(person: Employee) {
 }
 
 function useCatalog() {
+  const orgId = useOrg().id
   const [catalog, set] = useState<RuntimeCatalog>()
   const [issue, fail] = useState('')
   const [revision, reload] = useState(0)
   useEffect(() => {
     let mounted = true
-    void runtimeCall<RuntimeCatalog>('adapters')
+    void runtimeCall<RuntimeCatalog>('adapters', { orgId })
       .then((data) => {
         if (mounted && Array.isArray(data?.adapters)) set(data)
       })
@@ -160,7 +162,7 @@ function useCatalog() {
     return () => {
       mounted = false
     }
-  }, [revision])
+  }, [revision, orgId])
   return { catalog, issue, refresh: () => reload((v) => v + 1) }
 }
 
@@ -376,8 +378,8 @@ function EmployeeRuntime({
             Offer a local fallback when assigning work
           </label>
           <p className="pe-hint">
-            First verify local Ollama in Infrastructure. You must confirm a provider switch for all live companies.
-            Failed tasks are never replayed automatically.
+            First verify local Ollama in AI providers. You must confirm a provider switch before use. Failed tasks
+            are never replayed automatically.
           </p>
         </div>
       </details>
@@ -422,7 +424,10 @@ function RuntimeOverride({
     try {
       await runtimeCall('localFallback', { orgId: org.id, employeeId: person.id, ...fallback })
       refresh()
-      toast('Shared provider switched to local Ollama. Review the runtime and task before submitting.')
+      toast(
+        (fallback.company ? 'Company' : 'Shared') +
+          ' provider switched to local Ollama. Review the runtime and task before submitting.',
+      )
     } catch (e) {
       fail(e instanceof Error ? e.message : 'Could not switch the provider.')
     } finally {
@@ -450,8 +455,11 @@ function RuntimeOverride({
       {fallback && (
         <>
           <p className="pe-hint">
-            Local fallback · {fallback.model}. Changing the shared provider affects every live company and requires
-            an idle queue.
+            Local fallback · {fallback.model}.{' '}
+            {fallback.company
+              ? 'Only this company will switch.'
+              : 'This changes the shared default for companies using it.'}{' '}
+            Affected queues must be idle.
           </p>
           <button className="btn" type="button" disabled={pending} onClick={switchProvider}>
             {pending ? 'Verifying…' : 'Switch provider to local Ollama'}

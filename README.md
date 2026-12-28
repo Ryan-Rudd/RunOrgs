@@ -35,6 +35,7 @@ npm run dev
 ```
 
 - **Run a live team.** Choose **Get started → Run locally**. Use an existing compatible Hermes installation or install the pinned version with Git and `uv`. Select a model, verify it and create a **Founding team**. Our [step-by-step setup](docs/execution-report.md#run-it-locally) uses Hermes 0.17.0, Ollama with `qwen3:4b-instruct` at 65,536 tokens of context, and Chrome for browser work.
+- **Choose a model per company.** Open **Organization settings → Provider and model → Change**. Choose a provider, load its model list, then verify the selection. Other companies keep their current settings. [Provider setup and key storage](docs/authentication.md#choose-a-model-for-one-company)
 - **Try the offline demo.** Choose **Explore a demo workspace → Enter demo workspace**. Four sample companies open with scripted tasks. No model, account or API key is required. [Try the spreadsheet and draft review](#explore-the-offline-demo).
 
 ## Give an employee a Linux computer

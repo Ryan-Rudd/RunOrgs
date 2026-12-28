@@ -9,6 +9,7 @@ import { log } from '../model'
 import './intelligence.css'
 
 export function ModelLock({ value, onChange }: { value: string; onChange: (s: string) => void }) {
+  const orgId = useOrg().id
   const [busy, setBusy] = useState(false),
     [error, fail] = useState('')
   async function toggle() {
@@ -16,7 +17,7 @@ export function ModelLock({ value, onChange }: { value: string; onChange: (s: st
     setBusy(true)
     fail('')
     try {
-      const config = await runtimeCall<{ model?: string; ready: boolean }>('config')
+      const config = await runtimeCall<{ model?: string; ready: boolean }>('config', { orgId })
       if (!config.ready || !config.model) throw Error('Connect a provider in AI providers first.')
       onChange(config.model)
     } catch (e) {
@@ -29,7 +30,7 @@ export function ModelLock({ value, onChange }: { value: string; onChange: (s: st
     <div>
       <div className="row">
         <div className="grow">
-          Model{value ? ' · ' + value : ' · Shared connection'}
+          Model{value ? ' · ' + value : ' · Company connection'}
           <div className="muted">
             <small>
               {value ? 'A model change will block execution.' : 'Lock to require the currently configured model.'}
@@ -175,7 +176,7 @@ export function IntelligenceSettings() {
             <div className="grow">
               Prompt profile
               <div className="muted">
-                Adapt instructions to the model or task. The shared provider and model stay the same.
+                Adapt instructions to the model or task. This keeps the company’s provider and model.
               </div>
             </div>
             <select
