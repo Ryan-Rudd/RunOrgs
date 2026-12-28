@@ -6,7 +6,8 @@ import { computer } from '../runtime/computer'
 import { RuntimeModel } from '../people/RuntimeModel'
 import { Editor, type Draft } from './Editor'
 import { RecordDetail, RecordRow } from './Record'
-import { Library } from './Library'
+import { canPrefer, Library } from './Library'
+import { stateLabel, taskState } from '../chat/liveTasks'
 import { stringList, useLibrary, useRecords } from './data'
 import './intelligence.css'
 
@@ -25,7 +26,20 @@ export function Expertise({ employee: e }: { employee: Employee }) {
       r.scope === 'company',
   )
   const skills = relevant.filter((r) => r.kind === 'skill' && r.status === 'approved')
-  const preferred = library.data?.filter((i) => stringList(e.profile?.intelligencePacks).includes(i.id))
+  const preferred = library.data?.filter(
+    (i) =>
+      canPrefer(i.kind) &&
+      stringList(e.profile?.intelligencePacks).includes(i.id) &&
+      !stringList(org.settings.intelligenceDisabledModules).includes(i.id),
+  )
+  const history = org.tasks
+    .filter(
+      (t) =>
+        t.employeeId === e.id &&
+        t.data?.live === true &&
+        ['completed', 'failed', 'needs_review', 'cancelled'].includes(taskState(t)),
+    )
+    .sort((a, b) => Number(b.data?.updated ?? b.at ?? 0) - Number(a.data?.updated ?? a.at ?? 0))
   const enabled =
     org.settings.employeeDesktop === true && e.profile?.desktopMode !== 'none' && e.permissions?.computer !== false
   const apps = useQuery({
@@ -126,6 +140,31 @@ export function Expertise({ employee: e }: { employee: Employee }) {
             </button>
           </div>
         </div>
+      </details>
+      <details className="intel-disclosure">
+        <summary>Historical performance</summary>
+        {history.length ? (
+          <div className="stack">
+            <div className="muted">
+              {['completed', 'needs_review', 'failed', 'cancelled']
+                .map((state) => stateLabel(state) + ' · ' + history.filter((t) => taskState(t) === state).length)
+                .join('   /   ')}
+            </div>
+            {history.slice(0, 5).map((t) => (
+              <button key={t.id} className="pe-line" onClick={() => open('task', t.id)}>
+                <span className="grow">{t.title}</span>
+                <span className="muted">{stateLabel(taskState(t))}</span>
+              </button>
+            ))}
+            {history.length > 5 && (
+              <button className="btn" onClick={() => open('employee', e.id, 'Tasks')}>
+                View all tasks
+              </button>
+            )}
+          </div>
+        ) : (
+          <p className="muted">No past assignments for this employee.</p>
+        )}
       </details>
       <h4>Recent improvements</h4>
       {relevant

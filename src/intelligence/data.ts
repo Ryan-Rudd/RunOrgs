@@ -2,6 +2,7 @@ import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import type { IntelligenceRequest, IntelligenceResult, MemoryInput, MemoryKind } from '../intelligence-types'
 import type { AssignmentDetails, LibraryItem } from '../assignment-types'
+import type { OptimizationRequest } from '../optimization-types'
 import type { Org } from '../model'
 import { runtimeCall } from '../runtime/client'
 import { useOrg, flush, useApp } from '../store'
@@ -9,6 +10,7 @@ import { threadName } from '../chat/threads'
 
 type Request =
   | IntelligenceRequest
+  | OptimizationRequest
   | { action: 'library' | 'rubrics' }
   | { action: 'inspect'; taskId: string }
   | { action: 'feedback'; taskId: string; text: string }

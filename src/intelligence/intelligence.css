@@ -110,11 +110,42 @@
   border-radius: 50%;
   background: currentColor;
 }
+.intel-status[data-state='active']::before,
 .intel-status[data-state='approved']::before {
   background: var(--success);
 }
+.intel-status[data-state='candidate']::before,
+.intel-status[data-state='testing']::before,
 .intel-status[data-state='pending']::before {
   background: var(--warning);
+}
+.intel-status[data-state='rejected']::before {
+  background: var(--danger);
+}
+.intel-comparison {
+  width: 100%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  border-collapse: collapse;
+}
+.intel-comparison th,
+.intel-comparison td {
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.intel-comparison th {
+  font-weight: 500;
+}
+.intel-comparison caption,
+.intel-comparison th:first-child {
+  text-align: left;
+}
+.intel-comparison caption {
+  font-weight: 600;
+  padding: 8px 0;
+}
+.intel-comparison thead {
+  color: var(--muted);
 }
 .intel-warning {
   color: var(--warning);

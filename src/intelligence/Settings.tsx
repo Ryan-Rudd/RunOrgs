@@ -52,12 +52,23 @@ export function ModelLock({ value, onChange }: { value: string; onChange: (s: st
 
 const options = [
   ['intelligenceExpertise', 'Apply relevant expertise', 'Select principles and playbooks for each assignment.'],
+  ['intelligenceExamples', 'Retrieve professional examples', 'Use relevant examples to guide the work.'],
+  [
+    'intelligenceAlternatives',
+    'Consider alternative approaches',
+    'Compare options and surface trade-offs for consequential decisions.',
+  ],
   [
     'intelligenceResearch',
     'Research missing information',
     'Allow research proposals. Existing approval and access rules apply.',
   ],
   ['intelligenceLearning', 'Learn from corrections', 'Suggest records for your review before future use.'],
+  [
+    'intelligenceSpecificity',
+    'Check for generic responses',
+    'Flag work that lacks specific details or actionable recommendations.',
+  ],
   [
     'intelligenceReview',
     'Review completed work',
@@ -160,6 +171,25 @@ export function IntelligenceSettings() {
             values={stringList(settings.intelligenceWeights)}
             change={(entries) => change('intelligenceWeights', entries)}
           />
+          <div className="ro-pref row">
+            <div className="grow">
+              Prompt profile
+              <div className="muted">
+                Adapt instructions to the model or task. The shared provider and model stay the same.
+              </div>
+            </div>
+            <select
+              aria-label="Prompt profile"
+              value={String(settings.intelligenceProfile || 'automatic')}
+              onChange={(e) => change('intelligenceProfile', e.target.value)}
+            >
+              {['automatic', 'compact', 'reasoning', 'coding', 'research'].map((value) => (
+                <option key={value} value={value}>
+                  {label(value)}
+                </option>
+              ))}
+            </select>
+          </div>
         </>
       )}
       <ModelLock

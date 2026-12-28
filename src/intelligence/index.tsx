@@ -9,6 +9,7 @@ import { label, useRecords } from './data'
 import { Editor, type Draft } from './Editor'
 import { RecordDetail, RecordRow } from './Record'
 import { Library } from './Library'
+import { PromptVersions } from './PromptVersions'
 import { loadProcedure } from './form'
 import './intelligence.css'
 
@@ -21,7 +22,7 @@ const guidance: Record<Exclude<Tab, 'Company'>, string> = {
     'Define a measurable test before recording results. Link a decision to an approved experiment to keep its rationale.',
   Preferences: 'Review feedback and set standards for a company, department, employee or conversation.',
   Library:
-    'Employees select relevant methods automatically. Turn off a module to exclude it from future selection.',
+    'Employees select relevant methods automatically. Turn off an optional module to exclude it from future selection.',
   Review: 'Check the source, scope and wording of each proposal before employees can use it.',
   'All records': 'Find a statement, review changes or restore a previous version.',
 }
@@ -88,7 +89,18 @@ function Workspace() {
     (r) =>
       matches(tab, r) &&
       (!status || r.status === status) &&
-      [r.kind, r.title, r.text, r.category, r.source, r.skill?.competency, r.evidence?.summary]
+      [
+        r.kind,
+        r.title,
+        r.text,
+        r.category,
+        r.source,
+        r.skill?.competency,
+        r.evidence?.summary,
+        ...(r.skill?.procedure || []),
+        ...(r.skill?.verification || []),
+        ...(r.skill?.examples || []),
+      ]
         .join(' ')
         .toLowerCase()
         .includes(search.toLowerCase()),
@@ -181,6 +193,7 @@ function Workspace() {
             ) : (
               <>
                 <p className="muted">{guidance[tab]}</p>
+                {tab === 'Library' && <PromptVersions />}
                 {tab === 'Library' && (
                   <div className="row intel-wrap">
                     <h3 className="grow">Custom methodologies</h3>
@@ -277,11 +290,14 @@ const topics: [string, MemoryCategory, MemoryKind][] = [
   ['Business model', 'identity', 'assumption'],
   ['Target customers', 'customers', 'hypothesis'],
   ['Competitors', 'industry', 'observation'],
+  ['Positioning', 'brand', 'hypothesis'],
   ['Brand guidelines', 'brand', 'standard'],
+  ['Brand preferences', 'brand', 'preference'],
   ['Financial assumptions', 'economics', 'estimate'],
   ['Objectives', 'strategy', 'standard'],
   ['Risks', 'strategy', 'assumption'],
   ['Strategic decisions', 'strategy', 'decision'],
+  ['Business experiments', 'strategy', 'experiment'],
   ['Operating procedures', 'operations', 'skill'],
   ['Lessons learned', 'operations', 'failure'],
   ['Unresolved assumptions', 'strategy', 'hypothesis'],
@@ -297,8 +313,15 @@ function Company({
 }) {
   const org = useOrg()
   function group(r: MemoryRecord) {
+    if (r.kind === 'experiment') return 'Business experiments'
     if (r.kind === 'decision') return 'Strategic decisions'
     if (r.kind === 'failure' || r.kind === 'correction') return 'Lessons learned'
+    if (r.category === 'brand')
+      return r.kind === 'preference'
+        ? 'Brand preferences'
+        : r.kind === 'standard'
+          ? 'Brand guidelines'
+          : 'Positioning'
     if (r.category === 'strategy' && r.kind === 'assumption') return 'Risks'
     if (r.category === 'strategy' && r.kind === 'hypothesis') return 'Unresolved assumptions'
     return (

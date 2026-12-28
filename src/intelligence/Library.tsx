@@ -5,6 +5,17 @@ import { edit, useOrg } from '../store'
 import { label, stringList, useLibrary } from './data'
 import { Lines } from './Assignment'
 
+const names: Record<string, [string, string]> = {
+  principle: ['Principle', 'Business principles'],
+  playbook: ['Playbook', 'Playbooks'],
+  pack: ['Knowledge pack', 'Knowledge packs'],
+  case: ['Case study', 'Case studies'],
+  example: ['Example', 'Professional examples'],
+  industry: ['Industry', 'Industry knowledge'],
+  rubric: ['Quality rubric', 'Quality standards'],
+}
+export const canPrefer = (kind: string) => ['principle', 'playbook', 'pack'].includes(kind)
+
 export function Library({ employee }: { employee?: Employee }) {
   const org = useOrg(),
     query = useLibrary()
@@ -18,7 +29,15 @@ export function Library({ employee }: { employee?: Employee }) {
   const visible = entries.filter(
     (item) =>
       (!kind || kind === item.kind) &&
-      [item.title, item.domain, ...item.applicability, ...item.steps, ...item.examples]
+      [
+        item.title,
+        item.domain,
+        ...(names[item.kind] || []),
+        ...item.applicability,
+        ...item.steps,
+        ...item.checks,
+        ...item.examples,
+      ]
         .join(' ')
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
@@ -52,7 +71,7 @@ export function Library({ employee }: { employee?: Employee }) {
           <option value="">All modules</option>
           {kinds.map((k) => (
             <option key={k} value={k}>
-              {label(k)}s
+              {names[k]?.[1] ?? label(k)}
             </option>
           ))}
         </select>
@@ -68,7 +87,7 @@ export function Library({ employee }: { employee?: Employee }) {
               <summary>
                 <strong>{item.title}</strong>
                 <small>
-                  {label(item.kind)} · {label(item.domain)}
+                  {names[item.kind]?.[0] ?? label(item.kind)} · {label(item.domain)}
                 </small>
               </summary>
               <div className="stack">
@@ -78,16 +97,26 @@ export function Library({ employee }: { employee?: Employee }) {
                 <Lines title="Examples" items={item.examples} />
               </div>
             </details>
-            <label className="row">
-              <input
-                type="checkbox"
-                aria-label={(employee ? 'Prefer ' : 'Enable ') + item.title}
-                checked={employee ? preferred.includes(item.id) : !disabled.includes(item.id)}
-                disabled={!!employee && disabled.includes(item.id)}
-                onChange={() => toggle(item.id)}
-              />
-              {employee ? (disabled.includes(item.id) ? 'Disabled' : 'Prefer') : 'Enabled'}
-            </label>
+            {item.kind === 'rubric' || (employee && !canPrefer(item.kind)) ? (
+              <small>
+                {item.kind === 'rubric'
+                  ? 'Read only'
+                  : disabled.includes(item.id)
+                    ? 'Disabled'
+                    : 'Company setting'}
+              </small>
+            ) : (
+              <label className="row">
+                <input
+                  type="checkbox"
+                  aria-label={(employee ? 'Prefer ' : 'Enable ') + item.title}
+                  checked={employee ? preferred.includes(item.id) : !disabled.includes(item.id)}
+                  disabled={!!employee && disabled.includes(item.id)}
+                  onChange={() => toggle(item.id)}
+                />
+                {employee ? (disabled.includes(item.id) ? 'Disabled' : 'Prefer') : 'Enabled'}
+              </label>
+            )}
           </div>
         ))}
       </div>

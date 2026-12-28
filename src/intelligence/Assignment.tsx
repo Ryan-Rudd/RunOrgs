@@ -90,8 +90,24 @@ function Inspection({ task }: { task: Task }) {
         </div>
       )}
       <Lines title="Applied expertise" items={details.expertise} />
+      {!!(details.judgment?.length || details.alternatives?.length || details.examples?.length) && (
+        <details>
+          <summary>Approach and alternatives</summary>
+          <div className="stack">
+            <Lines title="Assessment and recommendation" items={details.judgment} />
+            <Lines title="Alternatives" items={details.alternatives} />
+            <Lines title="Professional examples" items={details.examples} />
+          </div>
+        </details>
+      )}
       <Lines title="Deliverables" items={details.deliverables} />
       <Lines title="Verification" items={details.verification} />
+      {!!details.quality?.length && (
+        <details>
+          <summary>Quality review</summary>
+          <Lines items={details.quality} />
+        </details>
+      )}
       {!!details.references?.length && <References ids={details.references} />}
       {details.artifacts?.map((item, index) => (
         <div key={index}>
@@ -140,6 +156,13 @@ function Inspection({ task }: { task: Task }) {
         <details>
           <summary>View specification</summary>
           <pre>{details.specification}</pre>
+        </details>
+      )}
+      {(details.promptVersion || !!details.route?.length) && (
+        <details>
+          <summary>Model and prompt details</summary>
+          {details.promptVersion && <p>Prompt version · {details.promptVersion}</p>}
+          <Lines title="Routing" items={details.route} />
         </details>
       )}
       {details.prompt && (
