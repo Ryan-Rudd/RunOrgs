@@ -41,7 +41,7 @@ export function modelEndpoint(name: ProviderName, endpoint = '') {
   return url.href
 }
 
-async function responseJson(response: Response): Promise<unknown> {
+export async function responseJson(response: Response): Promise<unknown> {
   if (!response.ok) {
     const message =
       response.status === 401 || response.status === 403

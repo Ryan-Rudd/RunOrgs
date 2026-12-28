@@ -6,7 +6,7 @@ import { Coordinator, id } from './coordinator'
 import { discover, install } from './discovery'
 import { BrowserManager } from './browser'
 import { browserCommand } from './browserContract'
-import { oauth, cancelActiveLogin } from './auth'
+import { oauth, cancelActiveLogin, codexModels } from './auth'
 import { selectKnowledge } from './knowledge'
 import { awsRequest } from './aws'
 import { runEmployee, describeRuntimes, localDigest, validateRuntimePreferences } from './adapters'
@@ -126,7 +126,12 @@ export class Service {
   }
   private async catalog(input: ProviderInput, key?: string) {
     const { provider, endpoint } = input
-    if (provider === 'openai-codex') throw Error('Device sign-in does not provide a model catalog.')
+    if (provider === 'openai-codex') {
+      if (key || endpoint) throw Error('Codex requires device sign-in.')
+      const info = await this.probe()
+      if (!info.ready) throw Error(info.detail)
+      return codexModels(this.root, this.checkout, this.lifetime.signal)
+    }
     const name = provider === 'Custom OpenAI-compatible endpoint' ? 'Custom' : provider
     if (endpoint && name !== 'Custom' && name !== 'Ollama') throw Error('Hosted provider endpoints are fixed.')
     if (name === 'Ollama' && key) throw Error('Use a local Ollama connection without an API key.')
@@ -149,14 +154,9 @@ export class Service {
     const info = await this.probe()
     this.lifetime.signal.throwIfAborted()
     if (!info.ready) throw Error(info.detail)
-    if (provider === 'openai-codex') {
-      if (key || endpoint) throw Error('Codex requires device sign-in.')
-      const result = await oauth(this.root, this.checkout, 'status')
-      if (result.state !== 'connected') throw Error(result.detail)
-    } else {
-      const catalog = await this.catalog(parsed, key)
-      if (!catalog.includes(model)) throw Error('Model not found in this provider catalog. Use its exact ID.')
-    }
+    const catalog = await this.catalog(parsed, key)
+    if (!catalog.includes(model))
+      throw Error('Model not found in this provider catalog. Refresh the list and choose another model.')
     const vision = provider === 'Ollama' ? await ollamaVision(model, endpoint) : undefined
     // Preserve ordinary Hermes connections even if this server cannot attest to
     // an installed local model. The direct runtime requires a bound digest.
@@ -288,6 +288,7 @@ export class Service {
       }
       case 'models': {
         const input = catalogInput.parse(data)
+        if (remote && input.provider === 'openai-codex') throw Error('Codex requires a local connection.')
         return this.catalog(input, this.credential(input))
       }
       case 'inheritProvider': {

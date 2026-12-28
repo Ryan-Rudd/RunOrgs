@@ -675,26 +675,42 @@ function EmployeeModel({ orgId, employeeId, name }: { orgId: string; employeeId:
   }, [orgId, employeeId, editing, modal])
   const label = current?.ready ? current.model : 'Choose model'
   return (
-    <>
-      <button
-        type="button"
-        className="ro-employee-model"
-        aria-label={name + ' model · ' + label}
-        title={
-          current?.ready
-            ? current.provider + ' · ' + label + (current.overridden ? '' : ' · Company default')
-            : 'Choose a model for ' + name
-        }
-        onClick={() => setEditing(true)}
-      >
-        <span>{label}</span>
-        <ChevronDown />
-      </button>
-      {editing && (
-        <Dialog
-          title={'Model for ' + name}
-          onClose={() => {
-            if (!locked) setEditing(false)
+    <Popover.Root
+      open={editing}
+      onOpenChange={(value) => {
+        if (!locked) setEditing(value)
+      }}
+    >
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          className="ro-employee-model"
+          aria-label={name + ' model · ' + label}
+          title={
+            current?.ready
+              ? current.provider + ' · ' + label + (current.overridden ? '' : ' · Company default')
+              : 'Choose a model for ' + name
+          }
+        >
+          <span>{label}</span>
+          {current?.ready && current.reasoningEffort && <small>{current.reasoningEffort}</small>}
+          <ChevronDown />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          className="ro-pop model-pop"
+          aria-label={'Model for ' + name}
+          side="top"
+          align="start"
+          sideOffset={8}
+          collisionPadding={12}
+          onOpenAutoFocus={(e) => {
+            e.preventDefault()
+            ;(e.currentTarget as HTMLElement).focus()
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape') e.stopPropagation()
           }}
         >
           <Intelligence
@@ -706,8 +722,8 @@ function EmployeeModel({ orgId, employeeId, name }: { orgId: string; employeeId:
               setEditing(false)
             }}
           />
-        </Dialog>
-      )}
-    </>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   )
 }

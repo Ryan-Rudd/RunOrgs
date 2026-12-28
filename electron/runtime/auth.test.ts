@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { cancelActiveLogin, codexCredential, codexHome, devicePrompt, oauth } from './auth'
+import { cancelActiveLogin, codexCredential, codexModels, codexHome, devicePrompt, oauth } from './auth'
 import { runRuntime } from './discovery'
 
 // Fixture only. No real account, executable or network connection is used.
@@ -159,4 +159,35 @@ describe('Hermes Codex broker', () => {
     const result = await codexCredential(root, '/trusted', new AbortController().signal)
     expect(result).toEqual(allowed)
   })
+})
+
+it('lists only visible account models in priority order without aliases or credentials', async () => {
+  const baseUrl = 'https://chatgpt.com/backend-api/codex'
+  run.mockResolvedValue({
+    ok: true,
+    output: JSON.stringify({ state: 'connected', apiKey: 'fixture-access', baseUrl }),
+  })
+  const fetchCatalog = vi.fn(async () =>
+    Response.json({
+      models: [
+        { slug: 'model-b', priority: 2 },
+        { slug: 'hidden-id', visibility: 'hide' },
+        { slug: 'model-a', priority: 1, supported_in_api: false },
+        { slug: 'model-a' },
+        { slug: 'fixture-access' },
+        { slug: 'other', visibility: 'hidden' },
+        { slug: 'invalid id' },
+        null,
+      ],
+    }),
+  )
+  const signal = new AbortController().signal
+  expect(await codexModels(root, '/trusted', signal, fetchCatalog)).toEqual(['model-a', 'model-b'])
+  expect(fetchCatalog).toHaveBeenCalledWith(
+    baseUrl + '/models?client_version=1.0.0',
+    expect.objectContaining({ redirect: 'error' }),
+  )
+  await expect(
+    codexModels(root, '/trusted', signal, async () => new Response('fixture-access', { status: 403 })),
+  ).rejects.toThrow('Could not load ChatGPT models')
 })

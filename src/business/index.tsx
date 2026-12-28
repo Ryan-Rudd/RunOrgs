@@ -1,6 +1,14 @@
 import { useState } from 'react'
 import {
   ArrowRight,
+  CalendarDays,
+  Folders,
+  LayoutGrid,
+  Wallet,
+  Workflow,
+  Compass,
+  Users,
+  Archive,
   ClipboardList,
   Clock3,
   FileText,
@@ -35,6 +43,26 @@ const labels = {
   review: 'Board',
   records: 'Records',
 }
+const icons = {
+  today: CalendarDays,
+  projects: Folders,
+  apps: LayoutGrid,
+  finance: Wallet,
+  automation: Workflow,
+  founder: Compass,
+  review: Users,
+  records: Archive,
+}
+const hints = {
+  today: 'Decisions, deadlines and recent work',
+  projects: 'Set objectives and assign work',
+  apps: 'Manage customers and business data',
+  finance: 'Track revenue, expenses and budgets',
+  automation: 'Turn recurring tasks into workflows',
+  founder: 'Review your plan and next steps',
+  review: 'Ask employees for independent advice',
+  records: 'Search company history and sources',
+}
 const views = {
   today: Today,
   projects: Projects,
@@ -60,11 +88,20 @@ export function Business() {
       }
     >
       <nav aria-label="Business" className="biz-nav">
-        {areas.map((key) => (
-          <button key={key} aria-current={area === key ? 'page' : undefined} onClick={() => openBusiness(key)}>
-            {labels[key]}
-          </button>
-        ))}
+        {areas.map((key) => {
+          const Icon = icons[key]
+          return (
+            <button
+              key={key}
+              title={hints[key]}
+              aria-current={area === key ? 'page' : undefined}
+              onClick={() => openBusiness(key)}
+            >
+              <Icon aria-hidden="true" size={16} />
+              {labels[key]}
+            </button>
+          )
+        })}
       </nav>
       <View />
     </PageView>
@@ -120,7 +157,7 @@ function Today() {
           [active.length, 'In progress'],
           [finished.length, 'Completed in 24h'],
         ].map(([n, label]) => (
-          <div key={label}>
+          <div key={label} data-empty={!n}>
             <strong>{n}</strong>
             <span>{label}</span>
           </div>
@@ -203,7 +240,7 @@ function Today() {
             })}
         </div>
         <aside>
-          <h3>{o.name}</h3>
+          <h3>Company goal</h3>
           <p className="muted">{o.objective || 'Set a measurable goal to guide the team.'}</p>
           {(
             [
@@ -337,6 +374,7 @@ function Detail({ item, jobs, plan }: { item: Item; jobs: LiveJob[]; plan: (s: S
     d = item.data || {}
   const e = o.employees.find((a) => a.id === item.employeeId)
   const tasks = o.tasks.filter((t) => t.data?.projectId === item.id || refs(d.tasks).includes(t.id))
+  const [logging, setLogging] = useState(false)
   const [comment, write] = useState(''),
     [decision, setDecision] = useState('Note'),
     [target, choose] = useState('')
@@ -455,7 +493,7 @@ function Detail({ item, jobs, plan }: { item: Item; jobs: LiveJob[]; plan: (s: S
         )
       })}
       <div className="row">
-        <button className="btn row" disabled={!canRun} onClick={() => plan([step(e?.id || '')])}>
+        <button className="primary row" disabled={!canRun} onClick={() => plan([step(e?.id || '')])}>
           <Plus size={14} />
           Plan work
         </button>
@@ -483,52 +521,60 @@ function Detail({ item, jobs, plan }: { item: Item; jobs: LiveJob[]; plan: (s: S
             {f.name}
           </button>
         ))}
-      <h3>Decision log</h3>
-      <form
-        className="stack"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (!comment.trim()) return
-          edit((org) => {
-            const objective = org.objectives.find((x) => x.id === item.id)!
-            const entry = [decision, tasks.find((t) => t.id === target)?.title, comment.trim()]
-              .filter(Boolean)
-              .join(' · ')
-            objective.versions = [...(objective.versions || []), { at: Date.now(), text: entry }]
-            log(org, decision + ' · ' + objective.name, 'Owner', undefined, item.id)
-          })
-          write('')
-        }}
-      >
-        <div className="row">
-          <select aria-label="Decision" value={decision} onChange={(e) => setDecision(e.target.value)}>
-            {['Note', 'Accepted', 'Changes requested', 'Evidence required', 'Escalated', 'Rejected'].map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-          <select className="grow" aria-label="Subject" value={target} onChange={(e) => choose(e.target.value)}>
-            <option value="">Project</option>
-            {tasks.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title}
-              </option>
-            ))}
-          </select>
-        </div>
-        <textarea
-          aria-label="Decision rationale"
-          rows={2}
-          placeholder="Record the evidence or ask for a change"
-          value={comment}
-          onChange={(e) => write(e.target.value)}
-          maxLength={2000}
-        />
-        <div>
-          <button className="btn" disabled={!comment.trim()}>
-            Record decision
-          </button>
-        </div>
-      </form>
+      <h3>
+        Decision log{' '}
+        <button className="btn" aria-expanded={logging} onClick={() => setLogging(!logging)}>
+          {logging ? 'Close' : 'Add decision'}
+        </button>
+      </h3>
+      {logging && (
+        <form
+          className="stack"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!comment.trim()) return
+            edit((org) => {
+              const objective = org.objectives.find((x) => x.id === item.id)!
+              const entry = [decision, tasks.find((t) => t.id === target)?.title, comment.trim()]
+                .filter(Boolean)
+                .join(' · ')
+              objective.versions = [...(objective.versions || []), { at: Date.now(), text: entry }]
+              log(org, decision + ' · ' + objective.name, 'Owner', undefined, item.id)
+            })
+            write('')
+            setLogging(false)
+          }}
+        >
+          <div className="row">
+            <select aria-label="Decision" value={decision} onChange={(e) => setDecision(e.target.value)}>
+              {['Note', 'Accepted', 'Changes requested', 'Evidence required', 'Escalated', 'Rejected'].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+            <select className="grow" aria-label="Subject" value={target} onChange={(e) => choose(e.target.value)}>
+              <option value="">Project</option>
+              {tasks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
+                </option>
+              ))}
+            </select>
+          </div>
+          <textarea
+            aria-label="Decision rationale"
+            rows={2}
+            placeholder="Record the evidence or ask for a change"
+            value={comment}
+            onChange={(e) => write(e.target.value)}
+            maxLength={2000}
+          />
+          <div>
+            <button className="btn" disabled={!comment.trim()}>
+              Record decision
+            </button>
+          </div>
+        </form>
+      )}
       {item.versions
         ?.slice()
         .reverse()
@@ -737,7 +783,7 @@ function Board() {
         </button>
       </header>
       <p className="muted">
-        Gather independent views, then ask one employee to compare their evidence. You make the final decision.
+        Choose a question and 2–6 reviewers. One employee will compare their answers for you.
       </p>
       <div className="biz-columns">
         <div className="stack">
@@ -852,6 +898,7 @@ function Records() {
         </button>
       </header>
       <Ask />
+      <h3>Browse records</h3>
       <label className="row">
         <Search size={16} />
         <input
@@ -868,8 +915,7 @@ function Records() {
         />
       </label>
       <p className="muted">
-        {result.length} matching records in {o.name}. Search covers names, objective notes and statuses. Open the
-        source to verify details.
+        {result.length} matching records in {o.name}
       </p>
       <div className="biz-columns">
         <div>

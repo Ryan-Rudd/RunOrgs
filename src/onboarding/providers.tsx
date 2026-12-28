@@ -90,13 +90,16 @@ function Configuration({ name, saved }: { name: string; saved?: Item }) {
   const [secure, setSecure] = useState<boolean>()
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
-  const [models, setModels] = useState<string[]>([])
+  const [models, setModels] = useState<string[]>(() => [
+    ...new Set([text(saved, 'model'), text(saved, 'fallback')].filter(Boolean)),
+  ])
   const [busy, setBusy] = useState(false)
   const key = useRef<HTMLInputElement>(null)
   const endpointRequired = name === 'Custom' || name === 'Ollama'
   const ref = text(saved, 'ref')
   const {
     register,
+    watch,
     handleSubmit,
     setValue,
     formState: { errors },
@@ -150,8 +153,7 @@ function Configuration({ name, saved }: { name: string; saved?: Item }) {
       if (hasKey && !secret && endpointRequired && data.endpoint !== text(saved, 'endpoint')) {
         return setError('For a new endpoint, enter a new key or remove the old connection first.')
       }
-      if (action === 'save' && !data.model)
-        return setError('Enter a model ID or test the connection to discover models.')
+      if (action === 'save' && !data.model) return setError('Test the connection, then choose a model.')
       if (secret && Object.values(data).some((value) => value.includes(secret)))
         return setError('Keep the key in the API key field only.')
       setBusy(true)
@@ -166,7 +168,8 @@ function Configuration({ name, saved }: { name: string; saved?: Item }) {
             data.project,
           )
           setModels(options)
-          if (!data.model && options.length) setValue('model', options[0])
+          if (!options.includes(data.model)) setValue('model', options[0] || '')
+          if (!options.includes(data.fallback)) setValue('fallback', '')
           setStatus(
             options.length
               ? 'Model catalog reached · ' + options.length + ' available'
@@ -268,18 +271,23 @@ function Configuration({ name, saved }: { name: string; saved?: Item }) {
       <div className="ob-pair">
         <label className="field">
           Default model
-          <input {...register('model')} list="ob-models" placeholder="Model ID" />
+          <select {...register('model')} value={watch('model')}>
+            <option value="">Choose a model</option>
+            {models.map((id) => (
+              <option key={id}>{id}</option>
+            ))}
+          </select>
         </label>
         <label className="field">
           Fallback model
-          <input {...register('fallback')} list="ob-models" placeholder="Optional" />
+          <select {...register('fallback')} value={watch('fallback')}>
+            <option value="">None</option>
+            {models.map((id) => (
+              <option key={id}>{id}</option>
+            ))}
+          </select>
         </label>
       </div>
-      <datalist id="ob-models">
-        {models.map((model) => (
-          <option key={model} value={model} />
-        ))}
-      </datalist>
       <details>
         <summary>Optional settings</summary>
         <div className="ob-fields">

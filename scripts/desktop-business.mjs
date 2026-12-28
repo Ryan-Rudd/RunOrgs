@@ -148,6 +148,7 @@ try {
     await tab('Projects').click()
     await expect(p.locator('.biz-page summary')).toHaveCount(3)
     await shot('reports')
+    await btn('Add decision').click()
     await field('Decision rationale').fill(
       'Hold the offer until the practice manager confirms a measurable callback delay.',
     )

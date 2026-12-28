@@ -14,6 +14,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 let persisted: Workspace | undefined
 let discoveryFailure = false
 let remote = false
+let connected = false
 vi.mock('../storage', () => ({
   repo: {
     save: vi.fn(async (ws: Workspace) => {
@@ -39,9 +40,10 @@ const runtime = vi.fn(async (method: string, payload: Record<string, unknown>): 
   if (method === 'discover') return available
   if (method === 'choose') return '/test/isolated'
   if (method === 'config') return noConnection
+  if (method === 'models') return payload.provider === 'openai-codex' ? ['test-codex-model'] : ['test-model']
   if (method === 'intelligence' && payload.action === 'list') return { records: [] }
   if (method === 'configure') return { provider: payload.provider, model: payload.model, ready: true }
-  if (method === 'oauth') return { state: 'disconnected', detail: 'Sign in.' }
+  if (method === 'oauth') return { state: connected ? 'connected' : 'disconnected', detail: 'Sign in.' }
   throw new Error('Unexpected runtime method: ' + method)
 })
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
@@ -294,9 +296,26 @@ describe('Hermes setup through a restricted desktop bridge', () => {
     expect(runtime).toHaveBeenCalledWith('install', { action: 'cancel' })
   })
 
+  it('recognizes a saved ChatGPT account after reload without a shared model', async () => {
+    connected = true
+    try {
+      const first = render(<Intelligence />)
+      await screen.findByText('ChatGPT connected')
+      first.unmount()
+      render(<Intelligence />)
+      fireEvent.click(await screen.findByText('ChatGPT connected'))
+      await screen.findByText('test-codex-model')
+      expect(screen.queryByText('Start device sign-in')).toBeNull()
+      expect(runtime).not.toHaveBeenCalledWith('oauth', { action: 'start' })
+    } finally {
+      connected = false
+    }
+  })
+
   it('holds temporary authorization codes only for the initiating view and allows cancellation', async () => {
     render(<Intelligence />)
-    click(/^Sign in with ChatGPT/)
+    fireEvent.click(await screen.findByText('Sign in with ChatGPT'))
+    await screen.findByText('Start device sign-in')
     const response: Authorization = {
       state: 'waiting',
       code: 'TEST-CODE',
@@ -317,7 +336,8 @@ describe('Hermes setup through a restricted desktop bridge', () => {
 
   it('waits for verified authentication, then requires explicit shared provider consent', async () => {
     render(<Intelligence />)
-    click(/^Sign in with ChatGPT/)
+    fireEvent.click(await screen.findByText('Sign in with ChatGPT'))
+    await screen.findByText('Start device sign-in')
     vi.useFakeTimers()
     runtime
       .mockResolvedValueOnce({ state: 'starting', detail: 'Starting' })
@@ -330,7 +350,7 @@ describe('Hermes setup through a restricted desktop bridge', () => {
       await vi.advanceTimersByTimeAsync(1850)
     })
     expect(screen.getByText('Broker verified.')).toBeDefined()
-    type('Default model', 'test-codex-model')
+    click('test-codex-model')
     expect((screen.getByRole('button', { name: 'Verify and use model' }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('checkbox', { name: /Allow all live employees/ }))
     await act(async () => {
@@ -342,7 +362,8 @@ describe('Hermes setup through a restricted desktop bridge', () => {
 
   it.each(['cancelled', 'connected'])('reconciles device expiration with a %s broker result', async (state) => {
     render(<Intelligence />)
-    click(/^Sign in with ChatGPT/)
+    fireEvent.click(await screen.findByText('Sign in with ChatGPT'))
+    await screen.findByText('Start device sign-in')
     vi.useFakeTimers()
     runtime
       .mockResolvedValueOnce({ state: 'waiting', code: 'TEST-TEMP', expiresAt: Date.now() + 350 })
@@ -365,7 +386,9 @@ describe('Hermes setup through a restricted desktop bridge', () => {
     click(/^Use an OpenAI API key/)
     const secret = 'test-key-for-configuration'
     type(/OpenAI API key/, secret)
-    type('Default model', 'test-model')
+    click('Load models')
+    await screen.findByLabelText('Search models')
+    click('test-model')
     fireEvent.click(screen.getByRole('checkbox', { name: /Allow all live employees/ }))
     runtime.mockRejectedValueOnce(new Error('Sensitive diagnostic ' + secret))
     click('Verify and use model')

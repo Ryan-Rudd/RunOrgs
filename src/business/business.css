@@ -1,22 +1,185 @@
+.ro-page-inner:has(> .biz-nav) {
+  --biz-tint: color-mix(in srgb, var(--info) 12%, transparent);
+  --biz-rule: color-mix(in srgb, var(--info) 29%, var(--line));
+}
 .biz-nav {
   display: flex;
-  gap: 20px;
-  border-bottom: 1px solid var(--border);
-  overflow: auto;
-  margin: -10px 0 26px;
-  scrollbar-width: thin;
+  gap: 4px;
+  margin: -6px 0 30px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
 }
 .biz-nav button {
-  padding: 10px 1px;
+  flex: 1 0 auto;
+  gap: 7px;
+  padding: 10px 8px;
+  font-size: 14px;
   color: var(--muted);
-  background: none;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
+  font-weight: 500;
+  border-radius: 9px;
 }
-.biz-nav button[aria-current],
 .biz-nav button:hover {
+  background: var(--hover);
   color: var(--text);
-  border-bottom-color: currentColor;
+}
+.biz-nav button[aria-current] {
+  color: var(--info);
+  background: var(--biz-tint);
+  font-weight: 650;
+}
+@container (max-width: 960px) {
+  .biz-nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-bottom: 22px;
+  }
+  .biz-nav button {
+    justify-content: flex-start;
+  }
+}
+@container (max-width: 535px) {
+  .biz-nav button {
+    flex-direction: column;
+    padding: 7px 0;
+    gap: 4px;
+    font-size: 12px;
+  }
+}
+@container (max-width: 340px) {
+  .biz-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .biz-nav button {
+    flex-direction: row;
+    justify-content: center;
+  }
+}
+.biz-page > header h2,
+.biz-nav + .founder > .row h2,
+.biz-nav + .ba > .row h2,
+.fin-root .biz-finance-title {
+  font-size: clamp(21px, 2.7cqw, 26px);
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+  font-weight: 640;
+}
+.biz-page h3 {
+  font-size: 16px;
+  font-weight: 620;
+  margin: 28px 0 12px;
+  letter-spacing: -0.018em;
+}
+.biz-page > header + .muted {
+  max-width: 68ch;
+}
+.biz-page .biz-item {
+  line-height: 1.45;
+  padding: 13px 10px;
+}
+.biz-page .biz-item[aria-current] {
+  background: var(--biz-tint);
+  box-shadow: inset 3px 0 var(--info);
+  color: var(--info);
+}
+.biz-project .biz-quiet {
+  border: 0;
+  padding: 0;
+  font-size: 13px;
+}
+.biz-project > div {
+  min-width: 0;
+}
+.biz-project header h2 {
+  flex: 1 1 200px;
+  font-size: 19px;
+  line-height: 1.35;
+}
+.biz-project header + .muted {
+  font-size: 13px;
+}
+.biz-project h3 {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.biz-project h3 .btn {
+  font-size: 13px;
+  font-weight: 500;
+}
+.biz-project form .row select:first-child {
+  flex: 1 1 155px;
+}
+.biz-page .company-ask {
+  background: var(--secondary);
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.biz-counts > div {
+  flex: 1;
+  font-size: 13px;
+}
+.biz-counts > div + div {
+  border-left: 1px solid var(--border);
+  padding-left: clamp(10px, 3cqw, 32px);
+}
+.biz-counts > div[data-empty='false']:first-child strong {
+  color: var(--warning);
+}
+.biz-counts > div[data-empty='false']:nth-child(2) strong {
+  color: var(--info);
+}
+.biz-counts > div[data-empty='false']:last-child strong,
+.biz-quiet .lucide-circle-check {
+  color: var(--success);
+}
+.biz-columns:not(.biz-project) > aside {
+  background: var(--secondary);
+  border: 1px solid var(--line);
+  padding: 20px;
+  align-self: start;
+  min-width: 0;
+  border-radius: 12px;
+}
+.biz-columns > div {
+  min-width: 0;
+}
+.biz-nav + .ba .ba-tabs {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.biz-nav + .ba .ba-tabs button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.biz-nav + .ba .ba-tabs button[aria-pressed='true'],
+.biz-nav + .fin-root nav button[aria-current] {
+  font-weight: 630;
+  background: var(--selected);
+  box-shadow: inset 0 -2px var(--info);
+}
+.biz-nav + .ba .ba-table th {
+  background: var(--elevated);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.biz-nav + .fin-root .fin-panel h2 {
+  font-size: 19px;
+}
+.biz-nav + .au-studio aside {
+  background: var(--secondary);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.biz-nav + .au-studio aside h2 {
+  font-size: 16px;
+}
+.biz-nav + .au-studio .au-new h2 {
+  font-size: 25px;
+}
+.biz-nav + .au-studio .au-new p {
+  font-size: 14px;
 }
 .biz-page header,
 .biz-page h3,
@@ -30,7 +193,6 @@
 .biz-page header {
   margin-bottom: 15px;
 }
-.biz-page h3,
 .biz-step legend {
   font-size: 13px;
   letter-spacing: 0.005em;
@@ -63,10 +225,10 @@
 }
 .biz-counts strong {
   display: block;
-  font-size: 24px;
+  font-size: 30px;
   font-variant-numeric: tabular-nums;
   color: var(--text);
-  font-weight: 540;
+  font-weight: 620;
 }
 .biz-columns {
   display: grid;
@@ -144,9 +306,6 @@ label.biz-item:hover {
   .biz-project aside {
     max-height: 250px;
     overflow: auto;
-  }
-  .biz-nav {
-    gap: 14px;
   }
 }
 .biz-board {

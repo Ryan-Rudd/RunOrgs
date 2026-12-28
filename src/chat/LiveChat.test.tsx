@@ -396,6 +396,7 @@ it('selects a model in the chat bar for this employee only', async () => {
   const original = { provider: 'OpenAI', model: 'first', ready: true, hasKey: true, overridden: false }
   config.mockResolvedValue(original)
   runtime.mockImplementation(async (method) => {
+    if (method === 'models') return ['first', 'second']
     if (method === 'health') return { remote: false }
     if (method === 'configure') {
       const saved = { ...original, model: 'second', overridden: true }
@@ -406,14 +407,78 @@ it('selects a model in the chat bar for this employee only', async () => {
   renderChat()
   fireEvent.click(await screen.findByRole('button', { name: 'Maya model · first' }))
   expect(config).toHaveBeenCalledWith(scope)
-  fireEvent.change(await screen.findByLabelText('Employee model'), { target: { value: 'second' } })
-  fireEvent.click(screen.getByRole('checkbox', { name: /Use this model for Maya only/ }))
-  fireEvent.click(screen.getByRole('button', { name: 'Verify and use model' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'second' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Use model' }))
   expect(await screen.findByRole('button', { name: 'Maya model · second' })).toBeTruthy()
   expect(runtime).toHaveBeenCalledWith('configure', {
     ...scope,
     model: 'second',
     provider: 'OpenAI',
     reuseKey: true,
+  })
+})
+
+it('adjusts Astra effort inline and resets without saving until applied', async () => {
+  const active = { provider: 'OpenAI', model: 'gpt-6.3-astra', ready: true, hasKey: true, overridden: true }
+  config.mockResolvedValue(active)
+  runtime.mockImplementation(async (method, params) => {
+    if (method === 'health') return { remote: false }
+    if (method === 'models') return [active.model]
+    if (method === 'configure') {
+      const saved = { ...active, reasoningEffort: params.reasoningEffort }
+      config.mockResolvedValue(saved)
+      return saved
+    }
+  })
+  renderChat()
+  fireEvent.click(await screen.findByRole('button', { name: 'Maya model · gpt-6.3-astra' }))
+  const slider = await screen.findByRole('slider', { name: 'Reasoning effort' })
+  expect(document.querySelector('.ro-backdrop')).toBeNull()
+  for (const [i, name] of ['Low', 'Medium', 'High', 'Extra high', 'Max'].entries()) {
+    fireEvent.change(slider, { target: { value: String(i) } })
+    expect(slider.getAttribute('aria-valuetext')).toBe(name)
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Reset effort' }))
+  expect(slider.getAttribute('aria-valuetext')).toBe('Provider default')
+  expect(runtime.mock.calls.some(([method]) => method === 'configure')).toBe(false)
+  fireEvent.change(slider, { target: { value: '4' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Use model' }))
+  await waitFor(() =>
+    expect(runtime).toHaveBeenCalledWith(
+      'configure',
+      expect.objectContaining({ employeeId: 'lead', reasoningEffort: 'max' }),
+    ),
+  )
+})
+
+it('loads the signed-in ChatGPT catalog in chat and retries without asking for an ID', async () => {
+  let requests = 0
+  runtime.mockImplementation(async (method, payload) => {
+    if (method === 'health') return { remote: false }
+    if (method === 'oauth') return { state: 'connected' }
+    if (method === 'models') {
+      if (++requests === 1) throw Error('Catalog unavailable')
+      return ['account-model']
+    }
+    if (method === 'configure') {
+      const saved = { provider: payload.provider, model: payload.model, ready: true, overridden: true }
+      config.mockResolvedValue(saved)
+      return saved
+    }
+  })
+  renderChat()
+  fireEvent.click(screen.getByRole('button', { name: 'Maya model · Choose model' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'ChatGPT · Connected' }))
+  await screen.findByText('Catalog unavailable')
+  expect(screen.queryByRole('textbox', { name: 'Employee model' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh models' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'account-model' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Verify and use model' }))
+  await screen.findByRole('button', { name: 'Maya model · account-model' })
+  expect(runtime).toHaveBeenCalledWith('configure', {
+    orgId: 'org',
+    employeeId: 'lead',
+    provider: 'openai-codex',
+    model: 'account-model',
   })
 })

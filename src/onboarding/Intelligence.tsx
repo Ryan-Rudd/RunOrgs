@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, ChevronRight, Clipboard, ExternalLink, KeyRound, LogIn, RefreshCw, Unplug } from 'lucide-react'
-import { modelIdPattern } from '../../electron/runtime/types'
+import {
+  ArrowLeft,
+  RotateCcw,
+  Zap,
+  Check,
+  ChevronRight,
+  Clipboard,
+  ExternalLink,
+  KeyRound,
+  LogIn,
+  RefreshCw,
+  Unplug,
+} from 'lucide-react'
+import { modelIdPattern, reasoningEfforts } from '../../electron/runtime/types'
 import { ModelCatalog } from './ModelCatalog'
 import './intelligence-form.css'
 import { runtimeCall } from '../runtime/client'
@@ -35,13 +47,17 @@ type Props = {
 /** Device instructions stay local to this mounted view. The service owns
  * provider polling, token exchange and credential storage. */
 function DeviceLogin({
+  connected,
   onBusy,
   onReady,
 }: {
+  connected: boolean
   onBusy: (value: boolean) => void
   onReady: (ready: boolean) => void
 }) {
-  const [info, setInfo] = useState<Authorization>()
+  const [info, setInfo] = useState<Authorization | undefined>(
+    connected ? { state: 'connected', detail: 'ChatGPT is connected through Hermes.' } : undefined,
+  )
   const [error, setError] = useState('')
   const [requesting, setRequesting] = useState(false)
   const [now, setNow] = useState(Date.now())
@@ -259,7 +275,33 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
   const [active, setActive] = useState<ActiveConnection>()
   const [busy, setBusy] = useState(false)
   const [authorizing, setAuthorizing] = useState(false)
-  const [signedIn, setSignedIn] = useState(false)
+  const [view, setView] = useState<'models' | 'providers' | 'setup'>('models')
+  const [filter, setFilter] = useState('')
+  const [signedIn, setSignedIn] = useState<boolean>()
+  // Account authorization survives independently of any saved model or override.
+  useEffect(() => {
+    if (remote !== false) return
+    let current = true
+    let timer: ReturnType<typeof setTimeout>
+    async function checkAccount() {
+      try {
+        const { state } = await runtimeCall<Authorization>('oauth', { action: 'status' })
+        if (!current) return
+        if (state === 'starting' || state === 'waiting') {
+          timer = setTimeout(checkAccount, 1800)
+          return
+        }
+        setSignedIn(state === 'connected')
+      } catch {
+        if (current) setSignedIn(false)
+      }
+    }
+    void checkAccount()
+    return () => {
+      clearTimeout(timer)
+      current = false
+    }
+  }, [remote])
   const [model, setModel] = useState('')
   const [effort, setEffort] = useState<ActiveConnection['reasoningEffort']>()
   const [endpoint, setEndpoint] = useState('')
@@ -311,7 +353,6 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
     resetCatalog()
     setChoice(name)
     const same = !!current && current.provider === name
-    setSignedIn(same && name === oauthProvider && current.ready)
     setModel(same ? current.model : '')
     setEffort(same ? current.reasoningEffort : undefined)
     setEndpoint(same && current.endpoint ? current.endpoint : name === 'Ollama' ? 'http://127.0.0.1:11434' : '')
@@ -340,6 +381,14 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
       if (locked.current) setScopeBusy(false)
     }
   }, [])
+
+  const quick = employeeId && active?.ready && view === 'models'
+  const autoList =
+    remote === false &&
+    (oauth ? signedIn && !authorizing && view !== 'providers' : quick && !custom && (local || reuseKey))
+  useEffect(() => {
+    if (autoList && !models && !loading) void listModels()
+  }, [autoList, view, choice])
 
   function requestDetails():
     { provider: string; orgId?: string; endpoint?: string; key?: string; reuseKey?: true } | undefined {
@@ -391,7 +440,7 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
           !/[\p{Cc}\p{Cf}]/u.test(id) &&
           (!params.key || !id.includes(params.key)),
       )
-      setModels(Array.from(new Set(safe)).sort())
+      setModels(Array.from(new Set(safe)))
     } catch (e) {
       if (!mounted.current || token !== listing.current) return
       if (key.current) key.current.value = ''
@@ -413,15 +462,15 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
     const params = action === 'configure' ? requestDetails() : undefined
     if (action === 'configure') {
       if (!params) return
-      if (!selected) return setError('Enter the model ID available to your account.')
-      if (!modelIdPattern.test(selected)) {
-        return setError(
-          choice === 'OpenAI'
-            ? 'Enter an exact API model ID without spaces. For Astra, choose gpt-6.3-astra and set reasoning effort separately.'
-            : 'Enter the exact model ID without spaces, or load the provider’s models to select one.',
+      if (
+        !modelIdPattern.test(selected) ||
+        !(
+          models?.includes(selected) ||
+          (active?.ready && active.provider === choice && active.model === selected && !models)
         )
-      }
-      if (!ack) return setError('Confirm who can use this connection.')
+      )
+        return setError('Choose an available model from the list.')
+      if (!ack && !employeeId) return setError('Confirm who can use this connection.')
     }
     changing.current = true
     const token = ++invalidation.current
@@ -508,9 +557,163 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
       self-hosted server.
     </p>
   ) : null
+  const providers = employeeId && (view === 'providers' || (!active?.ready && view === 'models'))
+  function goTo(next: typeof view, provider = active?.provider || '') {
+    select(provider)
+    setFilter('')
+    setView(next)
+  }
+  const defaultRow = active?.overridden && (
+    <button type="button" disabled={opening} className="mp-item" onClick={() => void change('inheritProvider')}>
+      Use company default
+    </button>
+  )
+  const effortSlider = hasEffort && (
+    <div className="mp-effort">
+      <div className="row">
+        <Zap size={15} />
+        <strong>{effort ? effortNames[effort] : 'Provider default'}</strong>
+        <button
+          type="button"
+          title="Reset effort"
+          aria-label="Reset effort"
+          disabled={opening}
+          onClick={() => setEffort(undefined)}
+        >
+          <RotateCcw size={15} />
+        </button>
+      </div>
+      <input
+        aria-label="Reasoning effort"
+        type="range"
+        min={0}
+        max={4}
+        step={1}
+        disabled={opening}
+        aria-valuetext={effort ? effortNames[effort] : 'Provider default'}
+        value={effort ? reasoningEfforts.indexOf(effort) : 2}
+        onClick={(e) => {
+          if (!effort) setEffort(reasoningEfforts[Number(e.currentTarget.value)])
+        }}
+        onChange={(e) => setEffort(reasoningEfforts[Number(e.target.value)])}
+      />
+    </div>
+  )
+  if (employeeId && !active)
+    return (
+      <div className="mp-caption">
+        {error || 'Checking connection…'}
+        {error && (
+          <button className="mp-item" onClick={() => void refresh()}>
+            Retry
+          </button>
+        )}
+      </div>
+    )
+  if (providers)
+    return (
+      <>
+        <div className="mp-caption">Choose a provider</div>
+        {serviceNotice}
+        {defaultRow}
+        {[...(remote === false ? [oauthProvider] : []), ...apiOptions].map((id) => (
+          <button type="button" className="mp-item" key={id} disabled={opening} onClick={() => goTo('setup', id)}>
+            <span>
+              {id === oauthProvider
+                ? signedIn
+                  ? 'ChatGPT · Connected'
+                  : 'ChatGPT'
+                : id === 'OpenAI'
+                  ? 'OpenAI API'
+                  : id}
+            </span>
+            {id === active?.provider && active.ready ? <Check size={15} /> : <ChevronRight size={15} />}
+          </button>
+        ))}
+        {active?.ready && (
+          <button className="mp-item mp-footer" onClick={() => goTo('models')}>
+            Back to models
+          </button>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </>
+    )
+  if (quick) {
+    const ids = models ?? (loading ? [] : [active.model])
+    const matches = ids.filter((id) => id.toLowerCase().includes(filter.trim().toLowerCase()))
+    const changed = model.trim() !== active.model || effort !== active.reasoningEffort
+    return (
+      <>
+        <div className="mp-caption">Select model · {displayProvider(choice)}</div>
+        {defaultRow}
+        {ids.length > 7 && (
+          <input
+            type="search"
+            aria-label="Search models"
+            placeholder="Search models"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        )}
+        <div className="mp-list">
+          {!loading && !matches.length && <div className="mp-caption">No matching models</div>}
+          {matches.slice(0, 80).map((id) => (
+            <button
+              key={id}
+              type="button"
+              className="mp-item"
+              disabled={opening}
+              aria-pressed={model === id}
+              onClick={() => {
+                setModel(id)
+                setEffort(id === active.model ? active.reasoningEffort : undefined)
+                setError('')
+              }}
+            >
+              <span>{id}</span>
+              {model === id && <Check size={16} />}
+            </button>
+          ))}
+        </div>
+        {loading && <div className="mp-caption">Loading models…</div>}
+        {!loading && (!models || models.length === 0) && (
+          <button className="mp-item" disabled={opening} onClick={() => void listModels()}>
+            Load models
+          </button>
+        )}
+        {effortSlider}
+        {changed && (
+          <>
+            <div className="mp-caption">
+              {company} only · Usage may incur charges.
+              {reuseKey && !active.overridden ? ' Saves a separate session key.' : ''}
+            </div>
+            <button className="primary" disabled={opening || loading} onClick={() => void change('configure')}>
+              {busy ? 'Verifying…' : 'Use model'}
+            </button>
+          </>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <button className="mp-item mp-footer" disabled={opening} onClick={() => goTo('setup', choice)}>
+          Connection settings
+          <ChevronRight size={14} />
+        </button>
+        <button className="mp-item" disabled={opening} onClick={() => goTo('providers')}>
+          Change provider
+          <ChevronRight size={14} />
+        </button>
+      </>
+    )
+  }
   return (
     <div className="stack rt-settings model-connection">
-      {(scoped || active?.provider || (!choice && !active)) && (
+      {employeeId && (
+        <button type="button" className="mp-item" disabled={opening} onClick={() => goTo('providers')}>
+          <ArrowLeft size={14} />
+          <span>{displayProvider(choice)}</span>
+        </button>
+      )}
+      {!employeeId && (scoped || active?.provider || (!choice && !active)) && (
         <div className="rt-status-line">
           <div className="grow">
             <h3>{employeeId ? 'Current model' : scoped ? 'Company model' : 'Shared model'}</h3>
@@ -617,19 +820,31 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
       )}
       {!scoped && !choice && (
         <section className="ob-options">
-          <h3 className="section-label">{active?.ready ? 'Switch provider' : 'Connect an account'}</h3>
+          <h3 className="section-label">
+            {signedIn && !active?.ready
+              ? 'Choose a provider'
+              : active?.ready
+                ? 'Switch provider'
+                : 'Connect an account'}
+          </h3>
           {serviceNotice ||
             option(
               oauthProvider,
-              'Sign in with ChatGPT',
-              'Use an eligible ChatGPT or Codex plan. Usage limits apply.',
-              <LogIn />,
+              signedIn === undefined
+                ? 'Checking ChatGPT…'
+                : signedIn
+                  ? 'ChatGPT connected'
+                  : 'Sign in with ChatGPT',
+              signedIn
+                ? 'Choose a model or manage your account.'
+                : 'Use an eligible ChatGPT or Codex plan. Usage limits apply.',
+              signedIn ? <Check /> : <LogIn />,
             )}
           {option('OpenAI', 'Use an OpenAI API key', 'Pay for API usage separately from ChatGPT.', <KeyRound />)}
         </section>
       )}
       {(scoped || !!choice) && serviceNotice}
-      {(scoped || !choice) && (
+      {!employeeId && (scoped || !choice) && (
         <label className="field">
           {scoped ? 'Provider' : 'Other providers'}
           <select
@@ -638,7 +853,9 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
             value={scoped || apiOptions.slice(1).includes(choice) ? choice : ''}
           >
             <option value="">Choose a model provider</option>
-            {scoped && !remote && <option value={oauthProvider}>OpenAI Codex</option>}
+            {scoped && !remote && (
+              <option value={oauthProvider}>OpenAI Codex{signedIn ? ' · Connected' : ''}</option>
+            )}
             {apiOptions.slice(scoped ? 0 : 1).map((name) => (
               <option key={name}>{name}</option>
             ))}
@@ -655,7 +872,9 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
               </button>
             </div>
           )}
+          {oauth && signedIn === undefined && !remote && <p role="status">Checking ChatGPT…</p>}
           {oauth &&
+            signedIn !== undefined &&
             (scoped && !employeeId ? (
               <div className="stack">
                 <p className="ob-hint">
@@ -696,6 +915,7 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
                 )}
                 {(!employeeId || !signedIn) && (
                   <DeviceLogin
+                    connected={!!signedIn}
                     onBusy={(pending) => {
                       setAuthorizing(pending)
                       setScopeBusy(pending)
@@ -781,6 +1001,7 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
                 </>
               )}
               <ModelCatalog
+                key={choice}
                 label={employeeId ? 'Employee model' : undefined}
                 provider={choice}
                 model={model}
@@ -796,52 +1017,58 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
                   setError('')
                 }}
               />
-              {hasEffort && (
-                <>
-                  <label className="field">
-                    Reasoning effort
-                    <select
-                      disabled={opening}
-                      value={effort || ''}
-                      onChange={(e) => {
-                        setEffort((e.target.value || undefined) as ActiveConnection['reasoningEffort'])
-                        setAck(false)
-                        setNotice('')
-                      }}
-                    >
-                      <option value="">Provider default</option>
-                      {Object.entries(effortNames).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <small className="ob-hint">
-                    Max is the highest fixed setting. Higher effort may increase usage and response time.
-                  </small>
-                </>
+              {employeeId
+                ? effortSlider
+                : hasEffort && (
+                    <>
+                      <label className="field">
+                        Reasoning effort
+                        <select
+                          disabled={opening}
+                          value={effort || ''}
+                          onChange={(e) => {
+                            setEffort((e.target.value || undefined) as ActiveConnection['reasoningEffort'])
+                            setAck(false)
+                            setNotice('')
+                          }}
+                        >
+                          <option value="">Provider default</option>
+                          {Object.entries(effortNames).map(([value, label]) => (
+                            <option key={value} value={value}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <small className="ob-hint">
+                        Max is the highest fixed setting. Higher effort may increase usage and response time.
+                      </small>
+                    </>
+                  )}
+              {employeeId ? (
+                <small className="ob-hint">{company} only · Usage may incur charges.</small>
+              ) : (
+                <label className="row rt-check">
+                  <input
+                    type="checkbox"
+                    checked={ack}
+                    disabled={opening}
+                    onChange={(e) => setAck(e.target.checked)}
+                  />
+                  <span>
+                    {employeeId
+                      ? 'Use this model for ' + company + ' only.'
+                      : scoped
+                        ? 'Use this connection for ' +
+                          company +
+                          ' only. Other companies keep their current settings.'
+                        : 'Allow all live employees using the shared default to use this model' +
+                          (shared ? ' (' + shared + ' currently)' : '') +
+                          '. Company overrides stay in place.'}{' '}
+                    Usage may incur charges.
+                  </span>
+                </label>
               )}
-              <label className="row rt-check">
-                <input
-                  type="checkbox"
-                  checked={ack}
-                  disabled={opening}
-                  onChange={(e) => setAck(e.target.checked)}
-                />
-                <span>
-                  {employeeId
-                    ? 'Use this model for ' + company + ' only.'
-                    : scoped
-                      ? 'Use this connection for ' +
-                        company +
-                        ' only. Other companies keep their current settings.'
-                      : 'Allow all live employees using the shared default to use this model' +
-                        (shared ? ' (' + shared + ' currently)' : '') +
-                        '. Company overrides stay in place.'}{' '}
-                  Usage may incur charges.
-                </span>
-              </label>
               {!scoped && inheriting.length > 0 && (
                 <p className="ob-hint">
                   Applies to {inheriting.map((o) => o.name).join(', ')} and future organizations using the shared
@@ -849,7 +1076,17 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
                 </p>
               )}
               <div className="row">
-                <button className="primary" type="submit" disabled={opening || loading || !ack || !model.trim()}>
+                <button
+                  className="primary"
+                  type="submit"
+                  disabled={
+                    opening ||
+                    loading ||
+                    (!employeeId && !ack) ||
+                    !model.trim() ||
+                    (!!models && !models.includes(model))
+                  }
+                >
                   {busy ? 'Verifying…' : 'Verify and use model'}
                 </button>
               </div>

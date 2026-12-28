@@ -1,3 +1,5 @@
+import { responseJson } from '../discovery'
+import { modelIdPattern } from './types'
 import { lstatSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { hermesPython, isolatedEnv, runRuntime, verifySource } from './discovery'
@@ -159,6 +161,38 @@ export async function codexCredential(
     }
     return { apiKey, baseUrl: codexEndpoint }
   })
+}
+
+// Match Hermes' Codex catalog request, without adding speculative or cached models.
+export async function codexModels(
+  root: string,
+  checkout: string,
+  signal: AbortSignal,
+  request: typeof fetch = fetch,
+) {
+  const { apiKey, baseUrl } = await codexCredential(root, checkout, signal)
+  let data: unknown
+  try {
+    const response = await request(baseUrl + '/models?client_version=1.0.0', {
+      headers: { Authorization: 'Bearer ' + apiKey, Accept: 'application/json' },
+      redirect: 'error',
+      credentials: 'omit',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+    })
+    data = await responseJson(response)
+  } catch {
+    throw Error('Could not load ChatGPT models. Check your connection or sign in again.')
+  }
+  if (!data || typeof data !== 'object' || !('models' in data) || !Array.isArray(data.models))
+    throw Error('ChatGPT returned an invalid model list. Try again.')
+  const choices = new Map<string, number>()
+  for (const item of data.models) {
+    if (typeof item?.slug !== 'string' || /^(hide|hidden)$/i.test(String(item.visibility).trim())) continue
+    const id = item.slug.trim()
+    if (id.length > 300 || !modelIdPattern.test(id) || id.includes(apiKey)) continue
+    if (!choices.has(id)) choices.set(id, typeof item.priority === 'number' ? item.priority : 10000)
+  }
+  return [...choices.keys()].sort((a, b) => choices.get(a)! - choices.get(b)!)
 }
 
 export function devicePrompt(output: string, now = Date.now()): AuthStatus | undefined {

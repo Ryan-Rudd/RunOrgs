@@ -57,13 +57,17 @@ RunOrgs checks for Hermes in the background. If it needs setup, choose **Downloa
 
 ### Pick a model in chat
 
-Open an employee’s chat. Click **Choose model** or the current model name, select a provider and model, then choose **Verify and use model**. This changes only that employee’s connection. **Use company default** restores inheritance.
+Open an employee’s chat and click **Choose model** beside the message box. Choose a provider, connect your account if prompted, then pick from its model list. You never need to type a model ID. Click **Verify and use model** to save it for that employee.
+
+- **Switch models** by clicking the model name, picking another option and choosing **Use model**. Your draft stays in place. Supported OpenAI API models also show a reasoning effort slider.
+- **Return to the team’s model** with **Use company default**. Other employees keep their own selections.
+- **Already signed in with ChatGPT?** RunOrgs checks the saved Hermes session when you reopen the picker. If you see **ChatGPT · Connected** and the chat bar still says **Choose model**, select a model for this employee. If the list fails to load, try **Refresh models** first.
 
 | Select a model for one employee | Check the model before sending |
 | --- | --- |
 | [![Employee model picker with a local Ollama catalog](docs/media/setup/model.png)](docs/media/setup/model.png) | [![Eleanor’s chat bar showing the selected Qwen model and an unsent request](docs/media/setup/chat.png)](docs/media/setup/chat.png) |
 
-To set a default for the team, open **Organization settings → Provider and model → Change**. [Learn how model selection and key storage work](docs/authentication.md#choose-a-model-for-one-employee).
+To set a default for the team, open [**Organization settings → Provider and model → Change**](docs/implementation/runtime/company-model.png). [Learn how model selection and key storage work](docs/authentication.md#choose-a-model-for-one-employee).
 
 **Prefer to explore first?** Choose **Explore a demo workspace → Enter demo workspace** for four simulated companies. No model, account or API key is required. [Try the spreadsheet and draft review](#explore-the-offline-demo).
 
@@ -120,16 +124,22 @@ Each person has an SVG avatar. Pick from six shapes, five expressions and eight 
 
 Choose **Get started → More options → Start a new business** to turn an idea, available time and budget into a proposed team and its first assignments. Review the plan before any employee starts. For an existing company, open **Business** in the sidebar.
 
+Start in **Today** to see what needs your attention. **Founder** puts the next assignment above the operating plan. Each milestone shows who owns it and where it stands. Select **Review assignment** to check the brief before authorizing work.
+
 [![Cove Desk founder plan with an assignment for review and four operating milestones](docs/media/business/founder.png)](docs/implementation/FOUNDER.md)
+
+| Track objectives and assignments | Investigate changes in profit |
+|---|---|
+| [![Projects with a selected objective and its assignments](docs/media/business/projects.png)](docs/media/business/projects.png) | [![Finance results with a margin diagnosis](docs/media/business/diagnosis.png)](docs/media/business/diagnosis.png) |
 
 | To do this | Open |
 |---|---|
 | Find approvals, late work and blocked tasks across companies | [Today](docs/media/business/today.png) |
 | Set measurable goals, assign work and inspect a manager’s review | [Projects](docs/implementation/PROJECTS.md) and [Board](docs/media/business/board.png) |
-| Create a CRM with linked quotes, jobs, invoices and follow-ups | [Apps](docs/implementation/APPS.md) |
-| Investigate lower margins, compare scenarios or set model limits | [Finance](docs/implementation/FINANCE.md) |
-| Teach an allowlisted computer operation and try it with new data | [Automation](docs/implementation/AUTOMATION.md) |
-| Trace an answer to the records behind it | [Records](docs/implementation/ASK.md) |
+| Create a CRM with linked quotes, jobs, invoices and follow-ups | [Apps](docs/implementation/APPS.md) · [Screenshot](docs/media/business/apps.png) |
+| Investigate lower margins, compare scenarios or set model limits | [Finance](docs/implementation/FINANCE.md) and [Scenarios](docs/media/business/scenarios.png) |
+| Teach an allowlisted computer operation and try it with new data | [Automation](docs/implementation/AUTOMATION.md) · [Screenshot](docs/media/business/automation.png) |
+| Trace an answer to the records behind it | [Records](docs/implementation/ASK.md) · [Screenshot](docs/media/business/ask.png) |
 
 [![Three submitted employee reports in one project, with links to source work](docs/media/business/reports.png)](docs/implementation/PROJECTS.md)
 

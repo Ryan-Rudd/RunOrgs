@@ -47,6 +47,7 @@ function Workspace() {
   }
   return (
     <div className="fin-root stack">
+      <h2 className="biz-finance-title">Business finances</h2>
       <div className="fin-heading">
         <nav aria-label="Finance sections">
           {sections.map((tab) => (
@@ -124,12 +125,11 @@ function Workspace() {
             <div className="fin-panel stack">
               <h2>Start with a month of sales and expenses</h2>
               <p>
-                Post revenue and direct costs against the same customer segments. Add operating expenses with their
-                source references. A second month unlocks a breakdown of changes in profit.
+                Choose Add record to log sales, direct costs and expenses. Add a second month to see what changed
+                your profit.
               </p>
               <p className="muted">
-                Model usage and dispatch limits live in Model budgets. Costs enter this journal only when you post
-                a record.
+                Track AI usage separately in Model budgets. Only posted expenses appear here.
               </p>
               <div>
                 <button className="btn" onClick={() => select('Model budgets')}>

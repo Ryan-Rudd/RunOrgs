@@ -6,9 +6,15 @@ The [cover](cover.webp) and [social card](social.png) use the project’s [R sym
 
 ## Capture the setup walkthrough
 
-With the [local Ollama example](../execution-report.md#run-it-locally) running on port 18756 and a compatible Hermes installation available, run `npm run build` followed by `node scripts/setup-media.mjs`. Set `RUNORGS_TEST_HERMES` if the checkout is outside the default location.
+With the [local Ollama example](../execution-report.md#run-it-locally) running on port 18756 with both `qwen3:4b-instruct` and `qwen2.5:1.5b` available and a compatible Hermes installation available, run `npm run build` followed by `node scripts/setup-media.mjs`. Set `RUNORGS_TEST_HERMES` if the checkout is outside the default location.
 
 The script uses two temporary profiles. The first points at a missing checkout to show the [installation prompt](setup/install.png). The second captures the [business form](setup/business.png), [additional options](setup/options.png), [founder plan](setup/plan.png), [employee model picker](setup/model.png) and [chat bar](setup/chat.png). It checks the local catalog and leaves the message unsent.
+
+## Capture the Business workspace
+
+After building the desktop, run `node scripts/desktop-business.mjs` to create Cove Desk in a temporary profile. The walkthrough covers the [interview](business/interview.png), [founder plan](business/founder.png), [projects](business/projects.png), [apps](business/apps.png), [automation](business/automation.png), [board](business/board.png) and [records](business/ask.png). The [finance overview](business/finance.png) opens a read-only example for [profit analysis](business/diagnosis.png) and [scenarios](business/scenarios.png).
+
+To refresh [submitted reports](business/reports.png) and [Today](business/today.png), set the local Hermes and Ollama variables below before running the same script. It waits for three local assignments to finish and checks that the decision survives a reload.
 
 ## Capture a live Hermes run
 

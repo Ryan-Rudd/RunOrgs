@@ -97,10 +97,10 @@ try {
     .toMatchObject({ identities: 3, workers: 0, queued: 0, calls: 0 })
   console.log('Fresh company, three live identities and empty CEO conversation passed.')
   await p.getByRole('button', { name: /model · Choose model/ }).click()
-  await p.getByRole('combobox', { name: 'Provider' }).selectOption('Ollama')
+  await button('Ollama').click()
   await input('Endpoint').fill(endpoint)
-  await input('Employee model').fill(model)
-  await p.getByRole('checkbox', { name: /Use this model for/ }).check()
+  await button('Load models').click()
+  await button(model).click()
   await button('Verify and use model').click()
   await expect(p.getByRole('button', { name: org.employees[0].name + ' model · ' + model })).toBeVisible({
     timeout: 60000,

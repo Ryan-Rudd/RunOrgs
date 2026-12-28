@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, UserPlus } from 'lucide-react'
+import { Avatar } from '../../ui'
 import { edit, go, open, toast, useOrg } from '../../store'
 import { usesHermes } from '../../operations/execution'
 import { useRecordAction, useRecords } from '../../intelligence/data'
@@ -105,7 +106,7 @@ function Plan({ plan }: { plan: FounderState }) {
           Appoint employee
         </button>
       </div>
-      <p>{b.goal || b.idea}</p>
+      <p className="founder-goal">{b.goal || b.idea}</p>
       {b.existing && (
         <div className="row">
           <button className="btn" onClick={() => go('Integrations')}>
@@ -114,7 +115,7 @@ function Plan({ plan }: { plan: FounderState }) {
           <span className="muted">In Owner tools, select Import a file to review the table locally.</span>
         </div>
       )}
-      <div className="row muted">
+      <div className="row muted founder-context">
         <span>{b.customer || 'Customer to verify'}</span>
         <span>·</span>
         <span>{b.market || 'Market open'}</span>
@@ -122,74 +123,83 @@ function Plan({ plan }: { plan: FounderState }) {
         <span>Capital {budget(b.capital)}</span>
       </div>
       {lead && (
-        <div className="founder-card stack">
-          <div className="row">
-            <h3 className="grow">{lead.title}</h3>
-            <button className="primary" onClick={() => review(lead)}>
-              Review assignment
-            </button>
+        <div className="founder-next">
+          <div>
+            <span className="biz-kicker">Next assignment</span>
+            <h3>{lead.title}</h3>
+            <p className="muted">
+              Draft for {person(lead.employeeId)?.name || 'a new assignee'} · Starts only when you submit it.
+            </p>
           </div>
-          <p className="muted">
-            Draft for {person(lead.employeeId)?.name || 'a new assignee'}. Check sources, economics and risks
-            before investing. Nothing runs until you submit it.
-          </p>
+          <button className="primary" onClick={() => review(lead)}>
+            Review assignment
+          </button>
         </div>
       )}
-      <div className="row">
+      <div className="row founder-heading">
         <h3 className="grow">Operating plan</h3>
         <button className="btn" onClick={() => openBusiness('projects')}>
           View projects
         </button>
       </div>
-      {plan.milestones.map((m, i) => {
-        const goal = org.objectives.find((o) => o.id === m.id)
-        const status = String(goal?.data?.status || m.status)
-        return (
-          <div className="founder-stage" key={m.id}>
-            <span className="muted">{m.phase}</span>
-            <div>
-              <strong>{goal?.name || m.title}</strong>
-              <div className="muted">{person(goal?.employeeId || m.employeeId)?.name || 'Unassigned'}</div>
-            </div>
-            <select
-              value={status}
-              aria-label={m.phase + ' status'}
-              onChange={(e) =>
-                edit((o) => {
-                  const row = o.founder?.milestones.find((x) => x.id === m.id)
-                  if (!row) return
-                  row.status = e.target.value as typeof m.status
-                  const project = o.objectives.find((g) => g.id === m.id)
-                  if (project) project.data = { ...project.data, status: row.status }
-                  log(o, m.phase + ' · ' + row.status, 'Milestone', m.employeeId, m.id)
-                })
-              }
-            >
-              {Array.from(new Set(['Planned', 'Active', 'Complete', status])).map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-            <div className="row">
-              <button
-                className="btn"
-                disabled={!i}
-                aria-label={'Move ' + m.phase + ' up'}
-                onClick={() => move(i, -1)}
+      <div className="founder-steps">
+        {plan.milestones.map((m, i) => {
+          const goal = org.objectives.find((o) => o.id === m.id)
+          const status = String(goal?.data?.status || m.status)
+          const owner = person(goal?.employeeId || m.employeeId)
+          return (
+            <div className="founder-stage" data-status={status} key={m.id}>
+              <span className="founder-phase">
+                <b>{status === 'Complete' ? '✓' : i + 1}</b>
+                {m.phase}
+              </span>
+              <div>
+                <strong>{goal?.name || m.title}</strong>
+                <div className="row muted founder-owner">
+                  {owner && <Avatar person={owner} size={18} />}
+                  {owner?.name || 'Unassigned'}
+                </div>
+              </div>
+              <select
+                value={status}
+                aria-label={m.phase + ' status'}
+                onChange={(e) =>
+                  edit((o) => {
+                    const row = o.founder?.milestones.find((x) => x.id === m.id)
+                    if (!row) return
+                    row.status = e.target.value as typeof m.status
+                    const project = o.objectives.find((g) => g.id === m.id)
+                    if (project) project.data = { ...project.data, status: row.status }
+                    log(o, m.phase + ' · ' + row.status, 'Milestone', m.employeeId, m.id)
+                  })
+                }
               >
-                <ArrowUp />
-              </button>
-              <button
-                className="btn"
-                disabled={i === plan.milestones.length - 1}
-                aria-label={'Move ' + m.phase + ' down'}
-                onClick={() => move(i, 1)}
-              >
-                <ArrowDown />
-              </button>
+                {Array.from(new Set(['Planned', 'Active', 'Complete', status])).map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+              <div className="row">
+                <button
+                  className="btn"
+                  disabled={!i}
+                  aria-label={'Move ' + m.phase + ' up'}
+                  onClick={() => move(i, -1)}
+                >
+                  <ArrowUp />
+                </button>
+                <button
+                  className="btn"
+                  disabled={i === plan.milestones.length - 1}
+                  aria-label={'Move ' + m.phase + ' down'}
+                  onClick={() => move(i, 1)}
+                >
+                  <ArrowDown />
+                </button>
+              </div>
             </div>
-          </div>
-        )
-      })}
+          )
+        })}
+      </div>
       <details>
         <summary>Founder brief</summary>
         <dl>
