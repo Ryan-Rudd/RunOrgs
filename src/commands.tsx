@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
+import { usesHermes } from './operations/execution'
 import {
   Building2,
   Search,
@@ -167,7 +168,10 @@ export function Palette({ switcher = false }: { switcher?: boolean }) {
       add('Appoint employee', UserRound, () => open('appoint'))
       add('Review approvals', CheckCheck, () => go('Approvals'))
       add('View computers', Monitor, () => go('Computers'))
-      for (const [name, I] of navigation) add('Open ' + name, I, () => go(name))
+      for (const [name, I] of navigation)
+        if (name !== 'Intelligence' || usesHermes(o)) add('Open ' + name, I, () => go(name))
+      if (usesHermes(o) && query)
+        add('Intelligence', Settings, () => open('settings', undefined, 'Intelligence'), undefined, 'Settings')
       add('Emergency controls', ShieldCheck, () => {
         go('Governance')
         window.dispatchEvent(new Event('emergency'))

@@ -4,6 +4,7 @@ import { Bell, CheckCheck, Ellipsis, Settings } from 'lucide-react'
 import { Menu, IconButton } from './ui'
 import { useApp, open, switchOrg, update, showChat, go, viewComputer } from './store'
 import type { EventRecord, Org, Options } from './model'
+import { usesHermes } from './operations/execution'
 export const categories = [
   'Approvals',
   'Task completion',
@@ -14,6 +15,7 @@ export const categories = [
   'Cross-company requests',
 ]
 function category(n: EventRecord) {
+  if (n.type === 'Learning') return 'Approvals'
   const s = n.type + ' ' + n.title
   return categories[
     /approv/i.test(s)
@@ -69,7 +71,8 @@ export function Notifications() {
     set(false)
     switchOrg(o.id)
     const id = n.targetId
-    if (o.approvals.some((a) => a.id === id)) open('approval', id)
+    if (n.type === 'Learning' && usesHermes(o)) go('Intelligence')
+    else if (o.approvals.some((a) => a.id === id)) open('approval', id)
     else if (o.tasks.some((t) => t.id === id)) open('task', id)
     else if (o.conversations.some((c) => c.id === id)) showChat(id!)
     else if (o.files.some((f) => f.id === id)) open('file', id)

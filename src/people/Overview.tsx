@@ -230,6 +230,7 @@ function Briefing({ org, choose }: { org: Org; choose: (s: string) => void }) {
   const pending = org.approvals.filter((a) => a.status === 'Pending')
   const priorities = org.objectives.filter((x) => (x.data?.status || 'Active') === 'Active')
   const finished = org.tasks.filter((t) => t.status === 'Complete')
+  const review = live(org) ? org.tasks.filter((t) => t.status === 'Needs review') : []
   if (live(org)) finished.reverse()
   const scheduled = live(org) ? [] : team.filter((e) => e.profile?.reporting || e.profile?.recurring)
   const queued = org.tasks.filter((t) => t.status === 'Queued' || t.data?.schedule)
@@ -280,8 +281,16 @@ function Briefing({ org, choose }: { org: Org; choose: (s: string) => void }) {
           <ChevronRight />
         </button>
       )}
-      <Section title="Items requiring attention" expanded={!!pending.length}>
-        {!pending.length && <p className="pe-hint">You're all caught up.</p>}
+      <Section title="Items requiring attention" expanded={!!pending.length || !!review.length}>
+        {!pending.length && !review.length && <p className="pe-hint">You're all caught up.</p>}
+        {review.map((t) => (
+          <button key={t.id} className="pe-line" onClick={() => open('task', t.id)}>
+            <Clock3 color="var(--warning)" />
+            <span className="grow">{t.title}</span>
+            <span className="muted pe-label truncate">Needs review · {personName(org, t.employeeId)}</span>
+            <ChevronRight />
+          </button>
+        ))}
         {pending.map((a) => (
           <button key={a.id} className="pe-line" onClick={() => open('approval', a.id)}>
             <Clock3 color="var(--warning)" />

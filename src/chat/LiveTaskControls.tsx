@@ -14,7 +14,8 @@ export function LiveTaskControls({ org, task }: { org: Org; task: Task }) {
   const job = useLiveJobs(org.id).find(
     (j) => j.orgId === org.id && j.taskId === task.id && j.employeeId === task.employeeId,
   )
-  const state = job?.status ?? taskState(task)
+  const state = job?.status === 'completed' && job.needsReview ? 'needs_review' : (job?.status ?? taskState(task))
+  const canRevise = canRetry(state) || state === 'needs_review'
   const thread = org.conversations.find((c) => c.id === task.conversationId && c.members.includes(task.employeeId))
   const issue = job?.error || task.data?.error
   const employee = org.employees.find((e) => e.id === task.employeeId)
@@ -95,7 +96,7 @@ export function LiveTaskControls({ org, task }: { org: Org; task: Task }) {
       )}
       <div className="row">
         <TurnAction org={org} taskId={task.id} state={state} />
-        {canRetry(state) && (
+        {canRevise && (
           <button className="btn" onClick={() => setRevising(!revising)}>
             {revising ? 'Cancel' : 'Revise instructions'}
           </button>
@@ -111,7 +112,7 @@ export function LiveTaskControls({ org, task }: { org: Org; task: Task }) {
           </button>
         )}
       </div>
-      {canRetry(state) && revising && (
+      {canRevise && revising && (
         <form
           className="stack"
           onSubmit={async (e) => {

@@ -18,6 +18,7 @@ import {
   Cpu,
   Server,
   Activity,
+  BrainCircuit,
   Plus,
   ArrowRight,
 } from 'lucide-react'
@@ -53,6 +54,7 @@ import type { Stats } from '../electron/runtime/types'
 import { RuntimeSetup } from './runtime/Setup'
 import { Execution, InfrastructureOverview } from './runtime/Execution'
 import { usesHermes } from './operations/execution'
+import { IntelligenceSettings } from './intelligence/Settings'
 import './settings.css'
 
 const pages = {
@@ -62,6 +64,7 @@ const pages = {
   Infrastructure: Server,
   'AI providers': Cpu,
   Execution: Activity,
+  Intelligence: BrainCircuit,
   'Computer environments': Monitor,
   Storage: Database,
   Security: ShieldCheck,
@@ -422,6 +425,12 @@ export function Settings({ tab }: { tab?: string }) {
         )
       case 'Execution':
         return <Execution />
+      case 'Intelligence':
+        return live ? (
+          <IntelligenceSettings key={active.id} />
+        ) : (
+          <p>Select a live organization to manage Intelligence.</p>
+        )
       case 'AI providers':
         return (
           <>
@@ -697,12 +706,14 @@ export function Settings({ tab }: { tab?: string }) {
           <ChevronLeft />
           Back
         </button>
-        {Object.entries(pages).map(([name, Icon]) => (
-          <button key={name} aria-current={page === name ? 'page' : undefined} onClick={() => set(name)}>
-            <Icon />
-            {name}
-          </button>
-        ))}
+        {Object.entries(pages)
+          .filter(([name]) => live || name !== 'Intelligence')
+          .map(([name, Icon]) => (
+            <button key={name} aria-current={page === name ? 'page' : undefined} onClick={() => set(name)}>
+              <Icon />
+              {name}
+            </button>
+          ))}
       </nav>
       <main key={page}>
         <div className="ro-settings-body">

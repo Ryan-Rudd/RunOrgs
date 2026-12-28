@@ -3,7 +3,8 @@ import { usesHermes } from '../operations/execution'
 
 // Runtime tasks retain the daemon state even when the shared desktop model
 // groups several states under one filter, such as Blocked.
-export const taskState = (t: Task) => String(t.data?.runtimeStatus || t.status).toLowerCase()
+export const taskState = (t: Task) =>
+  t.data?.needsReview === true ? 'needs_review' : String(t.data?.runtimeStatus || t.status).toLowerCase()
 
 export const busy = (state: string) => ['queued', 'running', 'working', 'claimed', 'starting'].includes(state)
 export const canStop = (state: string) => busy(state) || state === 'waiting' || state === 'blocked'

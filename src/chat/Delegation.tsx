@@ -22,6 +22,7 @@ import { stateLabel, taskState } from './liveTasks'
 import { progressLabel, syncStatus } from '../simulation'
 import { expire } from '../operations/policy'
 import { canAttach } from '../resources/decisions'
+import { Assignment } from '../intelligence/Assignment'
 
 export function Attachment({ org, id }: { org: Org; id: string }) {
   const f = org.files.find((f) => f.id === id)
@@ -148,7 +149,7 @@ export function TaskDetail({ id }: { id: string }) {
   const canPause = ['Working', 'Queued', 'Paused'].includes(task.status)
   const paused = task.status === 'Paused'
   return (
-    <Dialog title={task.title} width={560}>
+    <Dialog title={task.title} width={connected ? 680 : 560}>
       <div className="stack ro-task-detail">
         <div className="row">
           {employee && <Avatar person={employee} size={36} />}
@@ -177,6 +178,7 @@ export function TaskDetail({ id }: { id: string }) {
             <Attachment key={f} id={f} org={org} />
           ))}
         </section>
+        {connected && task.data?.live === true && <Assignment key={org.id + task.id} task={task} />}
         {origin && (
           <button className="btn" onClick={() => open('task', origin.id)}>
             <Network />

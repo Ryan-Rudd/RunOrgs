@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import { ArrowLeft, Check } from 'lucide-react'
 import { motion } from 'motion/react'
 import { assignLive, live } from '../runtime/client'
+import { ModelLock } from '../intelligence/Settings'
 import { services } from '../services'
 import { close, edit, open, toast, useApp, useOrg } from '../store'
 import { Dialog } from '../ui'
@@ -142,6 +143,7 @@ export function AssignTask({ id }: { id: string }) {
   const [instructions, describe] = useState('')
   const employee = candidates.find((e) => e.id === selected)
   const [desktopChoice, chooseDesktop] = useState<boolean>()
+  const [model, setModel] = useState('')
   const canUseDesktop =
     connected &&
     org.settings.employeeDesktop === true &&
@@ -182,6 +184,7 @@ export function AssignTask({ id }: { id: string }) {
                 current?.id,
                 parent?.id,
                 desktop,
+                model,
               )
               if (useApp.getState().modal === popup) close()
               toast('Task submitted for ' + employee.name + '.')
@@ -255,6 +258,7 @@ export function AssignTask({ id }: { id: string }) {
               : 'This will submit a task to Hermes using the shared model connection.'}
           </p>
         )}
+        {connected && !org.settings.intelligenceModel && <ModelLock value={model} onChange={setModel} />}
         {canUseDesktop && (
           <label className="row">
             <input

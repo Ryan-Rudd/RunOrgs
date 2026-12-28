@@ -65,7 +65,7 @@ export type Task = {
   employeeId: string
   by?: string
   instructions?: string
-  status: 'Working' | 'Paused' | 'Complete' | 'Queued' | 'Blocked' | 'Waiting for approval'
+  status: 'Working' | 'Paused' | 'Complete' | 'Queued' | 'Blocked' | 'Waiting for approval' | 'Needs review'
   progress?: number
   total?: number
   unit?: string
@@ -154,6 +154,7 @@ export type Page =
   | 'Computers'
   | 'Files'
   | 'Knowledge'
+  | 'Intelligence'
   | 'Integrations'
   | 'Vault'
   | 'Governance'

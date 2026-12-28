@@ -36,6 +36,7 @@ import { useShortcuts, Palette } from './commands'
 import { notifyNative } from './notifications'
 import { Settings, OrganizationSettings, Help } from './settings'
 import { Dialog, Logo, OrgIcon } from './ui'
+import { Intelligence } from './intelligence'
 
 function theme() {
   const p = useApp.getState().ws.prefs
@@ -134,6 +135,8 @@ function Content({ emergency }: { emergency: boolean }) {
       return <Files />
     case 'Knowledge':
       return <Knowledge />
+    case 'Intelligence':
+      return <Intelligence key={org.id} />
     case 'Integrations':
       return <Integrations />
     case 'Vault':

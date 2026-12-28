@@ -650,7 +650,10 @@ export function FilePreview({ id }: { id: string }) {
         {source && (
           <p className="res-caption">
             Created by {org.employees.find((e) => e.id === source.employeeId)?.name ?? 'a former employee'} ·{' '}
-            {source.title}. Editing this workspace copy does not change the original task record.
+            {source.title}. Edits affect only this workspace copy.
+            <button className="btn" onClick={() => open('task', source.id)}>
+              View assignment
+            </button>
           </p>
         )}
         {file.sheets ? (

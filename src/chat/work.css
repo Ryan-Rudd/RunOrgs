@@ -106,7 +106,8 @@
   color: var(--muted);
   font-weight: 400;
 }
-.work-member small[data-stage='waiting'] {
+.work-member small[data-stage='waiting'],
+.work-member small[data-stage='needs_review'] {
   color: var(--warning);
 }
 .work-member small[data-stage='completed'] svg,

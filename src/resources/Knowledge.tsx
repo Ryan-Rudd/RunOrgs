@@ -21,7 +21,7 @@ import {
 } from 'lucide-react'
 import { type Item, type Org, type Options, uid, log } from '../model'
 import { usesHermes } from '../operations/execution'
-import { close, confirmAction, edit, open, toast, useOrg, useApp } from '../store'
+import { close, confirmAction, edit, go, open, toast, useOrg, useApp } from '../store'
 import { Dialog, IconButton, PageView } from '../ui'
 import { Blank, departmentNames, displayTime, Filter, Markup, Picker, Rail } from './common'
 import { canAttach, canRead, invalidateRequests, list, requestRevision, updateDocument } from './decisions'
@@ -125,6 +125,11 @@ export function Knowledge() {
       title="Knowledge"
       actions={
         <>
+          {usesHermes(org) && (
+            <button className="btn" onClick={() => go('Intelligence')}>
+              Company intelligence
+            </button>
+          )}
           <button className="btn" onClick={() => upload.current?.click()}>
             <Upload />
             Upload

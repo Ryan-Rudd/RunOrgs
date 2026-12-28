@@ -57,6 +57,7 @@ async function queue(
   title: string,
   parentId?: string,
   desktop = false,
+  model?: string,
 ) {
   const o = useApp.getState().ws.orgs.find((o) => o.id === orgId)
   if (!o || !live(o)) throw Error('Select a live organization.')
@@ -81,6 +82,7 @@ async function queue(
     title,
     parentId,
     ...(desktop ? { desktop: true } : {}),
+    ...(model ? { model } : {}),
     id: crypto.randomUUID(),
   })
 }
@@ -101,6 +103,7 @@ export function assignLive(
   conversationId = '',
   parentId?: string,
   desktop = false,
+  model?: string,
 ) {
   return queue(
     orgId,
@@ -110,6 +113,7 @@ export function assignLive(
     title,
     parentId,
     desktop,
+    model,
   )
 }
 export async function controlLive(orgId: string, taskId: string, action: 'stop' | 'retry') {
@@ -129,7 +133,13 @@ function project(o: Org, j: LiveJob, all: LiveJob[]) {
   const employee = o.employees.find((e) => e.id === j.employeeId)
   if (!employee) return
   const previous = o.tasks.find((t) => t.id === j.id)
-  if (previous?.data?.updated === j.updated && previous.data.runtimeStatus === j.status) return
+  const needsReview = j.status === 'completed' && j.needsReview === true
+  if (
+    previous?.data?.updated === j.updated &&
+    previous.data.runtimeStatus === j.status &&
+    (previous.data.needsReview === true) === needsReview
+  )
+    return
   const thread = o.conversations.find((c) => c.id === j.conversationId)
   if (!thread) o.conversations.push({ id: j.conversationId, members: [employee.id], messages: [] })
   const c = thread || o.conversations.at(-1)!
@@ -142,12 +152,19 @@ function project(o: Org, j: LiveJob, all: LiveJob[]) {
     employeeId: j.employeeId,
     by: j.source === 'employee' ? parent?.employeeId : j.source === 'schedule' ? 'schedule' : 'owner',
     instructions: j.text,
-    status: phase[j.status],
+    status: needsReview ? 'Needs review' : phase[j.status],
     at: j.created,
     conversationId: j.conversationId,
     parentId: j.parentId,
     dependencies: j.depends ? [j.depends] : undefined,
-    data: { live: true, updated: j.updated, runtimeStatus: j.status, error: j.error || '', attempt: j.attempt },
+    data: {
+      live: true,
+      updated: j.updated,
+      runtimeStatus: j.status,
+      needsReview,
+      error: j.error || '',
+      attempt: j.attempt,
+    },
   }
   if (j.artifact) {
     const fileId = 'artifact-' + j.id
@@ -224,7 +241,8 @@ export function reconcile(snapshot: Snapshot) {
             targetId: ev.taskId,
           }
           o.events.unshift(event)
-          if (['Approval', 'Failed', 'Completed'].includes(ev.type)) o.notifications.unshift({ ...event })
+          if (['Approval', 'Failed', 'Completed', 'Learning'].includes(ev.type))
+            o.notifications.unshift({ ...event })
         }
       for (const e of o.employees) {
         if (e.archived) continue

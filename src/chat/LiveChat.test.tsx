@@ -197,6 +197,28 @@ it('shows only the active turn’s status, stops and retries via the daemon, the
   expect(screen.getByText('Analysis.txt')).toBeTruthy()
   expect(thread().messages.map((m) => m.text)).toEqual(['Review this', 'Final report'])
 })
+it('flags completed responses that still need human review without offering a retry or stop', () => {
+  const reply = job({ status: 'completed', result: 'Which segment should the offer target?' })
+  project(reply)
+  renderChat()
+  expect(screen.queryByRole('button', { name: 'Needs review' })).toBeNull()
+  project({ ...reply, needsReview: true })
+  expect(useApp.getState().ws.orgs[0].tasks[0]).toMatchObject({
+    status: 'Needs review',
+    data: { runtimeStatus: 'completed', needsReview: true },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Needs review' }))
+  expect(useApp.getState().modal).toMatchObject({ name: 'task', id: 'turn' })
+  cleanup()
+  render(
+    <Tooltip.Provider>
+      <TaskDetail id="turn" />
+    </Tooltip.Provider>,
+  )
+  expect(screen.getByText('Hermes · Needs review')).toBeDefined()
+  expect(screen.getByRole('button', { name: 'Revise instructions' })).toBeDefined()
+  expect(screen.queryByRole('button', { name: /Retry task|Cancel task/ })).toBeNull()
+})
 it('distinguishes a delegated child from its manager and links to the parent record', () => {
   project(
     job({ status: 'completed' }),

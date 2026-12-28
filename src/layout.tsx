@@ -18,6 +18,7 @@ import {
   Monitor,
   Folder,
   BookOpen,
+  BrainCircuit,
   Blocks,
   Vault,
   ShieldCheck,
@@ -62,6 +63,7 @@ import {
 } from './store'
 import { type Employee, type Org, type Page, status, log } from './model'
 import { Notifications } from './notifications'
+import { usesHermes } from './operations/execution'
 import './layout.css'
 
 const platform = window.desktop?.platform
@@ -248,6 +250,7 @@ export const navigation: [Page, LucideIcon][] = [
   ['Computers', Monitor],
   ['Files', Folder],
   ['Knowledge', BookOpen],
+  ['Intelligence', BrainCircuit],
   ['Integrations', Blocks],
   ['Vault', Vault],
   ['Governance', ShieldCheck],
@@ -367,7 +370,7 @@ export function Sidebar({ width, collapsed }: { width: number; collapsed: boolea
   const settings = (tab: string) => () => open('settings', undefined, tab)
   const [showPeople, setShowPeople] = useState(() => sessionStorage.getItem('sidebar-people') !== 'false')
   const [more, setMore] = useState(() => sessionStorage.getItem('sidebar-more') === 'true')
-  const extra = navigation.slice(7)
+  const extra = navigation.slice(8)
   const extraActive = extra.some(([page]) => page === o.page)
   const count = o.approvals.filter((a) => a.status === 'Pending').length
   const nav = ([p, I]: [Page, LucideIcon]) => (
@@ -491,7 +494,7 @@ export function Sidebar({ width, collapsed }: { width: number; collapsed: boolea
             <Users size={18} />
           </button>
         )}
-        {navigation.slice(4, 7).map(nav)}
+        {navigation.slice(4, usesHermes(o) ? 8 : 7).map(nav)}
         {!collapsed && (
           <button
             className="ro-link ro-more"

@@ -115,6 +115,7 @@ function eventLabel(event: EventRecord, root: Task, team: number) {
     case 'Approval':
       return 'Requested approval · ' + displayText(event.title)
     case 'Completed':
+      if (event.targetId === root.id && taskState(root) === 'needs_review') return 'Response needs review'
       if (event.targetId === root.id && team)
         return 'Assigned work to ' + team + (team === 1 ? ' employee' : ' employees')
       return event.title.startsWith('Completed ·') ? 'Finished work' : displayText(event.title)
@@ -281,6 +282,13 @@ function TaskOutcome({ org, task, child }: { org: Org; task: Task; child: boolea
             </button>
           )
         })}
+      {phase === 'needs_review' && (
+        <div className="work-line">
+          <button className="btn" onClick={() => open('task', task.id)}>
+            {child && name + ' · '}Needs review <ChevronRight size={14} />
+          </button>
+        </div>
+      )}
       {(canRetry(phase) || (phase === 'blocked' && !child)) && (
         <div className="work-line">
           <span>

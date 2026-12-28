@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import type { Approval, Org } from '../model'
-import { useApp, useOrg, switchOrg, open, close, update, toast, showChat, message } from '../store'
+import { useApp, useOrg, switchOrg, open, close, update, toast, showChat, message, go } from '../store'
 import { Avatar, Dialog, PageView } from '../ui'
 import {
   DateField,
@@ -79,7 +79,22 @@ export function Approvals() {
     setSearch('')
   }
   return (
-    <PageView title="Approvals">
+    <PageView
+      title="Approvals"
+      actions={
+        usesHermes(org) && (
+          <button
+            className="btn"
+            onClick={() => {
+              if (org.id !== active.id) switchOrg(org.id)
+              go('Intelligence')
+            }}
+          >
+            Review learning proposals
+          </button>
+        )
+      }
+    >
       <div className="ops">
         <Tabs
           current={tab}

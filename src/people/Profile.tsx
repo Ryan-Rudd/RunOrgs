@@ -22,6 +22,7 @@ import { active, computer, currentTask, Details, Find, Identity, list, personNam
 import { Editor } from './Editor'
 import { archiveProblem, retire, saveEmployee, validateEmployee } from './records'
 import { RuntimeModel, RuntimeUsage } from './RuntimeModel'
+import { Expertise } from '../intelligence/Expertise'
 
 const tabs = [
   'Overview',
@@ -29,6 +30,7 @@ const tabs = [
   'Tasks',
   'Computer',
   'Memory',
+  'Expertise',
   'Tools',
   'Permissions',
   'Schedule',
@@ -162,7 +164,18 @@ function Tasks({ employee }: { employee: Employee }) {
   const org = useOrg()
   const connected = live(org)
   const states = connected
-    ? ['All', 'Running', 'Queued', 'Completed', 'Blocked', 'Failed', 'Cancelled', 'Waiting', 'Delegated']
+    ? [
+        'All',
+        'Running',
+        'Queued',
+        'Completed',
+        'Needs review',
+        'Blocked',
+        'Failed',
+        'Cancelled',
+        'Waiting',
+        'Delegated',
+      ]
     : ['All', 'Working', 'Queued', 'Complete', 'Blocked', 'Paused', 'Waiting for approval', 'Delegated']
   const [filter, set] = useState('All')
   const tasks = org.tasks.filter((t) =>
@@ -291,7 +304,12 @@ function Profile({ person, tab }: { person: Employee; tab: string }) {
   return (
     <Dialog title={person.name} width={802}>
       <div className="pe-profile">
-        <Tabs side options={tabs} current={current} choose={navigate} />
+        <Tabs
+          side
+          options={tabs.filter((t) => connected || t !== 'Expertise')}
+          current={current}
+          choose={navigate}
+        />
         <div className="stack grow pe-profile-pane">
           <h3>{current}</h3>
           {current === 'Overview' && (
@@ -361,6 +379,7 @@ function Profile({ person, tab }: { person: Employee; tab: string }) {
             </>
           )}
           {current === 'Memory' && <Memory employee={person} />}
+          {connected && current === 'Expertise' && <Expertise key={id} employee={person} />}
           {current === 'Tasks' && <Tasks employee={person} />}
           {current === 'Computer' && connected && org.settings.employeeDesktop === true && (
             <DesktopSummary orgId={org.id} employeeId={id} />

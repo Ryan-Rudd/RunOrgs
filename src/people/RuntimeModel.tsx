@@ -14,7 +14,8 @@ export function RuntimeUsage({ orgId, employeeId }: { orgId: string; employeeId?
     <>
       <Details
         rows={[
-          ['Tasks completed', jobs.filter((j) => j.status === 'completed').length],
+          ['Tasks completed', jobs.filter((j) => j.status === 'completed' && !j.needsReview).length],
+          ['Needs review', jobs.filter((j) => j.status === 'completed' && j.needsReview).length],
           ['Tasks running', jobs.filter((j) => j.status === 'running').length],
           [
             'Reported tokens',
@@ -77,8 +78,8 @@ export function RuntimeModel({ settings = false }: { settings?: boolean }) {
         </p>
       )}
       <p className="pe-hint">
-        Hermes uses the shared connection in Infrastructure settings. Provider charges may apply. This employee has a
-        separate identity and conversation history.
+        Hermes uses the shared connection in Infrastructure settings. Provider charges may apply. This employee has
+        a separate identity and conversation history.
       </p>
       {settings && (
         <button className="btn" type="button" onClick={() => open('settings', undefined, 'Infrastructure')}>
