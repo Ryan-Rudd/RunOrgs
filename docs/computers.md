@@ -197,3 +197,7 @@ npm run computer:acceptance -- --approve-example-org
 ```
 
 Review the resulting `evidence.json` and the screenshots before retaining any evidence. Keep the private profile, raw ledger, archives, model transcripts, account data and Docker volumes outside source control.
+
+## Teaching and recurring verification
+
+From a live computer, take control and follow [Teach an employee](implementation/AUTOMATION.md) for supported list or price comparisons in Mousepad. Private typing and arbitrary demonstrations are excluded. [Recurring receiving reports](implementation/RELIABILITY.md) exercised a real Writer document, service restart, idle shutdown and restoration. These tests used disposable non-sensitive fixtures. A production home needs a separate [backup](computer-storage.md).

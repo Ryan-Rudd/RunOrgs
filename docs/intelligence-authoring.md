@@ -107,3 +107,7 @@ node --test scripts/intelligence-bench-test.mjs
 ```
 
 These checks cover the library, planner, memory, interface, compiler examples and benchmark scoring rules. They do not exercise a live provider. Before release, inspect a fresh assignment using the intended employee, verify the expected method and references, then repeat with the method disabled or the skill revoked. Keep provider execution, observed artifacts and unresolved limitations in the review record.
+
+## Evaluating a change
+
+Use [the controlled comparison](implementation/BENCHMARKS.md) and its separate validation protocol. Freeze prompts, budgets and objective checks before running a new candidate. Do not feed held-out cases, scores or reference answers back through retrieval or optimization. Keep system rules fixed when interpreting [owner preferences](implementation/LEARNING.md). Approval and scope must be checked again on retrieval. Preserve losing comparisons. A shorter prompt with worse output is insufficient reason to enable it.

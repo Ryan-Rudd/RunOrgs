@@ -27,3 +27,9 @@ These are proposed engineering milestones. Each has an observable test.
 4. **Prove recovery and portability.** Restore a backup into an isolated workspace, export the records and test a clean exit from hosting. Exercise a failed job, a worker restart and a revoked team member.
 
 The [service contracts](../src/services.ts), [approval rules](../src/operations/policy.ts) and [computer provider](../src/computer/provider.ts) are useful starting points. [Propose a workflow](https://github.com/Ryan-Rudd/RunOrgs/issues/new?template=feature.yml) with the specific decision you would want to keep under human control.
+
+## Gates before a paid pilot
+
+The source release includes [per-host reservations](implementation/FINANCE.md), [runtime policy](implementation/RUNTIMES.md), [private connector transfers](implementation/INTEGRATIONS.md) and [a loopback reviewer](implementation/TEAM.md). Reuse their execution contracts and retain a fully local path. The current desktop is a single-owner trust domain. Do not put untrusted tenants in one ledger or expose the local reviewer.
+
+Before a managed trial, isolate tenant identities, encryption keys, compute, secrets, logs and backups. Test restore into a clean tenant and deletion with a retained audit receipt. Require tenant-aware authorization on every transport, pooled cost reservations before dispatch, duplicate-safe provider reconciliation and a verified export and exit path. Run load, incident and rollback exercises. No tenant service, payment collection or managed hosting was deployed.

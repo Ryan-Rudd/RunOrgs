@@ -49,3 +49,9 @@ npm run smoke:runtime
 The daemon test uses Node 24, OpenSSL, private temporary directories and loopback sockets on Unix. The runtime smoke needs a graphical desktop. Without the opt-in variables in [.env.example](.env.example) it makes no model request. For the full local workflow see [desktop verification](docs/execution-report.md#repeat-the-acceptance-test). Keep API keys, browser profiles, logs, workspaces and test evidence out of commits.
 
 When editing worker behavior, exercise failure, cancellation, restart and isolation across two companies. Changes to sensitive actions should include one test proving the policy check runs again at execution time. Record which calls reached a live service and which used fixtures. Do not run live provider, AWS or account tests in public CI.
+
+## Business and worker changes
+
+Run `npm run business:check` for the evidence inventory, benchmark invariants and offline setup tests. Use [the verification guide](docs/implementation/VERIFICATION.md) for isolated Electron and worker exercises. Scope new data to the company, validate restore paths and preserve existing task IDs. Put secrets, execution decisions and reservations behind the service boundary. Add a denied case, a restart case and evidence of the effect. Avoid sending real mail or committing profiles, credentials, mounted volumes or customer records.
+
+Update the [implementation register](docs/implementation/CHECKLIST.md) and preserve both positive and negative benchmark results. Keep comparator code out of the implementation and record sources in the [competitive inventory](docs/competitive-research/README.md).

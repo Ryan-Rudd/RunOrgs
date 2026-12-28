@@ -198,3 +198,9 @@ For Compose, `docker compose down` removes the running service and keeps the nam
 Run `npm run desktop` followed by `node scripts/test-daemon.mjs` on a Unix host with OpenSSL 3. The test uses a private temporary directory, disposable certificates and loopback only. It checks authenticated health, socket permissions, a competing startup, crash recovery, event replay, local-only operations, rejected peers and token rotation. It does not use a provider account.
 
 The standalone test passed on macOS using real Node processes and TLS 1.3 on loopback. Both Compose configurations and the LaunchAgent property list passed static validation. The container build, cross-machine deployment, OS startup registration and backup restoration still require verification in the target environment.
+
+## Worker and business workspace boundaries
+
+Rebuild the desktop and daemon from the same revision. Protect and restore the service directory independently of workspace exports. Strict [model limits](implementation/FINANCE.md) belong to one execution host. They do not coordinate multiple ledgers. A scheduled responsibility can run through the daemon without Electron. The [local event pump](implementation/AUTOMATION.md) needs an unlocked primary workspace. The [review page](implementation/TEAM.md) remains loopback only. Do not forward its port or share the service secret with reviewers.
+
+The [verification log](implementation/VERIFICATION.md) includes a local mutually authenticated TLS test, crash recovery and a scheduled Hermes task after restart. It does not establish cross-host failover or hosted multitenancy.

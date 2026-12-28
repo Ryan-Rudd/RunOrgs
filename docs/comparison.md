@@ -11,6 +11,14 @@ Suppose you want to find 25 potential customers, check the research and approve 
 | Program a research and writing team | [CrewAI](https://docs.crewai.com/en/introduction) | Python agents, tasks, Crews and event-driven Flows |
 | Specify exactly how an interrupted job resumes | [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview) | State, nodes, transitions, checkpoints and interrupts |
 
+## How to read the comparison
+
+The [evidence matrix](competitive-research/README.md) records versioned observations for 77 capabilities. The [updated assessment](implementation/COMPETITIVE-PARITY.md) describes the scope tested in this build. In the [cleaning sales exercise](implementation/SALES.md), RunOrgs created 25 public leads, with unsent drafts, approval checks and a verified employee-computer export. A person still needs to confirm fit and authorize contact.
+
+## RunOrgs and OpenCompany
+
+[OpenCompany](competitive-research/opencompany.md) is useful to evaluate for a broader application catalog, permissions and persistent orchestration. RunOrgs emphasizes a local owner desktop, real Linux workspaces, explicit handoffs, editable internal forms and an offline training path. The [matched-model checks](implementation/BENCHMARKS.md) compare RunOrgs configurations only. The available evidence does not rank the two products.
+
 ## RunOrgs and Paperclip
 
 [Paperclip](https://github.com/paperclipai/paperclip#readme) is the closest comparison. Organization charts, budgets, company boundaries and approvals are shared ideas. Paperclip connects to agent runtimes and tracks the work they perform. If you already have a coding agent and need to assign real issues, inspect runs and govern spending, start there.

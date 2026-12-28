@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="#try-it-locally">Quick start</a> &nbsp;·&nbsp;
+  <a href="#business-workspace">Business workspace</a> &nbsp;·&nbsp;
   <a href="#runorgs-intelligence">Intelligence</a> &nbsp;·&nbsp;
   <a href="#from-a-request-to-a-draft">Live walkthrough</a> &nbsp;·&nbsp;
   <a href="docs/computers.md">Employee computers</a> &nbsp;·&nbsp;
@@ -15,11 +16,11 @@
 
 **RunOrgs is an open-source desktop for supervising AI employees across companies.** Give your CEO an assignment, see who picks up each task, take control of a Linux desktop and check a draft against its source.
 
-RunOrgs manages the organization. [Hermes](docs/hermes.md) runs each employee’s work on demand. Employees keep their identities and conversation history between tasks. In our [local benchmark](docs/benchmarks.md), 100 idle employees needed **zero running Hermes processes**.
+RunOrgs manages the organization. [Hermes](docs/hermes.md) runs employees on demand. A [direct local worker](docs/implementation/RUNTIMES.md) can also answer stateless requests through a verified local Ollama connection. Employees keep their identities between tasks. In our [local benchmark](docs/benchmarks.md), 100 idle employees needed **zero running Hermes processes**.
 
 [![Eleanor delegates research to Robin and a dependent draft to Sam. Robin is waiting for the owner’s approval and Sam is blocked until the research is ready.](docs/media/hermes-delegation.webp)](docs/media/hermes-delegation.webp)
 
-**Execution preview** · The Fieldwork Press screenshots follow a real local run with three Hermes employees at a fictional publisher. This build supports one owner. Email delivery, purchases and cloud provisioning are disabled. [See what’s been verified](docs/execution-report.md#feature-status).
+**Execution preview** · The Fieldwork Press screenshots follow a real local run with three Hermes employees at a fictional publisher. The desktop supports one owner and an optional [local reviewer page](docs/implementation/TEAM.md) for selected reports. Email delivery, purchases and cloud provisioning remain disabled. [See the current feature report](docs/implementation/CURRENT-STATUS.md).
 
 ## Try it locally
 
@@ -29,6 +30,7 @@ Install **Node.js 24**, npm and Git on a machine with a graphical desktop.
 git clone https://github.com/Ryan-Rudd/RunOrgs.git
 cd RunOrgs
 npm ci
+npm run doctor
 npm run dev
 ```
 
@@ -55,6 +57,25 @@ Each person has an SVG avatar. Pick from six shapes, five expressions and eight 
     <img src="docs/media/avatar-light.webp" width="340" alt="Avatar editor showing the mint Bloom character and controls for shape, expression, color and shuffle.">
   </picture>
 </p>
+
+## Business workspace
+
+Choose **Get started → Start a new business** to turn an idea, available time and budget into a proposed team and its first assignments. Review the plan before any employee starts. For an existing company, open **Business** in the sidebar.
+
+[![Cove Desk founder plan with an assignment for review and four operating milestones](docs/media/business/founder.png)](docs/implementation/FOUNDER.md)
+
+| To do this | Open |
+|---|---|
+| Find approvals, late work and blocked tasks across companies | [Today](docs/media/business/today.png) |
+| Set measurable goals, assign work and inspect a manager’s review | [Projects](docs/implementation/PROJECTS.md) and [Board](docs/media/business/board.png) |
+| Create a CRM with linked quotes, jobs, invoices and follow-ups | [Apps](docs/implementation/APPS.md) |
+| Investigate lower margins, compare scenarios or set model limits | [Finance](docs/implementation/FINANCE.md) |
+| Teach an allowlisted computer operation and try it with new data | [Automation](docs/implementation/AUTOMATION.md) |
+| Trace an answer to the records behind it | [Records](docs/implementation/ASK.md) |
+
+[![Three submitted employee reports in one project, with links to source work](docs/media/business/reports.png)](docs/implementation/PROJECTS.md)
+
+The [seven-day exercise](docs/implementation/CHALLENGE.md) uses a fictional company, local workers and real public research. It includes an [offline callback demo](examples/cove-desk/README.md), unsent outreach, a critique and a revision. No one was contacted and no sales were made. [See the test evidence](docs/implementation/VERIFICATION.md) and [the model regressions](docs/implementation/BENCHMARKS.md) before relying on the output.
 
 ## RunOrgs Intelligence
 

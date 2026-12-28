@@ -36,3 +36,9 @@ The [desktop provider](docs/computers.md) trusts the owner, coordinator, host ad
 A stopped volume can retain browser cookies and document contents. Encrypt the host disk and protect [backups](docs/computer-storage.md). Revoking a Vault grant prevents future broker input but cannot invalidate existing sessions or recover shared copies. Private mode limits viewer access and caching. It cannot protect a password from the guest application receiving it. Revoke sessions at their source before offboarding.
 
 The public reader checks exact approved URLs. Guest egress is disabled. Review office documents as untrusted input, including hidden or embedded data. A file grant can transfer complete document bytes. The owner controls access across the whole company. Keep raw execution records, desktop images, screenshots, private keys and unreviewed acceptance evidence out of public reports.
+
+## Business data and local review
+
+Workspace exports, downloaded app backups, reports, CSV files, unsent mail and calendar files can contain readable business data. Protect them like the original records. Keep API keys in the OS-backed Vault. Do not paste credentials into a founder brief, report, recorded example or kit. A credential revoked in RunOrgs may still need rotation at the provider.
+
+Use [private owner transfers](docs/implementation/INTEGRATIONS.md) only with data you intend to disclose. Review every version before sharing. [Project invitations](docs/implementation/TEAM.md) grant access to the approved text and discussion. Keep the page on loopback, use a private browser profile and revoke access when work ends. Removing access cannot recall copied text. Do not forward this listener to a public interface. See the [worker boundaries](docs/implementation/RUNTIMES.md) before enabling fallback.
