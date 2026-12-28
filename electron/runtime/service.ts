@@ -256,8 +256,13 @@ export class Service {
         return this.computers.privateInput(data)
       case 'drive':
         return this.computers.driveRequest(data)
+      case 'workstationHost': {
+        const { orgId } = scope.parse(data)
+        this.connections.requireCompany(orgId)
+        return this.computers.host(orgId, remote)
+      }
       case 'computer':
-        return this.computers.request(data)
+        return this.computers.request(data, remote)
       case 'emergency': {
         const { paused, orgId } = z.strictObject({ paused: z.boolean(), orgId: id.optional() }).parse(data)
         const result = c.emergency(data)

@@ -12,7 +12,16 @@ async function until(check, label) {
   throw Error('Timed out waiting for ' + label)
 }
 
-export async function loginFixture({ name, password, session, restarted = false, submit, recovered, quit }) {
+export async function loginFixture({
+  name,
+  password,
+  session,
+  restarted = false,
+  isolated = false,
+  submit,
+  recovered,
+  quit,
+}) {
   assert.match(name, /^runorgs-[a-z0-9-]{1,90}$/)
   for (const value of [password, session])
     assert.ok(/^[a-f0-9-]{36}$/.test(value), 'Use generated test values only')
@@ -37,7 +46,30 @@ user_pref("signon.rememberSignons", false);
 """)
 cookie = "fixture=${session}"
 restarted = ${restarted ? 'True' : 'False'}
+isolated = ${isolated ? 'True' : 'False'}
 marker = Path("/tmp/runtime/fixture")
+storage = """<script>
+const restored = ${restarted}, isolated = ${isolated}
+const db = indexedDB.open('fixture', 1)
+db.onupgradeneeded = () => db.result.createObjectStore('preferences')
+db.onsuccess = () => {
+    const tx = db.result.transaction('preferences', restored || isolated ? 'readonly' : 'readwrite')
+    const store = tx.objectStore('preferences')
+    if (!restored && !isolated) {
+        localStorage.setItem('preference','compact')
+        store.put('compact', 'preference')
+    }
+    const value = store.get('preference')
+    tx.oncomplete = () => {
+        if (isolated && value.result === undefined && localStorage.getItem('preference') === null) {
+            document.title = 'Independent browser'
+        } else if (!isolated && value.result === 'compact' && localStorage.getItem('preference') === 'compact') {
+            document.title = 'Signed in locally'
+        }
+        db.result.close()
+    }
+}
+</script>"""
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -45,9 +77,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/":
             self.send_error(404)
             return
-        if self.headers.get("Cookie") == cookie:
+        if isolated:
+            marker.write_text("unexpected cookie" if self.headers.get("Cookie") else "anonymous")
+            html = "<title>Checking storage</title>" + storage
+        elif self.headers.get("Cookie") == cookie:
             marker.write_text("authenticated")
-            html = "<title>Signed in locally</title><h1>Signed in</h1><p>Verified by the guest's local test server.</p>"
+            html = "<title>Checking storage</title><h1>Signed in</h1><p>Verified by the guest's local test server.</p>" + storage
         else:
             marker.write_text("anonymous")
             html = """<title>Local login</title><form method=post><input autofocus id=p name=password type=password autocomplete=off><button>Sign in</button></form>
@@ -58,7 +93,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(html.encode())
     def do_POST(self):
-        if restarted or self.path != "/" or parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode()).get("password") != ["${restarted ? '' : password}"]:
+        if isolated or restarted or self.path != "/" or parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode()).get("password") != ["${restarted || isolated ? '' : password}"]:
             self.send_error(403)
             return
         self.send_response(303)
@@ -82,21 +117,25 @@ httpd.serve_forever()
     '/home/employee/.mozilla/firefox/login-fixture',
     'http://127.0.0.1:8844/',
   )
-  if (!restarted) {
+  if (!restarted && !isolated) {
     await until(
       () => status() === 'anonymous' && title().startsWith('Ready for private input'),
       'focused Firefox login field',
     )
     await submit()
   }
-  await until(
-    () => status() === 'authenticated' && title().startsWith('Signed in locally'),
-    'authenticated Firefox session',
-  )
+  if (isolated)
+    await until(
+      () => status() === 'anonymous' && title().startsWith('Independent browser'),
+      'isolated Firefox storage',
+    )
+  else
+    await until(
+      () => status() === 'authenticated' && title().startsWith('Signed in locally'),
+      'authenticated Firefox session',
+    )
   await wait(800)
-  if (restarted) {
-    await recovered()
-  }
+  if (restarted) await recovered?.()
   await quit()
   await until(
     () => !docker('exec', name, 'sh', '-c', 'grep -hs "^firefox" /proc/[0-9]*/comm || true'),

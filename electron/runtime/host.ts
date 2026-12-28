@@ -7,6 +7,7 @@ import { usesHermes } from '../../src/operations/execution'
 import { modelEndpoint } from '../discovery'
 import { selectKnowledge } from './knowledge'
 import { methods } from './types'
+import { workstationKeys } from '../../src/workstations/plan'
 import { runtimeDepartment, runtimeKeys } from './adapters/preferences'
 import { call } from './transport'
 
@@ -104,6 +105,7 @@ function project(w: Workspace) {
                   v !== undefined &&
                   [
                     ...runtimeKeys,
+                    ...workstationKeys,
                     'runtimeDepartment',
                     'purpose',
                     'intelligencePacks',
@@ -111,6 +113,12 @@ function project(w: Workspace) {
                     'desktopPreset',
                     'computer',
                     'responsibilities',
+                    'success',
+                    'requiredSoftware',
+                    'requiredIntegrations',
+                    'requiredWebsites',
+                    'fileFormats',
+                    'workstationSuggestion',
                     'communication',
                     'escalation',
                     'timezone',
@@ -250,6 +258,31 @@ export class RuntimeHost {
       ].includes(method)
     )
       throw Error('Use the main RunOrgs window.')
+    if (
+      !primary &&
+      method === 'computer' &&
+      !z
+        .object({
+          op: z.enum([
+            'status',
+            'frame',
+            'take',
+            'return',
+            'pause',
+            'continue',
+            'input',
+            'heartbeat',
+            'private',
+            'stop',
+            'forceStop',
+            'wake',
+            'apps',
+            'app',
+          ]),
+        })
+        .safeParse(payload).success
+    )
+      throw Error('Manage computers from the main RunOrgs window.')
     // A stop must remain available even if a workspace revision fails to sync.
     if (
       (method === 'emergency' && z.object({ paused: z.literal(true) }).safeParse(payload).success) ||
@@ -287,6 +320,7 @@ export class RuntimeHost {
       'config',
       'adapters',
       'models',
+      'workstationHost',
       'configure',
       'inheritProvider',
       'localFallback',

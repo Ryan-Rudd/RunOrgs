@@ -25,8 +25,9 @@ function employee(id, name, role, avatar, responsibilities) {
     ...(id === 'ceo' ? {} : { managerId: 'ceo' }),
     permissions: {
       delegate: id === 'ceo',
-      browse: id === 'james',
-      files: id !== 'ceo',
+      // Delegated actions require the same authority up the entire reporting chain.
+      browse: id === 'james' || id === 'ceo',
+      files: true,
       communication: false,
     },
     profile: { responsibilities, computer: 'Dedicated', desktopMode: 'automatic' },

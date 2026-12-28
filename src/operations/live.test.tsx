@@ -147,6 +147,68 @@ describe('background service controls', () => {
     )
   })
 
+  it.each([false, true])(
+    'limits software approvals to the inspected alternative and scope (%s)',
+    async (alternative) => {
+      org().settings.employeeDesktop = true
+      const body = JSON.stringify({
+        request: {
+          action: 'application',
+          app: 'text-diff',
+          capability: 'text-view',
+          reason: 'Read both versions of the brief.',
+          work: { op: 'launch' },
+        },
+        choices: [
+          { id: 'text-diff', name: 'Text Diff', version: '1.0.0', size: 4096, change: 'Install' },
+          { id: 'editor', name: 'Mousepad', version: '2.0.0', size: 65536, change: 'Use' },
+        ],
+      })
+      request().data = { ...request().data, kind: 'application', body, recipient: '' }
+      call.mockResolvedValue({ ok: true })
+      mount()
+      clickRequest()
+      expect(screen.getByText('Read both versions of the brief.')).toBeDefined()
+      expect(screen.getByText(/4.0 KiB · Free/)).toBeDefined()
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Allow similar requests for 7 days' }))
+      expect(screen.getByText(/Only Mira can reinstall Text Diff 1.0.0/)).toBeDefined()
+      if (alternative) {
+        fireEvent.change(screen.getByLabelText('Choose alternative'), { target: { value: 'editor' } })
+        expect(screen.queryByRole('checkbox')).toBeNull()
+        click('Approve')
+      } else click('Approve and allow similar requests')
+      await waitFor(() =>
+        expect(call).toHaveBeenCalledExactlyOnceWith('decision', {
+          orgId: org().id,
+          id: 'req',
+          action: 'approve',
+          version: 'version-1',
+          software: { app: alternative ? 'editor' : 'text-diff', remember: !alternative },
+        }),
+      )
+    },
+  )
+
+  it('blocks unverifiable software approvals and still permits denial', async () => {
+    org().settings.employeeDesktop = true
+    request().data = { ...request().data, kind: 'application', body: '{}', recipient: '' }
+    call.mockResolvedValue({ ok: true })
+    mount()
+    clickRequest()
+    expect(screen.getByRole('alert').textContent).toMatch(/cannot be verified/)
+    click('Approve')
+    expect(call).not.toHaveBeenCalled()
+    click('Decline')
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledExactlyOnceWith('decision', {
+        orgId: org().id,
+        id: 'req',
+        action: 'decline',
+        version: 'version-1',
+      }),
+    )
+  })
+
   it('sends a versioned decision only, without synthesizing approval, activity or delivery', async () => {
     call.mockResolvedValue({ ok: true })
     mount()

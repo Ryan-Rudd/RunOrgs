@@ -3,6 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { basename } from 'node:path'
 import { z } from 'zod'
 import type {
+  WorkstationHost,
   ComputerCommand,
   ComputerStatus,
   ComputerResult,
@@ -10,8 +11,24 @@ import type {
   ComputerLimits,
 } from '../../src/runtime/computer'
 import type { Employee } from '../../src/model'
-import { desktopEnabled, type DesktopContext, type DesktopOperations } from './actions'
-import { capacity, DockerComputer, type ComputerProvider, type GuestResult } from './dockerComputer'
+import { desktopEnabled, type DesktopContext, type DesktopOperations, type SoftwareRun } from './actions'
+import type { DesiredWorkstation, WorkstationPlan } from '../../src/workstations/planTypes'
+import { planWorkstation, workstationImages } from '../../src/workstations/plan'
+import { desiredWorkstationSchema, parseWorkstation } from '../../src/workstations/planSettings'
+import { networkPolicies, networkPolicySchema, type NetworkPolicy } from '../../src/workstations/network'
+import { fixedPolicy, type ResourcePolicy, type Workload } from '../../src/workstations/resources'
+import { ComputerJournal, migrateTrial, type HomeManifest } from './computerRecovery'
+import { temporaryWork, reconcileTemporary } from './computerTemporary'
+import { ResourceManager, type ResourceMachine } from './resourceManager'
+import {
+  capacity,
+  DockerComputer,
+  dockerArchitecture,
+  inspectImage,
+  type ComputerImage,
+  type ComputerProvider,
+  type GuestResult,
+} from './dockerComputer'
 import { CompanyDrive, maxDriveBytes } from './drive'
 import type { Coordinator } from './coordinator'
 import type { ExecutionOrg } from './types'
@@ -71,14 +88,46 @@ function preset(e: Employee): Hardware {
     priority: 5,
   }
 }
-type Saved = Pick<ComputerStatus, 'hardware' | 'storage' | 'snapshots' | 'activity' | 'paused' | 'private'> & {
-  provisioned: boolean
-  active: boolean
-  terminated: boolean
-  configured?: boolean
-  usage?: ComputerStatus['usage']
-  meteredAt?: number
+function briefKey(e: Employee) {
+  const p = e.profile
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        e.role,
+        e.department,
+        e.schedule,
+        p?.purpose,
+        p?.responsibilities,
+        p?.success,
+        p?.requiredSoftware,
+        p?.fileFormats,
+        p?.requiredIntegrations,
+        p?.requiredWebsites,
+        p?.workstationSuggestion,
+      ]),
+    )
+    .digest('hex')
 }
+type Configuration = {
+  brief?: string
+  hardware: Hardware
+  plan?: WorkstationPlan
+  policy?: ResourcePolicy
+  revision?: number
+}
+type Saved = Configuration & {
+  points?: Record<string, { manifest?: HomeManifest; config: Configuration }>
+  sleeping?: boolean
+  lastActive?: number
+  actual?: ComputerStatus['actual']
+} & Pick<ComputerStatus, 'hardware' | 'storage' | 'snapshots' | 'activity' | 'paused' | 'private'> & {
+    provisioned: boolean
+    active: boolean
+    terminated: boolean
+    configured?: boolean
+    usage?: ComputerStatus['usage']
+    meteredAt?: number
+  }
 type Machine = {
   org: string
   employee: string
@@ -86,6 +135,11 @@ type Machine = {
   device: ComputerProvider
   saved: Saved
   state: ComputerStatus['state']
+  transfers: number
+  checking?: boolean
+  activeApps?: string[]
+  reason?: string
+  pending?: boolean
   error?: string
   running: boolean
   reserved: boolean
@@ -107,6 +161,9 @@ const hash = (...ids: string[]) =>
 const changed = 'Desktop access changed. Review the current computer before continuing.'
 export class Computers implements DesktopOperations {
   private machines = new Map<string, Machine>()
+  private rm: ResourceManager
+  private slots = new Set<ResourceMachine>()
+  private inventory?: { until: number; promise: Promise<Pick<WorkstationHost, 'arch' | 'imageDigests'>> }
   private timer?: NodeJS.Timeout
   private dispatching = false
   private closing = false
@@ -114,9 +171,12 @@ export class Computers implements DesktopOperations {
   private driveStore?: CompanyDrive
   constructor(
     private coordinator: () => Coordinator,
-    private provider: (key: string) => ComputerProvider = (key) => new DockerComputer(key),
+    private provider: (key: string, config?: ComputerImage) => ComputerProvider = (key, config) =>
+      new DockerComputer(key, config),
     private resources = capacity,
-  ) {}
+  ) {
+    this.rm = new ResourceManager(() => this.ledger, this.resources, this.resources === capacity)
+  }
   private get ledger() {
     return this.coordinator().ledger
   }
@@ -133,6 +193,186 @@ export class Computers implements DesktopOperations {
   private limits(org: string) {
     return this.ledger.get<ComputerLimits>('computers:' + org, defaults)
   }
+  private entries(): ResourceMachine[] {
+    return [...this.machines.values(), ...this.slots]
+  }
+  private async images() {
+    if (!this.inventory || this.inventory.until < Date.now()) {
+      const promise = (async () => {
+        const arch = await dockerArchitecture()
+        const imageDigests: Record<string, string> = {}
+        await Promise.all(
+          workstationImages().map(async (tag) => {
+            const digest = await inspectImage(tag, arch).catch(() => undefined)
+            if (digest) imageDigests[tag] = digest
+          }),
+        )
+        return { arch, imageDigests }
+      })()
+      this.inventory = { until: Date.now() + 10000, promise }
+      promise.catch(() => {
+        if (this.inventory?.promise === promise) this.inventory = undefined
+      })
+    }
+    return this.inventory.promise
+  }
+  async host(org?: string, remote = false): Promise<WorkstationHost> {
+    const [host, images] = await Promise.all([this.rm.probe(), this.images()])
+    return {
+      ...images,
+      ...host.usable,
+      companyNetwork: org
+        ? (this.ledger.get<NetworkPolicy | undefined>('network:company:' + org, undefined) ?? undefined)
+        : undefined,
+      storage: host.diskFreeMiB === undefined ? undefined : Math.floor(host.diskFreeMiB / 1024),
+      limits: org ? this.limits(org) : defaults,
+      capabilities: {
+        id: process.env.RUNORGS_DOCKER_RUNTIME ? 'kata' : 'docker',
+        location: remote ? 'remote' : 'local',
+        platform: 'linux',
+        checkpoint: false,
+        hardStorageQuota: false,
+        liveCpu: true,
+        liveMemoryIncrease: true,
+        snapshots: true,
+        migration: true,
+        network: 'broker',
+        apps: 'catalog',
+        cost: 'unpriced',
+      },
+    }
+  }
+  private image(plan?: WorkstationPlan): ComputerImage {
+    const r = plan?.resolved
+    return {
+      image: r?.image,
+      digest: r?.digest,
+      headless: r?.desktop === 'none',
+      network: !!r && r.environment !== 'debian12' && r.desktop === 'xfce',
+    }
+  }
+  private network(m: Machine) {
+    const read = (key: string) =>
+      this.ledger.get<NetworkPolicy | undefined>('network:' + key, undefined) ?? undefined
+    const pref = this.ledger.get<NetworkPolicy | null | undefined>('network:' + m.key, undefined)
+    return {
+      company: read('company:' + m.org),
+      employee: pref === undefined ? m.saved.plan?.desired.network : (pref ?? undefined),
+    }
+  }
+  private policies(m: Machine) {
+    const { company, employee } = this.network(m)
+    let permit = false
+    try {
+      permit = this.valid(m).e.permissions?.browse !== false
+    } catch {
+      /* revoked */
+    }
+    return networkPolicies(company, employee, permit)
+  }
+  private async updateNetwork(m: Machine) {
+    if (m.running && m.device.setNetwork) await m.device.setNetwork(this.policies(m))
+  }
+  private assign(s: Saved, plan: WorkstationPlan) {
+    s.plan = plan
+    s.revision = plan.revision
+    if (plan.resolved) {
+      s.policy = plan.resolved.resources
+      s.hardware = plan.resolved.hardware
+    }
+  }
+  private async resolve(m: Machine, desired?: DesiredWorkstation, mode?: Hardware['mode']) {
+    const host = this.resources === capacity ? await this.host(m.org) : undefined
+    const { e, o } = this.coordinator().authorize(m.org, m.employee, true)
+    const person = mode ? { ...e, profile: { ...e.profile, desktopMode: mode } } : e
+    const plan = planWorkstation(person, {
+      desired,
+      revision: (m.saved.revision ?? 0) + 1,
+      limits: this.limits(m.org),
+      host,
+      imageDigests: host?.imageDigests,
+      networkRules: this.policies(m),
+      context: { objective: o.objective },
+    })
+    if (!plan.resolved || plan.blocked.length)
+      throw Error(plan.blocked.join(' ') || 'Review the computer requirements.')
+    return plan
+  }
+  private async prepare(m: Machine) {
+    const s = m.saved
+    if (!s.plan || s.provisioned || s.plan.resolved?.digest) return
+    const { cpu, memory, storage, idleMinutes, priority, mode } = s.hardware
+    const plan = s.configured
+      ? await this.resolve(
+          m,
+          { ...s.plan.desired, cpu, memory, storage, idleMinutes, priority, adaptive: false },
+          mode,
+        )
+      : await this.resolve(m)
+    this.valid(m)
+    this.assign(s, plan)
+    s.brief = briefKey(this.valid(m).e)
+    m.pending = false
+    if (this.resources === capacity) m.device = this.provider(m.key, this.image(plan))
+    this.persist(m, 'Validated computer requirements and host compatibility')
+  }
+  private meter(m: Machine) {
+    if (!m.saved.meteredAt) return
+    m.saved.usage = this.usage(m)
+    m.saved.meteredAt = Date.now()
+  }
+  private async recover(m: Machine) {
+    const j = new ComputerJournal(this.ledger, m.key)
+    const op = await j.recover(m.device)
+    if (op === 'provision') m.saved.provisioned = true
+    if (m.saved.active) {
+      m.saved.paused = true
+      if (m.device instanceof DockerComputer && (await m.device.reconnect())) {
+        const limits = await m.device.inspect()
+        if (!limits.running) throw Error('Session ended during recovery. Retry repair.')
+        const actual = m.device.actual()
+        if (actual) {
+          const inventory = (await m.device.request({ op: 'apps' })).apps
+          actual.apps = inventory?.filter((a) => a.installed !== false && a.ready !== false).map((a) => a.id)
+          actual.startedAt = m.saved.actual?.startedAt
+        }
+        this.rm.started(m, limits)
+        m.running = true
+        m.saved.actual = actual
+        m.state = 'Paused'
+        this.persist(m, 'Reconnected after an interruption. Review the session before resuming.')
+        return
+      }
+      await m.device.stop(true)
+      this.meter(m)
+      delete m.saved.meteredAt
+      m.reserved = m.saved.active = false
+      this.rm.stopped(m)
+    }
+    m.state = m.saved.provisioned ? 'Stopped' : 'Unprovisioned'
+    this.persist(m, op ? 'Recovered interrupted ' + op : undefined)
+  }
+  private async reserve<T>(m: Machine, cpu: number, memory: number, run: () => Promise<T>) {
+    const host = await this.rm.probe()
+    this.valid(m)
+    const slot: ResourceMachine = {
+      ...m,
+      key: m.key + '-maintenance',
+      running: false,
+      reserved: false,
+      saved: { hardware: { ...m.saved.hardware, cpu, memory }, storage: 0, paused: false },
+    }
+    const admission = this.rm.admit(slot, this.entries(), this.limits(m.org), host)
+    if (!admission.allocation) throw Error(admission.reason)
+    slot.reserved = true
+    this.slots.add(slot)
+    try {
+      return await run()
+    } finally {
+      this.slots.delete(slot)
+      this.rm.stopped(slot)
+    }
+  }
   private machine(org: string, e: Employee) {
     const key = this.key(org, e.id)
     let m = this.machines.get(key)
@@ -148,11 +388,29 @@ export class Computers implements DesktopOperations {
       paused: false,
       private: false,
     })
+    if (
+      !saved.plan &&
+      !saved.configured &&
+      !saved.provisioned &&
+      (this.resources === capacity || e.profile?.workstationProfile)
+    ) {
+      const plan = planWorkstation(e, {
+        limits: this.limits(org),
+        revision: 1,
+        context: { objective: this.ledger.org(org).objective },
+      })
+      this.assign(saved, plan)
+      saved.brief = briefKey(e)
+      if (plan.desired.network && this.ledger.get('network:' + key, undefined) === undefined)
+        this.ledger.set('network:' + key, plan.desired.network)
+      this.ledger.set('home:' + key, saved)
+    }
     m = {
+      transfers: 0,
       key,
       org,
       employee: e.id,
-      device: this.provider(key),
+      device: this.provider(key, this.image(saved.plan)),
       saved,
       state: saved.terminated ? 'Terminated' : saved.provisioned ? 'Stopped' : 'Unprovisioned',
       running: false,
@@ -166,11 +424,17 @@ export class Computers implements DesktopOperations {
       generation: 0,
     }
     this.machines.set(key, m)
-    if (saved.active) {
-      m.reserved = true
-      m.saved.paused = true
-      void this.stop(m, true).catch(() => {})
+    if (saved.active || new ComputerJournal(this.ledger, key).pending()) {
+      m.busy = true
+      m.reserved = saved.active
+      m.state = 'Repairing'
+      void this.recover(m)
+        .catch((e) => this.failed(m, e))
+        .finally(() => {
+          m!.busy = false
+        })
     }
+    if (this.resources === capacity) void reconcileTemporary(this.ledger, key).catch(() => {})
     return m
   }
   private persist(m: Machine, detail?: string) {
@@ -193,8 +457,9 @@ export class Computers implements DesktopOperations {
       .get(m.org, m.employee)
   }
   private usage(m: Machine) {
-    const { hardware, usage, meteredAt } = m.saved
-    const seconds = meteredAt ? Math.max(0, Math.floor((Date.now() - meteredAt) / 1000)) : 0
+    const { usage, meteredAt } = m.saved
+    const hardware = this.rm.allocated(m)
+    const seconds = meteredAt ? Math.max(0, (Date.now() - meteredAt) / 1000) : 0
     return {
       seconds: (usage?.seconds ?? 0) + seconds,
       cpuSeconds: (usage?.cpuSeconds ?? 0) + seconds * hardware.cpu,
@@ -211,12 +476,22 @@ export class Computers implements DesktopOperations {
           ? 'Owner controlling'
           : s.paused
             ? 'Paused'
-            : m.hold || this.working(m)
+            : m.hold || m.transfers
               ? 'Working'
               : Date.now() - m.touched < 5000
                 ? 'Ready'
                 : 'Idle'
     return {
+      plan: s.plan,
+      revision: s.revision ?? 0,
+      pending: m.pending,
+      actual: s.actual,
+      lastActive: s.lastActive,
+      sleeping: s.sleeping,
+      reason: m.reason,
+      activeApps: m.activeApps,
+      network: { ...this.network(m), status: m.device.networkStatus?.() },
+      resources: this.rm.status(m, this.entries()),
       employeeId: m.employee,
       container: m.key,
       usage: this.usage(m),
@@ -261,7 +536,9 @@ export class Computers implements DesktopOperations {
       !m.hold &&
       !m.saved.paused &&
       m.saved.hardware.mode !== 'always' &&
-      !this.working(m)
+      !m.transfers &&
+      !this.rm.foreground(m) &&
+      !m.saved.private
     )
   }
   private failed(m: Machine, e: unknown) {
@@ -272,16 +549,24 @@ export class Computers implements DesktopOperations {
   private async provision(m: Machine) {
     if (m.saved.provisioned) return
     this.valid(m)
+    const journal = new ComputerJournal(this.ledger, m.key)
+    const token = journal.begin({ op: 'provision' })
     m.state = 'Provisioning'
     await m.device.provision()
     m.saved.provisioned = true
     m.state = 'Stopped'
-    this.persist(m, 'Provisioned private home')
+    this.ledger.atomic(() => {
+      this.persist(m, 'Provisioned private home')
+      journal.finish(token)
+    })
   }
   private queue(m: Machine) {
     this.valid(m)
     if (m.running || m.busy || m.reserved || m.queued) return
+    if (new ComputerJournal(this.ledger, m.key).pending())
+      throw Error('Repair interrupted computer maintenance first.')
     m.error = undefined
+    m.reason = undefined
     m.queued = Date.now()
     m.state = 'Waiting for resources'
     void this.dispatch()
@@ -290,45 +575,43 @@ export class Computers implements DesktopOperations {
     if (this.dispatching || this.closing) return
     this.dispatching = true
     try {
-      const entries = [...this.machines.values()]
-      const waiting = entries
-        .filter((m) => m.queued)
-        .sort((a, b) => b.saved.hardware.priority - a.saved.hardware.priority || a.queued! - b.queued!)
+      const waiting = this.rm.order([...this.machines.values()].filter((m) => m.queued))
       if (!waiting.length) return
-      let host
-      try {
-        host = await this.resources()
-      } catch (e) {
-        for (const m of waiting) this.failed(m, e)
-        return
-      }
+      const host = await this.rm.probe().catch((e) => {
+        for (const m of waiting) if (m.queued) this.failed(m, e)
+      })
+      if (!host) return
       for (const m of waiting) {
         if (!m.queued || m.busy) continue
         try {
           this.valid(m)
-          const h = m.saved.hardware,
-            l = this.limits(m.org)
-          if (h.cpu > Math.min(host.cpu, l.cpu) || h.memory > Math.min(host.memory, l.memory))
-            throw Error('Reduce the computer size or raise the execution host limits.')
-          if (
-            m.saved.storage >= h.storage * gib ||
-            entries.filter((a) => a.org === m.org).reduce((n, a) => n + a.saved.storage, 0) >= l.storage * gib
-          )
-            throw Error('Computer storage limit reached. Free space or increase the limit.')
-          const all = entries.filter((a) => a.reserved),
-            org = all.filter((a) => a.org === m.org)
-          const full = (list: Machine[], cap: { cpu: number; memory: number }) =>
-            list.reduce((n, a) => n + a.saved.hardware.cpu, h.cpu) > cap.cpu ||
-            list.reduce((n, a) => n + a.saved.hardware.memory, h.memory) > cap.memory
-          const local = org.length >= l.active || full(org, l)
-          if (local || full(all, host)) {
-            const reclaim = (local ? org : all)
-              .filter(
-                (a) =>
-                  this.idle(a) && Date.now() - a.touched > Math.min(60000 * a.saved.hardware.idleMinutes, 30000),
-              )
-              .sort((a, b) => a.touched - b.touched)[0]
-            if (reclaim) void this.stop(reclaim).catch(() => {})
+          await this.prepare(m)
+          if (!m.queued || m.busy) continue
+          this.valid(m)
+          const a = this.rm.admit(m, this.entries(), this.limits(m.org), host)
+          m.reason = a.reason
+          if (a.invalid) throw Error(a.reason)
+          if (!a.allocation) {
+            if (a.reclaim) {
+              const reclaim = [...this.machines.values()]
+                .filter(
+                  (x) =>
+                    (a.reclaim === 'host' || x.org === m.org) &&
+                    this.idle(x) &&
+                    Date.now() - x.touched > Math.min(60000 * x.saved.hardware.idleMinutes, 30000),
+                )
+                .sort((a, b) => a.touched - b.touched)
+              const gen = m.generation
+              const waiting = () => !!m.queued && m.generation === gen && !this.closing
+              for (const other of reclaim) {
+                if (!waiting()) break
+                if (await this.sleepIdle(other, waiting)) {
+                  // Re-read headroom and priority after the asynchronous release.
+                  queueMicrotask(() => void this.dispatch())
+                  return
+                }
+              }
+            }
             continue
           }
           m.queued = undefined
@@ -342,6 +625,45 @@ export class Computers implements DesktopOperations {
       this.dispatching = false
     }
   }
+  private async sleepIdle(m: Machine, needed = () => true) {
+    if (m.checking || !this.idle(m)) return
+    m.checking = true
+    const touched = m.touched
+    try {
+      if (m.device.canSleep && !(await m.device.canSleep())) {
+        m.reason = 'Keeping the computer awake for unsaved work or background activity.'
+        return
+      }
+      if (needed() && this.idle(m) && m.touched === touched) {
+        await this.stop(m, false, true)
+        return true
+      }
+    } catch {
+      m.reason = 'Could not verify a safe idle shutdown.'
+    } finally {
+      m.checking = false
+    }
+  }
+  private async verify(device: ComputerProvider, plan?: WorkstationPlan) {
+    const r = plan?.resolved
+    const actual = device.actual?.()
+    if (!actual || !r) return
+    const health: GuestResult =
+      r.environment === 'debian12' ? { ready: true } : await device.request({ op: 'health' })
+    if (!health.ready || !!health.headless !== (r.desktop === 'none'))
+      throw Error('The selected environment failed its health check.')
+    const apps = health.apps ?? (await device.request({ op: 'apps' })).apps ?? []
+    for (const id of r.apps) {
+      const item = apps.find((a) => a.id === id)
+      if (item?.optional && (!item.installed || item.updateAvailable))
+        await device.request({ op: 'installApp', app: id })
+      else if (!item || item.ready === false) throw Error('Required application unavailable: ' + id)
+    }
+    const final = await device.request({ op: 'apps' })
+    actual.apps = final.apps?.filter((a) => a.installed !== false && a.ready !== false).map((a) => a.id)
+    if (r.apps.some((id) => !actual.apps?.includes(id)))
+      throw Error('Check the selected applications and rebuild this image.')
+  }
   private async start(m: Machine) {
     m.busy = true
     const generation = m.generation
@@ -352,29 +674,48 @@ export class Computers implements DesktopOperations {
       m.state = 'Starting'
       m.saved.active = true
       this.persist(m)
-      const h = m.saved.hardware
+      const h = this.rm.allocated(m)
       await m.device.start(h.cpu, h.memory)
+      m.state = 'Verifying'
+      await this.verify(m.device, m.saved.plan)
+      m.saved.actual = m.device.actual?.()
+      if (m.device.setNetwork) {
+        let policy: NetworkPolicy[]
+        do {
+          if (generation !== m.generation) throw Error(changed)
+          policy = this.policies(m)
+          await m.device.setNetwork(policy)
+        } while (JSON.stringify(policy) !== JSON.stringify(this.policies(m)))
+      }
       this.valid(m)
       if (m.generation !== generation) throw Error(changed)
       m.saved.meteredAt = Date.now()
       m.running = true
+      this.rm.started(m)
+      m.saved.sleeping = false
       m.state = 'Ready'
       m.touched = Date.now()
-      this.persist(m, 'Started Linux desktop')
+      m.saved.lastActive = m.touched
+      this.persist(m, 'Started employee computer')
     } catch (e) {
       try {
         if (m.saved.active) await m.device.stop(true)
-        m.reserved = m.saved.active = false
+        m.running = m.reserved = m.saved.active = false
+        this.rm.stopped(m)
       } catch {
         /* Keep reservation until force stop succeeds. */
       }
+      this.rm.signal(m, 'failure')
       this.failed(m, e)
-      this.persist(m, 'Could not start desktop')
+      this.persist(m, 'Could not start computer')
     } finally {
       m.busy = false
     }
   }
-  private async stop(m: Machine, force = false) {
+  private async stop(m: Machine, force = false, sleeping = false) {
+    if (!force && !this.closing && (m.hold || m.transfers || m.busy))
+      throw Error('Wait for the current computer operation.')
+    // The owner explicitly confirms shutdown. Automatic stops require sleepIdle’s separate safety check.
     m.queued = undefined
     m.generation++
     m.lease = undefined
@@ -384,14 +725,14 @@ export class Computers implements DesktopOperations {
     }
     if (m.busy) {
       if (!force) throw Error('Wait for the current computer operation.')
-      if (m.state === 'Starting' || m.running) await m.device.stop(true)
+      if (m.state === 'Starting' || m.state === 'Verifying' || m.running) await m.device.stop(true)
       return
     }
     m.busy = true
     m.state = 'Stopping'
     try {
       // Do not retain a private session or let a slow preview delay emergency shutdown.
-      if (!force && !this.closing && !m.saved.private && m.running) {
+      if (!force && !this.closing && !m.saved.private && m.running && m.saved.plan?.resolved?.desktop !== 'none') {
         const preview = await Promise.race([
           m.device.request({ op: 'frame', width: 360, quality: 45 }).catch(() => undefined),
           sleep(600).then(() => undefined),
@@ -403,10 +744,20 @@ export class Computers implements DesktopOperations {
       m.saved.usage = this.usage(m)
       delete m.saved.meteredAt
       m.saved.active = m.reserved = m.running = false
+      this.rm.stopped(m)
+      m.saved.sleeping = sleeping
+      m.activeApps = undefined
+      m.reason = undefined
       m.cpu = m.memory = 0
-      m.state = 'Stopped'
       m.error = undefined
-      this.persist(m, force ? 'Forced shutdown' : 'Stopped desktop')
+      this.persist(
+        m,
+        sleeping
+          ? 'Released idle compute. Private home retained.'
+          : force
+            ? 'Forced shutdown'
+            : 'Stopped computer',
+      )
       if (!force && !this.closing) {
         m.saved.storage = await m.device.usage()
         if (
@@ -417,6 +768,7 @@ export class Computers implements DesktopOperations {
           await this.snapshot(m, true)
         this.persist(m)
       }
+      m.state = 'Stopped'
     } catch (e) {
       this.failed(m, e)
       throw e
@@ -425,18 +777,125 @@ export class Computers implements DesktopOperations {
     }
   }
   private async snapshot(m: Machine, auto: boolean) {
-    if (m.saved.snapshots.length >= 12) throw Error('Remove an older snapshot first.')
-    const id = randomUUID()
-    await m.device.snapshot(id)
-    m.saved.snapshots.unshift({ id, at: Date.now(), auto })
-    this.persist(m, auto ? 'Automatic snapshot' : 'Created snapshot')
-    for (const old of m.saved.snapshots.filter((p) => p.auto).slice(2)) {
-      await m.device.deleteSnapshot(old.id)
-      m.saved.snapshots = m.saved.snapshots.filter((p) => p.id !== old.id)
-      this.persist(m)
+    const s = m.saved
+    if (s.snapshots.length >= 12) throw Error('Remove an older snapshot first.')
+    const j = new ComputerJournal(this.ledger, m.key),
+      id = randomUUID()
+    const token = j.begin({ op: 'backup', id })
+    const manifest = (await m.device.snapshot(id)) || undefined
+    const config = structuredClone({
+      brief: s.brief,
+      plan: s.plan,
+      policy: s.policy,
+      hardware: s.hardware,
+      revision: s.revision,
+    })
+    this.ledger.atomic(() => {
+      ;(s.points ??= {})[id] = { manifest, config }
+      s.snapshots.unshift({
+        id,
+        at: Date.now(),
+        auto,
+        revision: s.revision,
+        verified: !!manifest,
+        bytes: manifest?.bytes,
+      })
+      this.persist(m, auto ? 'Automatic snapshot' : 'Created snapshot')
+      j.finish(token)
+    })
+    for (const old of s.snapshots.filter((p) => p.auto).slice(2)) await this.deletePoint(m, old.id)
+    return { id, manifest }
+  }
+  private async deletePoint(m: Machine, id: string) {
+    await m.device.deleteSnapshot(id)
+    m.saved.snapshots = m.saved.snapshots.filter((p) => p.id !== id)
+    delete m.saved.points?.[id]
+    this.persist(m, 'Removed snapshot')
+  }
+  private async restore(m: Machine, id: string) {
+    const s = m.saved,
+      point = s.points?.[id]
+    const j = new ComputerJournal(this.ledger, m.key)
+    const fallback = await this.snapshot(m, false)
+    const token =
+      fallback.manifest &&
+      j.begin({ op: 'restore', id, fallback: { id: fallback.id, manifest: fallback.manifest } })
+    try {
+      if (point?.manifest) await m.device.restore(id, point.manifest)
+      else await m.device.restore(id)
+      const storage = await m.device.usage()
+      this.ledger.atomic(() => {
+        if (point?.config) {
+          const revision = (s.revision ?? 0) + 1
+          const restriction = this.network(m).employee
+          this.ledger.set('network:' + m.key, restriction ?? null)
+          s.brief = point.config.brief
+          s.plan = structuredClone(point.config.plan)
+          s.policy = point.config.policy
+          s.hardware = point.config.hardware
+          s.revision = revision
+          if (s.plan) {
+            s.plan.revision = revision
+            if (s.plan.resolved) s.plan.resolved.revision = revision
+          }
+          if (this.resources === capacity) m.device = this.provider(m.key, this.image(s.plan))
+        }
+        s.storage = storage
+        s.actual = m.last = undefined
+        this.persist(m, 'Restored snapshot and retained a rollback point')
+        if (token) j.finish(token)
+      })
+    } catch (e) {
+      if (j.pending()) await this.recover(m)
+      throw e
     }
   }
-
+  private async apply(m: Machine, plan: WorkstationPlan, repair = false) {
+    const s = m.saved
+    const next = plan.resolved!
+    const prev = this.image(s.plan)
+    const j = new ComputerJournal(this.ledger, m.key)
+    let token: string | undefined
+    if (
+      s.provisioned &&
+      (repair ||
+        next.digest !== (prev.digest ?? s.actual?.digest) ||
+        next.image !== (prev.image ?? 'runorgs-computer:1'))
+    ) {
+      m.state = repair ? 'Repairing' : 'Migrating'
+      const { cpu, memory } = next.hardware
+      await this.reserve(m, cpu, memory, async () => {
+        const { id, manifest } = await this.snapshot(m, false)
+        if (!manifest) throw Error('This provider cannot verify a migration backup.')
+        token = j.begin({ op: 'migration', id })
+        await migrateTrial(
+          m.key,
+          id,
+          manifest,
+          (key) => this.provider(key, { ...this.image(plan), network: false }),
+          cpu,
+          memory,
+          (candidate) => this.verify(candidate, plan),
+        )
+        this.valid(m)
+      })
+    }
+    this.ledger.atomic(() => {
+      s.brief = briefKey(this.coordinator().authorize(m.org, m.employee, true).e)
+      this.assign(s, plan)
+      if (this.resources === capacity) m.device = this.provider(m.key, this.image(plan))
+      s.actual = m.last = undefined
+      s.configured = true
+      m.pending = false
+      m.state = s.provisioned ? 'Stopped' : 'Unprovisioned'
+      m.error = m.reason = undefined
+      this.persist(
+        m,
+        repair ? 'Verified the computer configuration' : 'Applied computer configuration v' + plan.revision,
+      )
+      if (token) j.finish(token)
+    })
+  }
   private async sample(m: Machine) {
     if (m.sampling || !m.running || m.busy) return
     m.sampling = true
@@ -444,21 +903,53 @@ export class Computers implements DesktopOperations {
     try {
       const [stats, used] = await Promise.all([m.device.stats(), m.device.usage()])
       if (this.closing || !m.running || generation !== m.generation) return
+      if (!Number.isFinite(used) || used < 0) throw Error('Storage usage unavailable.')
       m.cpu = stats.cpu
       m.memory = stats.memory
       m.saved.storage = used
-      const sum = [...this.machines.values()]
-        .filter((a) => a.org === m.org)
-        .reduce((n, a) => n + a.saved.storage, 0)
-      if (used > m.saved.hardware.storage * gib || sum > this.limits(m.org).storage * gib) {
-        await this.stop(m, true)
-        this.failed(m, Error('Storage limit reached. Increase the limit before restarting.'))
+      this.meter(m)
+      const limits = this.limits(m.org)
+      const entries = this.entries()
+      await this.rm.sample(m, stats, used, entries, limits)
+      if (this.closing || !m.running || generation !== m.generation) return
+      if (
+        m.saved.actual &&
+        m.saved.plan?.resolved?.environment !== 'debian12' &&
+        m.saved.plan &&
+        !m.saved.private &&
+        !m.hold
+      ) {
+        const health = await m.device.request({ op: 'health' })
+        if (generation !== m.generation) return
+        m.activeApps = health.activeApps
       }
-    } catch (e) {
-      if (!this.closing && m.running && m.generation === generation) {
+      const sum = entries.filter((a) => a.org === m.org).reduce((n, a) => n + a.saved.storage, 0)
+      if (used > m.saved.hardware.storage * gib || sum > limits.storage * gib) {
+        m.reason = 'Storage limit reached. Save your work and free space before restarting.'
+        if (this.idle(m) && (!m.device.canSleep || (await m.device.canSleep())) && this.idle(m)) {
+          await this.stop(m, true)
+          this.failed(m, Error('Storage limit reached. Increase the limit before restarting.'))
+        }
+      } else if (m.reason?.startsWith('Storage limit') || m.reason?.startsWith('Measurements'))
+        m.reason = undefined
+      this.persist(m)
+    } catch {
+      if (this.closing || !m.running || generation !== m.generation) return
+      const actual = await m.device.inspect?.().catch(() => undefined)
+      if (this.closing || !m.running || generation !== m.generation) return
+      if (actual && !actual.running) {
         await this.stop(m, true).catch(() => {})
-        this.failed(m, e)
-      }
+        this.rm.signal(m, 'failure')
+        this.failed(
+          m,
+          Error(
+            actual.oom
+              ? 'The computer ran out of memory. Increase memory and retry.'
+              : 'Computer exited unexpectedly. Restart to continue.',
+          ),
+        )
+        this.persist(m, m.error)
+      } else m.reason = 'Measurements unavailable. Keeping the current allocation until the next successful check.'
     } finally {
       m.sampling = false
     }
@@ -469,7 +960,19 @@ export class Computers implements DesktopOperations {
       for (const e of o.employees) {
         if (e.archived || o.settings.employeeDesktop !== true) continue
         const m = this.machine(o.id, e)
-        if (!m.saved.configured && !m.reserved && !m.busy) m.saved.hardware = preset(e)
+        if (!m.saved.configured && !m.reserved && !m.busy && !m.saved.plan && !m.saved.provisioned)
+          m.saved.hardware = preset(e)
+        const desired = parseWorkstation(e.profile)
+        m.pending =
+          !!m.saved.plan &&
+          (!desired.success ||
+            JSON.stringify(desired.data) !== JSON.stringify(m.saved.plan.desired) ||
+            (!!m.saved.brief && m.saved.brief !== briefKey(e)) ||
+            (e.profile?.desktopMode ?? 'automatic') !== m.saved.hardware.mode)
+        if (m.running)
+          void this.updateNetwork(m).catch(() => {
+            m.reason = 'Check the website connection.'
+          })
         if (
           !desktopEnabled(o, e) ||
           o.paused ||
@@ -479,7 +982,8 @@ export class Computers implements DesktopOperations {
         )
           continue
         enabled.add(m.key)
-        if (m.saved.hardware.mode === 'always' && !m.saved.terminated && !m.error) this.queue(m)
+        if (m.saved.hardware.mode === 'always' && !m.saved.terminated && !m.error && !m.busy && !m.saved.paused)
+          this.queue(m)
       }
     }
     for (const m of this.machines.values())
@@ -489,9 +993,8 @@ export class Computers implements DesktopOperations {
         for (const m of this.machines.values()) {
           if (!m.running) continue
           this.expire(m)
-          if (this.idle(m) && Date.now() - m.touched > m.saved.hardware.idleMinutes * 60000)
-            void this.stop(m).catch(() => {})
-          else void this.sample(m)
+          if (this.idle(m) && Date.now() - m.touched > m.saved.hardware.idleMinutes * 60000) void this.sleepIdle(m)
+          void this.sample(m)
         }
         void this.dispatch()
       }, 5000).unref()
@@ -533,13 +1036,16 @@ export class Computers implements DesktopOperations {
     const m = this.machine(orgId, this.coordinator().authorize(orgId, employeeId).e)
     this.owner(m, lease)
     if (!m.saved.private) throw Error('Private input mode is required.')
-    await m.device.request({ op: 'input', kind: 'text', text: password })
+    await m.device.request({ op: 'input', kind: 'text', text: password }, () => {
+      this.owner(m, lease)
+      if (!m.saved.private) throw Error(changed)
+    })
     return { ok: true }
   }
   private checkFiles(m: Machine) {
     if (this.valid(m).e.permissions?.files === false) throw Error('File access is suspended.')
   }
-  async request(data: unknown): Promise<ComputerResult> {
+  async request(data: unknown, remote = false): Promise<ComputerResult> {
     const { orgId, employeeId } = args.parse(data)
     const q = data as ComputerCommand
     const { o, e } = this.coordinator().authorize(orgId, employeeId, true)
@@ -547,7 +1053,106 @@ export class Computers implements DesktopOperations {
     const s = m.saved
     const result = (extra: Partial<ComputerResult> = {}): ComputerResult => ({ ...extra, status: this.status(m) })
     this.expire(m)
+    if (
+      !['status', 'fleet', 'stop', 'forceStop', 'repair', 'network'].includes(q.op) &&
+      new ComputerJournal(this.ledger, m.key).pending()
+    )
+      throw Error('Repair interrupted maintenance first.')
     switch (q.op) {
+      case 'fleet': {
+        const fleet = o.employees.filter((p) => !p.archived).map((p) => this.status(this.machine(orgId, p)))
+        const host = await this.host(orgId, remote).catch(() => undefined)
+        return result({ fleet, host })
+      }
+      case 'network': {
+        const scope = z.enum(['employee', 'company']).parse(q.scope)
+        const policy = q.policy === null ? null : networkPolicySchema.parse(q.policy)
+        this.ledger.set('network:' + (scope === 'company' ? 'company:' + orgId : m.key), policy)
+        const affected = [...this.machines.values()].filter(
+          (x) => x.org === orgId && (scope === 'company' || x.key === m.key),
+        )
+        await Promise.all(affected.map((x) => this.updateNetwork(x)))
+        this.persist(m, 'Updated ' + scope + ' website access')
+        return result()
+      }
+      case 'safety':
+        this.rm.configureSafety(q.safety)
+        this.persist(m, 'Updated execution host safety margins')
+        return result()
+      case 'boost':
+        this.ready(m)
+        this.meter(m)
+        await this.rm.boost(m, this.entries(), this.limits(m.org))
+        return result()
+      case 'feedback':
+        this.rm.feedback(m, identity.parse(q.id), q.action)
+        return result()
+      case 'applyPlan':
+      case 'repair': {
+        if (m.busy || m.queued || s.terminated || m.running)
+          throw Error('Stop the computer before changing its configuration.')
+        if (q.op === 'applyPlan' && (m.reserved || q.revision !== (s.revision ?? 0)))
+          throw Error('Configuration changed. Refresh this computer before applying.')
+        m.busy = true
+        try {
+          if (q.op === 'repair' && (s.active || new ComputerJournal(this.ledger, m.key).pending())) {
+            await this.recover(m)
+            m.error = undefined
+          } else {
+            if (new ComputerJournal(this.ledger, m.key).pending())
+              throw Error('Repair interrupted maintenance first.')
+            m.state = 'Planning'
+            const desired = q.op === 'applyPlan' ? desiredWorkstationSchema.parse(q.desired) : s.plan?.desired
+            const mode =
+              q.op === 'applyPlan' ? hardwareSchema.shape.mode.optional().parse(q.mode) : s.hardware.mode
+            if (mode === 'none') {
+              s.hardware = { ...s.hardware, mode }
+              s.revision = (s.revision ?? 0) + 1
+              s.configured = true
+              m.state = s.provisioned ? 'Stopped' : 'Unprovisioned'
+              this.persist(m, 'Disabled computer startup')
+            } else {
+              const plan = await this.resolve(
+                m,
+                desired ?? {
+                  profile: 'custom',
+                  environment: 'debian12',
+                  cpu: s.hardware.cpu,
+                  memory: s.hardware.memory,
+                  storage: s.hardware.storage,
+                },
+                mode,
+              )
+              await this.apply(m, plan, q.op === 'repair')
+            }
+          }
+        } catch (e) {
+          this.failed(m, e)
+          throw e
+        } finally {
+          m.busy = false
+        }
+        if (s.hardware.mode === 'always' && desktopEnabled(o, e)) this.queue(m)
+        return result()
+      }
+      case 'temporary': {
+        const run = () =>
+          temporaryWork(
+            { ledger: this.ledger, drive: this.drive, home: m.key, employeeId, authorize: () => this.valid(m).o },
+            q,
+          )
+        this.checkFiles(m)
+        if (q.action === 'run' || q.action === 'retry') {
+          if (m.busy || m.transfers) throw Error('Finish the current operation before running this task.')
+          m.transfers++
+          try {
+            return result(await this.reserve(m, 1, 512, run))
+          } finally {
+            m.transfers--
+          }
+        }
+        return result(await run())
+      }
       case 'status':
         return result()
       case 'stop':
@@ -556,11 +1161,11 @@ export class Computers implements DesktopOperations {
         return result()
       case 'limits': {
         const next = limitsSchema.parse(q.limits)
-        const active = [...this.machines.values()].filter((a) => a.org === orgId && a.reserved)
+        const active = this.entries().filter((a) => a.org === orgId && a.reserved)
         if (
           active.length > next.active ||
-          active.reduce((n, a) => n + a.saved.hardware.cpu, 0) > next.cpu ||
-          active.reduce((n, a) => n + a.saved.hardware.memory, 0) > next.memory
+          active.reduce((n, a) => n + this.rm.allocated(a).cpu, 0) > next.cpu ||
+          active.reduce((n, a) => n + this.rm.allocated(a).memory, 0) > next.memory
         )
           throw Error('Stop computers before reducing limits below current allocations.')
         this.ledger.set('computers:' + orgId, next)
@@ -569,7 +1174,18 @@ export class Computers implements DesktopOperations {
       }
       case 'configure':
         if (m.reserved || m.busy || m.queued) throw Error('Stop the computer before changing its configuration.')
+        if (s.plan?.blocked.length) throw Error('Resolve the computer requirements before changing hardware.')
         s.hardware = hardwareSchema.parse(q.hardware)
+        s.revision = (s.revision ?? 0) + 1
+        s.policy = undefined
+        if (s.plan?.resolved) {
+          const r = s.plan.resolved
+          s.plan.revision = r.revision = s.revision
+          r.hardware = s.hardware
+          r.resources = fixedPolicy(s.hardware)
+          r.lifecycle = { mode: s.hardware.mode, idleMinutes: s.hardware.idleMinutes }
+          r.storage.gib = s.hardware.storage
+        }
         s.configured = true
         this.persist(m, 'Updated hardware and lifecycle preferences')
         if (s.hardware.mode === 'always') this.queue(m)
@@ -581,6 +1197,8 @@ export class Computers implements DesktopOperations {
         try {
           await m.device.remove(s.snapshots.map((p) => p.id))
           s.snapshots = []
+          s.points = undefined
+          s.actual = undefined
           s.terminated = true
           s.provisioned = false
           s.storage = 0
@@ -595,10 +1213,32 @@ export class Computers implements DesktopOperations {
         const target = this.machine(orgId, this.coordinator().authorize(orgId, identity.parse(q.target)).e)
         if (target.saved.provisioned || target.busy || target.queued || target.reserved || target.saved.terminated)
           throw Error('Choose an employee without a computer.')
-        target.saved.hardware = { ...s.hardware, mode: 'automatic' }
-        target.saved.configured = true
-        this.persist(target, 'Copied hardware settings to a clean computer')
-        await this.request({ orgId, employeeId: target.employee, op: 'provision' })
+        this.valid(target)
+        if (target.key === m.key || new ComputerJournal(this.ledger, target.key).pending())
+          throw Error('Choose a different employee without pending maintenance.')
+        // Copy hardware only. Resolve the recipient’s own requirements, permissions and application set.
+        target.busy = true
+        try {
+          const { cpu, memory, storage, idleMinutes, priority } = s.hardware
+          if (target.saved.plan) {
+            const plan = await this.resolve(
+              target,
+              { ...target.saved.plan.desired, cpu, memory, storage, idleMinutes, priority, adaptive: false },
+              'automatic',
+            )
+            await this.apply(target, plan)
+          } else {
+            target.saved.hardware = { ...s.hardware, mode: 'automatic' }
+            target.saved.configured = true
+          }
+          this.persist(target, 'Copied hardware settings to a clean computer')
+          await this.provision(target)
+        } catch (error) {
+          this.failed(target, error)
+          throw error
+        } finally {
+          target.busy = false
+        }
         return result()
       }
     }
@@ -606,6 +1246,7 @@ export class Computers implements DesktopOperations {
     this.valid(m)
     switch (q.op) {
       case 'wake':
+        if (m.state === 'Stopping') throw Error('Wait for shutdown to complete before starting.')
         this.queue(m)
         return result()
       case 'restart':
@@ -619,25 +1260,17 @@ export class Computers implements DesktopOperations {
         if (m.reserved || m.busy || m.queued) throw Error('Stop the computer before storage maintenance.')
         m.busy = true
         try {
-          if (q.op === 'provision') await this.provision(m)
-          else {
+          if (q.op === 'provision') {
+            await this.prepare(m)
+            await this.provision(m)
+          } else {
             if (!s.provisioned) throw Error('Provision a computer first.')
             m.state = q.op === 'restore' ? 'Restoring' : 'Maintenance'
             if (q.op === 'snapshot') await this.snapshot(m, false)
             else {
               if (!('id' in q) || !s.snapshots.some((p) => p.id === q.id)) throw Error('Unknown restore point.')
-              if (q.op === 'restore') {
-                // Keep a separate recovery point until replacement and usage verification succeed.
-                await this.snapshot(m, false)
-                await m.device.restore(q.id)
-                m.last = undefined
-                s.storage = await m.device.usage()
-                this.persist(m, 'Restored snapshot')
-              } else {
-                await m.device.deleteSnapshot(q.id)
-                s.snapshots = s.snapshots.filter((p) => p.id !== q.id)
-                this.persist(m, 'Removed snapshot')
-              }
+              if (q.op === 'restore') await this.restore(m, q.id)
+              else await this.deletePoint(m, q.id)
             }
           }
           m.state = 'Stopped'
@@ -651,6 +1284,8 @@ export class Computers implements DesktopOperations {
         return result()
       }
       case 'frame': {
+        if (s.plan?.resolved?.desktop === 'none') throw Error('This computer runs without a display.')
+        if ((q.width ?? 1280) > 480) this.rm.signal(m, 'watch')
         if (s.private) this.owner(m, q.lease)
         if (!m.running) return result(m.last ? { ...m.last, width: 1280, height: 800 } : {})
         this.ready(m)
@@ -685,6 +1320,7 @@ export class Computers implements DesktopOperations {
         this.ready(m)
         if (m.lease) throw Error('Another owner viewer has control.')
         s.paused = true
+        this.rm.signal(m, 'owner')
         m.lease = randomUUID()
         const generation = ++m.generation
         m.expires = Date.now() + 45000
@@ -718,6 +1354,8 @@ export class Computers implements DesktopOperations {
         const generation = m.generation
         const pong = await m.device.request({ op: 'ping' })
         if (generation !== m.generation || !pong.ready) throw Error(changed)
+        await this.updateNetwork(m)
+        if (m.generation !== generation) throw Error(changed)
         if (q.op === 'return') this.owner(m, q.lease)
         s.paused = s.private = false
         m.lease = undefined
@@ -729,7 +1367,7 @@ export class Computers implements DesktopOperations {
       }
       case 'input':
         this.owner(m, q.lease)
-        await m.device.request({ op: 'input', ...input.parse(q) })
+        await m.device.request({ op: 'input', ...input.parse(q) }, () => this.owner(m, q.lease))
         return result()
       case 'apps': {
         this.ready(m)
@@ -745,7 +1383,28 @@ export class Computers implements DesktopOperations {
           .string()
           .regex(/^[a-z0-9-]{1,30}$/)
           .parse(q.app)
-        await m.device.request({ op: q.op, app })
+        const kind = q.op !== 'app' ? 'install' : app === 'browser' ? 'browser' : app === 'calc' ? 'sheet' : 'app'
+        const release = this.rm.acquire(m, kind, this.entries())
+        m.transfers++
+        try {
+          this.meter(m)
+          await this.rm.before(m, kind, this.entries(), this.limits(m.org))
+          this.owner(m, q.lease)
+          try {
+            await m.device.request({ op: q.op, app }, () => this.owner(m, q.lease))
+          } catch (error) {
+            this.rm.application(m, q.op === 'app', false)
+            throw error
+          }
+          this.rm.application(m, q.op === 'app', true)
+          if (q.op !== 'app' && s.actual)
+            s.actual.apps = (await m.device.request({ op: 'apps' })).apps
+              ?.filter((a) => a.installed !== false)
+              .map((a) => a.id)
+        } finally {
+          release()
+          m.transfers--
+        }
         if (q.op !== 'app') this.persist(m, (q.op === 'installApp' ? 'Installed ' : 'Removed ') + app)
         return result()
       }
@@ -759,11 +1418,25 @@ export class Computers implements DesktopOperations {
         if (q.op === 'open' && (m.lease || m.hold || this.working(m))) this.owner(m, q.lease)
         const path = paths.parse(q.path)
         if (q.op !== 'list' && !path) throw Error('Choose a file first.')
-        const reply = await m.device.request({
-          op: q.op,
-          path,
-          ...(q.op === 'write' ? { content: bytes.parse(q.content) } : {}),
-        })
+        this.rm.signal(m, 'transfer')
+        m.transfers++
+        const generation = m.generation
+        const reply = await m.device
+          .request(
+            {
+              op: q.op,
+              path,
+              ...(q.op === 'write' ? { content: bytes.parse(q.content) } : {}),
+            },
+            () => {
+              this.checkFiles(m)
+              if (s.private || generation !== m.generation) throw Error(changed)
+            },
+          )
+          .finally(() => {
+            m.transfers--
+          })
+        this.checkFiles(m)
         if (s.private) throw Error(changed)
         if (q.op === 'write') this.persist(m, 'Uploaded a file to the computer')
         m.touched = Date.now()
@@ -778,10 +1451,38 @@ export class Computers implements DesktopOperations {
     const m = this.machines.get(this.key(ctx.orgId, ctx.employeeId))
     return !!(m?.saved.paused || m?.saved.private || m?.saved.terminated || m?.saved.hardware.mode === 'none')
   }
+  async withSoftware<T>(
+    ctx: DesktopContext,
+    workload: 'build' | 'data' | 'application',
+    operation: (run: SoftwareRun) => Promise<T>,
+  ) {
+    return this.work(
+      ctx,
+      (run) =>
+        operation(async (q) => {
+          const m = this.machines.get(this.key(ctx.orgId, ctx.employeeId))!
+          if ('app' in q && q.app === 'browser' && this.valid(m).e.permissions?.browse === false)
+            throw Error('Browser access is suspended.')
+          const reply = await run(q)
+          if (q.op === 'installApp') {
+            const apps = (await run({ op: 'apps' })).apps
+            if (!apps?.some((a) => a.id === q.app && a.installed && a.ready !== false))
+              throw Error('The application could not be verified.')
+            if (m.saved.actual)
+              m.saved.actual.apps = apps.filter((a) => a.installed !== false && a.ready !== false).map((a) => a.id)
+            this.persist(m, 'Verified employee installation of ' + q.app)
+          }
+          return reply
+        }),
+      false,
+      workload === 'build' ? 'build' : workload === 'data' ? 'sheet' : 'app',
+    )
+  }
   private async work<T>(
     ctx: DesktopContext,
     operation: (run: (q: Record<string, unknown>) => Promise<GuestResult>) => Promise<T>,
     browser = false,
+    workload: Workload = browser ? 'browser' : 'sheet',
   ): Promise<T> {
     const { orgId, employeeId, signal } = ctx
     const m = this.machine(orgId, this.coordinator().authorize(orgId, employeeId).e)
@@ -801,16 +1502,23 @@ export class Computers implements DesktopOperations {
     guard()
     if (m.hold) throw Error('Another task has the desktop.')
     m.hold = true
+    let release: (() => void) | undefined
     try {
+      this.rm.signal(m, workload)
       this.queue(m)
       while (!m.running) {
         guard()
         if (m.error || (!m.queued && !m.reserved)) throw Error(m.error || 'Computer unavailable.')
         await sleep(120, undefined, { signal })
       }
+      guard()
+      release = this.rm.acquire(m, workload, this.entries())
+      this.meter(m)
+      await this.rm.before(m, workload, this.entries(), this.limits(m.org))
+      guard()
       const result = await operation(async (q) => {
         guard()
-        const reply = await m.device.request(q)
+        const reply = await m.device.request(q, guard)
         guard()
         return reply
       })
@@ -821,8 +1529,9 @@ export class Computers implements DesktopOperations {
         m.queued = undefined
         m.state = m.saved.provisioned ? 'Stopped' : 'Unprovisioned'
       }
+      release?.()
       m.hold = false
-      m.touched = Date.now()
+      m.saved.lastActive = m.touched = Date.now()
     }
   }
   async page(ctx: DesktopContext, url: string, text: string) {
@@ -898,10 +1607,15 @@ export class Computers implements DesktopOperations {
     })
   }
   document(ctx: DesktopContext, name: string, text: string) {
-    return this.work(ctx, async (run) => {
-      const id = paths.parse('Documents/' + name)
-      await run({ op: 'document', name: id, text })
-      return { id }
-    })
+    return this.work(
+      ctx,
+      async (run) => {
+        const id = paths.parse('Documents/' + name)
+        await run({ op: 'document', name: id, text })
+        return { id }
+      },
+      false,
+      'document',
+    )
   }
 }

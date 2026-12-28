@@ -5,6 +5,7 @@ import { previewAccess } from './capabilities'
 import { usesHermes } from './execution'
 import { pauseAll } from './emergency'
 import { sameReview } from './policy'
+import { parseSoftwareReview, type SoftwareDecision } from './software'
 
 const stopping = new Map<string, boolean>()
 const submitting = new Set<string>()
@@ -56,7 +57,12 @@ export async function requestEmergency(paused: boolean, orgId?: string): Promise
 }
 
 /** No optimistic decision writes. The service returns the authoritative status through projection. */
-export async function submitDecision(orgId: string, snapshot: Approval, action: 'approve' | 'decline') {
+export async function submitDecision(
+  orgId: string,
+  snapshot: Approval,
+  action: 'approve' | 'decline',
+  software?: SoftwareDecision,
+) {
   const state = useApp.getState()
   const org = state.ws.orgs.find((o) => o.id === orgId)
   const current = org?.approvals.find((a) => a.id === snapshot.id)
@@ -79,12 +85,22 @@ export async function submitDecision(orgId: string, snapshot: Approval, action: 
   if (action === 'approve') {
     const reason = liveBlock(org, current)
     if (reason) throw Error(reason)
+    if (current.data.kind === 'application') {
+      const choice = parseSoftwareReview(current.data.body)?.choices.find((entry) => entry.id === software?.app)
+      if (!choice || (software?.remember && choice.change === 'Use')) throw Error('Choose a reviewed application.')
+    }
   }
   const key = JSON.stringify([orgId, current.id])
   if (submitting.has(key)) throw Error('A decision is already in progress.')
   submitting.add(key)
   try {
-    const result: unknown = await runtimeCall('decision', { orgId, id: current.id, action, version })
+    const result: unknown = await runtimeCall('decision', {
+      orgId,
+      id: current.id,
+      action,
+      version,
+      ...(software ? { software } : {}),
+    })
     if (!result || typeof result !== 'object' || !('ok' in result) || result.ok !== true) throw Error()
   } catch (error) {
     const detail = error instanceof Error ? error.message : ''
@@ -111,6 +127,7 @@ export const operationNames = {
   spreadsheet: 'Create a spreadsheet in Calc',
   shareSpreadsheet: 'Share the reviewed spreadsheet',
   desktopDocument: 'Create a document in Writer',
+  application: 'Employee software request',
 }
 
 export function liveBlock(org: Org, a: Approval) {
@@ -129,7 +146,9 @@ export function liveBlock(org: Org, a: Approval) {
   )
     return 'This operation cannot be reviewed safely in this version.'
   if (
-    ['desktopResearch', 'spreadsheet', 'desktopDocument', 'shareSpreadsheet'].includes(String(a.data.kind)) &&
+    ['desktopResearch', 'spreadsheet', 'desktopDocument', 'shareSpreadsheet', 'application'].includes(
+      String(a.data.kind),
+    ) &&
     (org.settings.employeeDesktop !== true ||
       employee.profile?.desktopMode === 'none' ||
       employee.permissions?.computer === false)
@@ -137,6 +156,8 @@ export function liveBlock(org: Org, a: Approval) {
     return 'Employee desktop access is disabled.'
   if (a.data.kind === 'draft' && (typeof a.data.recipient !== 'string' || !a.data.recipient.trim()))
     return 'The proposed recipient is missing.'
+  if (a.data.kind === 'application' && !parseSoftwareReview(a.data.body))
+    return 'This software request cannot be verified. Ask the employee to resubmit it.'
   const actions = {
     delegate: 'delegate',
     research: 'browse',
@@ -146,6 +167,7 @@ export function liveBlock(org: Org, a: Approval) {
     spreadsheet: 'files',
     shareSpreadsheet: 'files',
     desktopDocument: 'files',
+    application: 'files',
   }
   if (a.data.kind === 'desktopResearch') {
     const files = previewAccess(org, employee, 'files')

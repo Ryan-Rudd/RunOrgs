@@ -7,6 +7,7 @@ import { Avatar, Dialog } from '../ui'
 import { longDate } from './controls'
 import { liveBlock, operationNames, submitDecision } from './live'
 import { sameReview } from './policy'
+import { grantDays, parseSoftwareReview, type SoftwareDecision, type SoftwareReview } from './software'
 
 const notes = {
   draft: 'Approving records consent and saves the draft in Files. Delivery is disabled. No message will be sent.',
@@ -21,6 +22,132 @@ const notes = {
   shareSpreadsheet:
     'Give the named employee read access through Company Drive. The saved rows and employee note will be sent to their model provider.',
   desktopDocument: 'Save this document in Writer on the employee computer. Nothing is sent externally.',
+  application: 'The service checks the approved version on this employee’s computer before continuing this task.',
+}
+
+const purposes = {
+  'image-edit': 'Edit images',
+  'text-compare': 'Compare text',
+  'text-view': 'View text',
+  'text-edit': 'Edit text',
+  'typescript-build': 'Compile a TypeScript project',
+  'csv-transform': 'Group and total CSV data',
+}
+function SoftwareCard({
+  review,
+  selection,
+  update,
+  employee,
+  pending,
+  disabled,
+}: {
+  review: SoftwareReview
+  selection?: SoftwareDecision
+  update: (next: SoftwareDecision) => void
+  employee: string
+  pending: boolean
+  disabled: boolean
+}) {
+  const { request, choices } = review
+  const choice = choices.find((item) => item.id === selection?.app) ?? choices[0]
+  const { work } = request
+  const size =
+    choice.size < 1024
+      ? choice.size + ' bytes'
+      : choice.size < 1048576
+        ? (choice.size / 1024).toFixed(1) + ' KiB'
+        : (choice.size / 1048576).toFixed(1) + ' MiB'
+  return (
+    <section className="stack">
+      <strong>{purposes[request.capability]}</strong>
+      <div className="ops-letter">{request.reason}</div>
+      {pending && choices.length > 1 && (
+        <label className="ops-field">
+          Choose alternative
+          <select
+            disabled={disabled}
+            value={choice.id}
+            onChange={(event) => update({ app: event.target.value, remember: false })}
+          >
+            {choices.map((candidate) => (
+              <option key={candidate.id} value={candidate.id}>
+                {candidate.name} · {candidate.change === 'Use' ? 'Installed' : candidate.change}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <dl className="ops-meta">
+        <div>
+          <dt>{pending ? 'Application' : 'Proposed application'}</dt>
+          <dd>
+            {choice.name} · {choice.version}
+          </dd>
+        </div>
+        <div>
+          <dt>Package</dt>
+          <dd>
+            {choice.change === 'Use' ? 'Installed' : choice.change} · {size} · Free
+          </dd>
+        </div>
+        {work.op === 'transformCsv' && (
+          <>
+            <div>
+              <dt>Read</dt>
+              <dd>{work.input}</dd>
+            </div>
+            <div>
+              <dt>Calculation</dt>
+              <dd>
+                Sum {work.column} by {work.group}
+              </dd>
+            </div>
+            <div>
+              <dt>New file</dt>
+              <dd>{work.output}</dd>
+            </div>
+          </>
+        )}
+        {work.op === 'buildTypeScript' && (
+          <div>
+            <dt>New project</dt>
+            <dd>Projects/{work.project}</dd>
+          </div>
+        )}
+        {work.op === 'launch' && (
+          <div>
+            <dt>Task</dt>
+            <dd>Open the application on {employee}’s computer.</dd>
+          </div>
+        )}
+      </dl>
+      {work.op === 'buildTypeScript' && (
+        <details>
+          <summary>Review project source</summary>
+          <div className="ops-letter">{work.source}</div>
+          {work.html && <div className="ops-letter">{work.html}</div>}
+          <small>Compile only. Inspect generated scripts before running or publishing them.</small>
+        </details>
+      )}
+      {pending && choice.change !== 'Use' && (
+        <div>
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={!!selection?.remember}
+              disabled={disabled}
+              onChange={(event) => update({ app: choice.id, remember: event.target.checked })}
+            />
+            Allow similar requests for {grantDays} days
+          </label>
+          <small>
+            Only {employee} can reinstall {choice.name} {choice.version} for this capability at this company. File
+            and task approvals still apply.
+          </small>
+        </div>
+      )}
+    </section>
+  )
 }
 
 // Preserve the coordinator's immutable review payload. Separate each person's
@@ -135,6 +262,7 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
   const [busy, setBusy] = useState(false)
   const [revising, revise] = useState(false)
   const [comment, setComment] = useState('')
+  const [selection, setSelection] = useState<SoftwareDecision>()
   const lock = useRef(false)
   const prefs = useApp((s) => s.ws.prefs)
   const pending = approval.status === 'Pending'
@@ -143,6 +271,7 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
   const employee = org.employees.find((e) => e.id === a.employeeId)
   const task = org.tasks.find((t) => t.id === a.taskId)
   const kind = String(a.data?.kind) as keyof typeof operationNames
+  const software = kind === 'application' ? parseSoftwareReview(a.data?.body) : undefined
   const known = Object.hasOwn(operationNames, kind)
   const block = liveBlock(org, a)
   function discuss() {
@@ -164,7 +293,14 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
     setBusy(true)
     setError('')
     try {
-      await submitDecision(org.id, a, action)
+      await submitDecision(
+        org.id,
+        a,
+        action,
+        action === 'approve' && software
+          ? (selection ?? { app: software.choices[0].id, remember: false })
+          : undefined,
+      )
       const state = useApp.getState()
       if (
         state.locked ||
@@ -207,7 +343,7 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
   }
   return (
     <Dialog
-      title={a.title}
+      title={software && pending ? 'Review software request' : a.title}
       width={660}
       onClose={() => {
         if (!busy) close()
@@ -264,7 +400,16 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
           </div>
         </dl>
         {typeof a.data?.body === 'string' &&
-          (kind === 'delegate' ? (
+          (software ? (
+            <SoftwareCard
+              review={software}
+              selection={selection}
+              update={setSelection}
+              pending={pending}
+              employee={employee?.name || 'This employee'}
+              disabled={busy || changed}
+            />
+          ) : kind === 'delegate' ? (
             <AssignmentReview body={a.data.body} />
           ) : kind === 'spreadsheet' || kind === 'shareSpreadsheet' ? (
             <SpreadsheetReview body={a.data.body} sharing={kind === 'shareSpreadsheet'} />
@@ -287,6 +432,7 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
                   className="btn"
                   onClick={() => {
                     review(approval)
+                    setSelection(undefined)
                     setComment('')
                     revise(false)
                     setError('')
@@ -327,12 +473,16 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
                     onClick={() => void choose('decline')}
                   >
                     <X />
-                    {revising ? 'Decline and draft feedback' : 'Decline'}
+                    {revising ? 'Decline and draft feedback' : software ? 'Deny' : 'Decline'}
                   </button>
                   {!revising && (
                     <button className="primary" disabled={busy || !!block} onClick={() => void choose('approve')}>
                       <Check />
-                      {busy ? 'Waiting for service…' : 'Approve'}
+                      {busy
+                        ? 'Waiting for service…'
+                        : software && selection?.remember
+                          ? 'Approve and allow similar requests'
+                          : 'Approve'}
                     </button>
                   )}
                 </div>

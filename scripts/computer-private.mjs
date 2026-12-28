@@ -20,11 +20,12 @@ const dir = mkdtempSync(join(tmpdir(), 'ro-p-'))
 const root = join(dir, 'runtime')
 const orgId = randomUUID()
 const employeeId = randomUUID()
+const colleagueId = randomUUID()
 const password = randomUUID()
 const session = randomUUID()
 const secrets = [password, session]
 const logs = []
-let child, done, name
+let child, done, name, colleague
 
 function check(output) {
   if (secrets.some((value) => output.includes(value))) throw Error('Private test data appeared outside the guest.')
@@ -48,6 +49,33 @@ async function rpc(method, data) {
 }
 function desktop(op, args = {}) {
   return rpc('computer', { orgId, employeeId, op, ...args })
+}
+async function wake(id) {
+  await desktop('wake', { employeeId: id })
+  for (let i = 0; i < 100; i++) {
+    const { status } = await desktop('status', { employeeId: id })
+    if (status.running) return
+    if (status.error) throw Error(status.error)
+    await wait(300)
+  }
+  throw Error('Test computer did not start.')
+}
+async function verifyProfile(id, container, isolated) {
+  await wake(id)
+  const { lease } = await desktop('take', { employeeId: id })
+  assert.ok(lease)
+  secrets.push(lease)
+  await desktop('private', { enabled: true, employeeId: id, lease })
+  await loginFixture({
+    name: container,
+    password: randomUUID(),
+    session: isolated ? randomUUID() : session,
+    restarted: !isolated,
+    isolated,
+    quit: () => desktop('input', { employeeId: id, kind: 'key', key: 'ctrl+q', lease }),
+  })
+  await desktop('return', { employeeId: id, lease })
+  await desktop('stop', { employeeId: id })
 }
 function typePassword(lease) {
   return rpc('privateInput', { orgId, employeeId, password, lease })
@@ -103,15 +131,13 @@ try {
       autonomy: 'Supervised',
       policies: [],
       settings: { execution: 'hermes', employeeDesktop: true },
-      employees: [
-        {
-          id: employeeId,
-          name: 'Fixture',
-          role: 'Research',
-          status: 'Idle',
-          profile: { computer: 'Dedicated', desktopMode: 'automatic', desktopPreset: 'micro' },
-        },
-      ],
+      employees: [employeeId, colleagueId].map((id) => ({
+        id,
+        name: id === employeeId ? 'Fixture' : 'Colleague',
+        role: 'Research',
+        status: 'Idle',
+        profile: { computer: 'Dedicated', desktopMode: 'automatic', desktopPreset: 'micro' },
+      })),
     },
   ])
   const info = await desktop('status')
@@ -121,13 +147,7 @@ try {
   assert.equal(docker('volume', 'ls', '-q', '--filter', 'name=' + info.status.container), '')
   assert.equal(docker('ps', '-aq', '--filter', 'name=^/' + info.status.container + '$'), '')
   name = info.status.container
-  await desktop('wake')
-  for (let i = 0; i < 100; i++) {
-    const { status } = await desktop('status')
-    if (status.running) break
-    if (status.error) throw Error(status.error)
-    await wait(300)
-  }
+  await wake(employeeId)
   const { lease } = await desktop('take')
   assert.ok(lease)
   secrets.push(lease)
@@ -169,9 +189,37 @@ try {
   assert.equal((await desktop('status')).status.private, false)
   assert.ok((await desktop('frame')).image)
   console.log('PASS  Expiry blocked stale input and frames until fresh takeover and explicit return')
+  // With Firefox closed, exercise the actual owner policy RPC without any
+  // site request. Legacy images intentionally have no HTTPS broker.
+  const computer = (await desktop('status')).status
+  console.log('Tested private sign-in image', computer.actual?.image ?? 'legacy')
+  if (computer.actual?.image?.endsWith('-v2')) {
+    const rule = async (scope, policy) => (await desktop('network', { scope, policy })).status.network
+    const restricted = { mode: 'offline', approved: [], blocked: [] }
+    assert.equal((await rule('employee', restricted)).status.state, 'offline')
+    assert.equal(
+      (await rule('company', { mode: 'approved', approved: ['example.org'], blocked: [] })).status.state,
+      'offline',
+    )
+    const allowed = await rule('employee', null)
+    assert.equal(allowed.status.state, 'ready')
+    assert.equal(allowed.status.allowed, 0)
+    assert.equal((await rule('company', null)).status.state, 'offline')
+    console.log('PASS  The local control service enforced company and employee rules on an awake computer')
+  }
   await rpc('snapshot', { cursor: 0, session: '' })
   checkDirectory(root)
   await desktop('stop')
+  await verifyProfile(employeeId, name, false)
+  console.log('PASS  Replacement Firefox sent the signed-in cookie and restored localStorage and IndexedDB')
+  const other = (await desktop('status', { employeeId: colleagueId })).status.container
+  assert.match(other, /^runorgs-[a-f0-9]{32}$/)
+  assert.notEqual(other, name)
+  assert.equal(docker('volume', 'ls', '-q', '--filter', 'name=' + other), '')
+  assert.equal(docker('ps', '-aq', '--filter', 'name=^/' + other + '$'), '')
+  colleague = other
+  await verifyProfile(colleagueId, colleague, true)
+  console.log('PASS  Same origin and Firefox profile name on a second employee shared no cookie or site storage')
   child.kill('SIGTERM')
   const [code] = await done
   assert.equal(code, 0)
@@ -183,10 +231,11 @@ try {
     child.kill('SIGTERM')
     await done
   }
-  if (name && /^runorgs-[a-f0-9]{32}$/.test(name)) {
-    if (docker('ps', '-aq', '--filter', 'name=^/' + name + '$')) docker('rm', '-f', name)
-    for (const volume of docker('volume', 'ls', '-q', '--filter', 'name=' + name).split('\n'))
-      if (volume === name || volume.startsWith(name + '-point-')) docker('volume', 'rm', volume)
+  for (const container of [name, colleague]) {
+    if (!container || !/^runorgs-[a-f0-9]{32}$/.test(container)) continue
+    if (docker('ps', '-aq', '--filter', 'name=^/' + container + '$')) docker('rm', '-f', container)
+    for (const volume of docker('volume', 'ls', '-q', '--filter', 'name=' + container).split('\n'))
+      if (volume === container || volume.startsWith(container + '-point-')) docker('volume', 'rm', volume)
   }
   rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
 }

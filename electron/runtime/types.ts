@@ -58,12 +58,14 @@ export type LiveJob = {
   depends?: string
   artifact?: { name: string; text: string }
   desktop?: {
-    stage: 'assigned' | 'research' | 'review' | 'returned' | 'shared' | 'opened' | 'document' | 'saved'
+    stage:
+      'assigned' | 'research' | 'review' | 'returned' | 'shared' | 'opened' | 'document' | 'saved' | 'application'
     id?: string
     name?: string
     recipient?: string
     note?: string
     revision?: string
+    interrupted?: boolean
   }
   model?: string
   runtime?: RuntimeId
@@ -161,6 +163,7 @@ export const methods = [
   'config',
   'configure',
   'models',
+  'workstationHost',
   'inheritProvider',
   'disconnect',
   'oauth',

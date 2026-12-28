@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Coordinator } from './coordinator'
 import type { ExecutionOrg } from './types'
 import type { HermesInput } from './hermes'
+import type { DesktopContext, SoftwareReply, SoftwareRun } from './actions'
 
 // Exercise the real database, leases, policy and scheduler. Only the model,
 // browser and changing host resource measurements are replaced.
@@ -726,6 +727,224 @@ describe('typed employee computer operations', () => {
     org.settings.employeeDesktop = true
     owner = new Coordinator(root, browser, run, () => route, adapter)
     owner.sync([org])
+  })
+
+  describe('employee application requests', () => {
+    const base = {
+      action: 'application',
+      app: 'text-diff',
+      capability: 'text-compare',
+      reason: 'Compare the two versions.',
+      work: { op: 'launch' },
+    }
+    const transform = {
+      ...base,
+      capability: 'csv-transform',
+      app: 'structured-data',
+      work: {
+        op: 'transformCsv',
+        input: 'Documents/Sales.csv',
+        output: 'Documents/Total.csv',
+        group: 'Area',
+        column: 'Sales',
+      },
+    }
+    const build = {
+      ...base,
+      capability: 'typescript-build',
+      app: 'typescript',
+      work: { op: 'buildTypeScript', project: 'example', source: 'const value: string = "test"' },
+    }
+    const submit = async (payload: unknown = base, employeeId = 'chief') => {
+      const id = owner.enqueue({ ...request(employeeId), desktop: true })
+      await reply(JSON.stringify(payload))
+      return id
+    }
+    const choose = (app = 'text-diff', remember = false) =>
+      owner.decision({ ...decision(), software: { app, remember } })
+    const command = vi.fn<SoftwareRun>()
+    let installed: boolean, healthy: boolean, version: string
+    const leased = async <T>(ctx: DesktopContext, _kind: string, execute: (run: SoftwareRun) => Promise<T>) => {
+      expect(ctx.orgId).toBe(org.id)
+      expect(job(ctx.taskId).employeeId).toBe(ctx.employeeId)
+      return execute(command)
+    }
+    beforeEach(async () => {
+      await owner.close()
+      installed = false
+      healthy = true
+      version = '1.0.0'
+      command.mockReset().mockImplementation(async (q): Promise<SoftwareReply> => {
+        if (q.op === 'apps')
+          return {
+            apps: ['editor', 'typescript', 'python', 'node', 'text-diff', 'structured-data', 'image-tools'].map(
+              (id) => {
+                const optional = ['text-diff', 'structured-data', 'image-tools'].includes(id)
+                return {
+                  id,
+                  name: id,
+                  version: id === 'typescript' ? '5.9.3' : version,
+                  publisher: 'RunOrgs',
+                  size: 100,
+                  optional,
+                  installed: !optional || installed,
+                  ready: !optional || (installed && healthy),
+                }
+              },
+            ),
+          }
+        if (q.op === 'installApp') installed = true
+        if (q.op === 'transformCsv') return { path: q.output, count: 3 }
+        if (q.op === 'buildTypeScript') return { path: 'Projects/' + q.project + '/dist/index.html' }
+        return {}
+      })
+      owner = new Coordinator(root, browser, run, () => route, { ...adapter, withSoftware: leased })
+      owner.sync([org])
+    })
+
+    it('resumes the exact approved task after restart, verifies installation and never repeats inference', async () => {
+      const id = await submit(transform)
+      expect(job(id).status).toBe('waiting')
+      expect(command.mock.calls.map(([q]) => q.op)).toEqual(['apps'])
+      const review = decision()
+      await owner.close()
+      owner = new Coordinator(root, browser, run, () => route, { ...adapter, withSoftware: leased })
+      await expect(choose('typescript')).rejects.toThrow(/reviewed/)
+      await choose('structured-data')
+      await setImmediate()
+      expect(job(id)).toMatchObject({
+        status: 'completed',
+        attempt: 1,
+        desktop: { stage: 'application', id: transform.work.output },
+      })
+      expect(run).toHaveBeenCalledTimes(1)
+      expect(command.mock.calls.map(([q]) => q.op)).toEqual(['apps', 'apps', 'installApp', 'apps', 'transformCsv'])
+      expect(command).toHaveBeenLastCalledWith(transform.work)
+      await expect(
+        owner.decision({ ...review, software: { app: 'structured-data', remember: false } }),
+      ).rejects.toThrow()
+    })
+
+    it('runs only a reviewed TypeScript project and never accepts package scripts or shell arguments', async () => {
+      for (const work of [
+        { ...build.work, project: '../../outside' },
+        { ...build.work, script: 'execute' },
+        { ...build.work, inspect: true },
+      ])
+        expect(job(await submit({ ...build, work })).status).toBe('failed')
+      expect(command).not.toHaveBeenCalled()
+      const id = await submit(build)
+      await choose('typescript')
+      await setImmediate()
+      expect(job(id).status).toBe('completed')
+      expect(command).toHaveBeenLastCalledWith(build.work)
+      expect(command.mock.calls.some(([q]) => q.op === 'installApp')).toBe(false)
+    })
+
+    it.each([true, false])(
+      'never acts on a plan from before owner control (still controlled %s)',
+      async (held) => {
+        installed = true
+        run.mockImplementationOnce(async () => {
+          blocked = held
+          if (!held) owner.desktopReturned(org.id, 'chief')
+          return response(JSON.stringify(base))
+        })
+        const id = owner.enqueue({ ...request(), desktop: true })
+        await advance()
+        expect(job(id)).toMatchObject({ status: 'queued', desktop: { interrupted: true } })
+        expect(command).not.toHaveBeenCalled()
+        if (held) {
+          await advance()
+          expect(run).toHaveBeenCalledTimes(1)
+          blocked = false
+          owner.desktopReturned(org.id, 'chief')
+        }
+        await reply(JSON.stringify(base))
+        expect(run.mock.calls[1][0].prompt).toContain('owner took control')
+        expect(job(id).status).toBe('waiting')
+        expect(command.mock.calls.map(([q]) => q.op)).toEqual(['apps'])
+        await owner.decision(decision('decline'))
+        expect(job(id).status).toBe('cancelled')
+      },
+    )
+
+    it('lets the owner substitute an installed compatible tool without authorizing installation', async () => {
+      const id = await submit({ ...base, capability: 'text-view' })
+      await expect(choose('editor', true)).rejects.toThrow(/reviewed/)
+      await choose('editor')
+      await setImmediate()
+      expect(command).toHaveBeenLastCalledWith({ op: 'app', app: 'editor' })
+      expect(job(id).status).toBe('completed')
+      expect(
+        snapshot().events.some(
+          (event) => event.taskId === id && event.detail === 'Selected Mousepad 1.0.0 · Use · This task only',
+        ),
+      ).toBe(true)
+      expect(installed).toBe(false)
+    })
+
+    it('scopes remembered permission to one employee, app, capability, version and week', async () => {
+      await submit()
+      await choose('text-diff', true)
+      await setImmediate()
+      installed = false
+      expect(job(await submit()).status).toBe('completed')
+      installed = false
+      for (const [payload, employee] of [
+        [base, 'analyst'],
+        [{ ...base, capability: 'text-view' }, 'chief'],
+        [{ ...base, app: 'image-tools', capability: 'image-edit' }, 'chief'],
+      ] as const) {
+        expect(job(await submit(payload, employee)).status).toBe('waiting')
+        await owner.decision(decision('decline'))
+      }
+      version = '2.0'
+      expect(job(await submit()).status).toBe('failed')
+      version = '1.0.0'
+      vi.setSystemTime(monday + 8 * 86400000)
+      expect(job(await submit()).status).toBe('waiting')
+      expect(installed).toBe(false)
+    })
+
+    it('rejects conflicting capabilities, unknown software and invalid file targets before waking', async () => {
+      for (const p of [
+        { ...base, app: 'terminal' },
+        { ...base, app: 'image-tools' },
+        { ...base, command: 'install' },
+        { ...transform, work: { ...transform.work, output: transform.work.input } },
+        { ...transform, work: { ...transform.work, input: 'Documents/../Secret.csv' } },
+      ])
+        expect(job(await submit(p)).status).toBe('failed')
+      expect(job(await propose(JSON.stringify(base))).status).toBe('failed')
+      expect(command).not.toHaveBeenCalled()
+    })
+
+    it('does not continue after takeover, a revoked file permission, changed version or failed verification', async () => {
+      const first = await submit()
+      blocked = true
+      await expect(choose()).rejects.toThrow(/paused/)
+      blocked = false
+      org.employees[0].permissions = { files: false }
+      owner.sync([org])
+      await expect(choose()).rejects.toThrow(/expired/)
+      expect(job(first).status).toBe('cancelled')
+      org.employees[0].permissions = { files: true }
+      owner.sync([org])
+      const second = await submit()
+      version = '2.0'
+      await choose()
+      await setImmediate()
+      expect(job(second).error).toMatch(/compatible/)
+      expect(installed).toBe(false)
+      version = '1.0.0'
+      const third = await submit()
+      healthy = false
+      await choose()
+      await setImmediate()
+      expect(job(third).error).toMatch(/verification failed/)
+      expect(command.mock.calls.some(([q]) => q.op === 'app')).toBe(false)
+    })
   })
 
   it('requires owner review for an exact host and after clearing the company list', async () => {

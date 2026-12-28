@@ -198,3 +198,62 @@ it('rejects arbitrary backends or host-like paths as computer IDs', () => {
   expect(runtimeArgs('io.containerd.kata.v2')).toEqual(['--runtime', 'io.containerd.kata.v2'])
   expect(() => runtimeArgs('custom')).toThrow()
 })
+
+it('keeps the live session and reservations when telemetry briefly fails', async () => {
+  await wake()
+  devices[0].stats.mockRejectedValueOnce(Error('temporary timeout'))
+  await tick(5001)
+  const stale = await status()
+  expect(stale.reason).toMatch(/Measurements unavailable/)
+  expect(stale.running).toBe(true)
+  expect(stale.resources?.company.active).toBe(1)
+  expect(devices[0].stop).not.toHaveBeenCalled()
+  await tick(5001)
+  expect((await status()).reason).toBeUndefined()
+})
+it('honors unsaved work and a viewer even after the idle threshold', async () => {
+  const canSleep = vi.fn(async () => false)
+  Object.assign(devices[0], { canSleep })
+  await request({ op: 'configure', hardware: { ...(await status()).hardware, idleMinutes: 1 } })
+  await wake()
+  await tick(66000)
+  expect(canSleep).toHaveBeenCalled()
+  expect(devices[0].stop).not.toHaveBeenCalled()
+  await request({ op: 'frame', width: 800 })
+  canSleep.mockResolvedValue(true)
+  await tick(10000)
+  expect((await status()).running).toBe(true)
+  await tick(6000)
+  expect(await status()).toMatchObject({ running: false, sleeping: true })
+})
+it('rejects old revisions and unsupported changes without switching a working computer', async () => {
+  const desired = {
+    profile: 'custom' as const,
+    environment: 'runorgs' as const,
+    apps: ['editor'],
+    cpu: 1,
+    memory: 1536,
+  }
+  const plan = (await request({ op: 'applyPlan', desired, revision: 0 })).status
+  expect(plan.plan?.resolved?.environment).toBe('runorgs')
+  await expect(request({ op: 'applyPlan', desired, revision: 0 })).rejects.toThrow(/Refresh/)
+  await expect(
+    request({ op: 'applyPlan', desired: { ...desired, apps: ['unknown'] }, revision: 1 }),
+  ).rejects.toThrow()
+  expect((await status()).plan).toEqual(plan.plan)
+  expect(devices[0].provision).not.toHaveBeenCalled()
+})
+it('never treats a requested network as authorization and applies revocation to a live computer', async () => {
+  const setNetwork = vi.fn(async (_policies: unknown) => {})
+  Object.assign(devices[0], { setNetwork })
+  const policy = { mode: 'standard' as const, approved: [], blocked: [] }
+  await request({ op: 'applyPlan', revision: 0, desired: { profile: 'automatic', network: policy } })
+  await wake()
+  expect(setNetwork).toHaveBeenLastCalledWith([expect.objectContaining({ mode: 'offline' }), policy])
+  await request({ op: 'network', scope: 'company', policy })
+  expect(setNetwork).toHaveBeenLastCalledWith([policy, policy])
+  org.employees[0].permissions = { browse: false }
+  controller.sync([org])
+  manager.sync([org])
+  expect(setNetwork).toHaveBeenLastCalledWith([expect.objectContaining({ mode: 'offline' })])
+})
