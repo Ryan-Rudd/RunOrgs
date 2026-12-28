@@ -273,6 +273,29 @@ export function evaluate(
       issues.push('Invalid JSON report. Check field types and delimiters, and remove any Markdown wrapper.')
     }
   }
+  if (
+    a.depth >= 2 &&
+    !a.structuredReport &&
+    /\b(?:migrat\w+|recover\w*|restore\w*|cutover|import\w*|transfer\w*|reconcil\w*)\b/i.test(output) &&
+    output
+      .split(/(?<=[.!?])\s+|\n/)
+      .some(
+        (line) =>
+          /\b(?:allow\w*|accept\w*|threshold|toler\w*|trigger\w*|up to|more than|less than|exceed\w*)\b|[><≤≥]/i.test(
+            line,
+          ) &&
+          /\b(?:data (?:integrity )?loss|lost (?:records?|rows?|files?)|(?:missing|unreconciled|corrupt\w*) (?:records?|rows?|files?))\b/i.test(
+            line,
+          ) &&
+          Array.from(line.matchAll(/(\d+(?:\.\d+)?)\s*%/g)).some(
+            (m) => Number(m[1]) > 0 && !(original + ' ' + context).includes(m[0]),
+          ) &&
+          !/\b(?:reject|unacceptable|never|no tolerance|cannot allow|do not accept)\b/i.test(line),
+      )
+  )
+    issues.push(
+      'Do not invent a data loss tolerance. Reconcile records, investigate every discrepancy and verify rollback before cutover.',
+    )
   const expected = a.calculations[0]?.match(/Revenue parity requires (-?[\d.]+)%/)?.[1]
   if (expected)
     check(
@@ -300,6 +323,47 @@ export function evaluate(
       ))
   )
     issues.push('Respect the owner’s settled scope and revise the implementation plan.')
+  // Apply these checks only to an open strategic choice. A narrow spec, an
+  // accepted decision or a one-line reply has no competing options to defend.
+  if (
+    a.specificity &&
+    a.depth >= 3 &&
+    !a.decided &&
+    !a.structuredReport &&
+    !a.site &&
+    (!a.maxWords || a.maxWords > 90)
+  ) {
+    if (
+      a.business &&
+      /\b(?:zero (?:human )?(?:error|risk|downtime)|eliminates? all \w+|guaranteed (?:accuracy|results|savings|compliance))\b/i.test(
+        output,
+      ) &&
+      !/\b(?:avoid|unsupported|unverified|cannot|no guarantee|impossible)\b.{0,40}\b(?:zero|guaranteed)\b/i.test(
+        output,
+      )
+    )
+      issues.push('Remove absolute performance guarantees. Test the failure case and describe the fallback.')
+    if (
+      a.judgment.decision === 'market' &&
+      (!/\b(?:bypass|circumvent\w*|off[- ]platform|disintermediat\w*|directly|go direct)\b/i.test(output) ||
+        !/\b(?:commission\w*|take rate|margin|fees?|contribution|per match|per transaction|net of|net revenue)\b/i.test(
+          output,
+        ))
+    )
+      issues.push(
+        'Explain why both sides would stay after an introduction. Test the fee left per completed match after acquisition, support and disputes.',
+      )
+    if (
+      a.judgment.decision === 'replacement' &&
+      (!/\b(?:migration|migrate|switch\w*|retrain\w*|lock.in|data portability)\b/i.test(output) ||
+        !/\b(?:distribution|partner\w*|bundl\w*|channel\w*|reseller\w*|acquisition|procurement|reach|direct sales)\b/i.test(
+          output,
+        ))
+    )
+      issues.push(
+        'Explain a reason buyers would stay, a specific route to reach them and how migration risk changes the first workflow.',
+      )
+  }
   const key = rubricFor(a.domain, original)
   const rubric = a.depth >= 3 ? rubrics[key] : []
   let total = 0,

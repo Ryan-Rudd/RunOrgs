@@ -197,7 +197,7 @@ it('counts a revision against the same daily limit and keeps both drafts for rev
   expect(c.health().calls).toBe(1)
   c.ledger.set('limits', { maxWorkers: 1, dailyLimit: 5 })
   answer(
-    'First interview buyer and supplier. Test demand and pricing by matching one paying pilot in a week. Stop if customer retention or cost risks outweigh revenue. Evidence is missing. Compare the alternative of a direct offer through a partner.',
+    'First interview buyer and supplier. Test demand and pricing by matching one paying pilot in a week. Check bypass risk and net fees per match after support. Stop if customer retention or cost risks outweigh revenue. Evidence is missing. Compare the alternative of a direct offer through a partner.',
   )
   await advance()
   expect(c.health()).toMatchObject({ calls: 2, tokens: 24 })
@@ -518,4 +518,86 @@ it('carries suitable references, comparison options and role standards into a bo
   expect(narrow.depth).toBe(1)
   expect(narrow.experience).toHaveLength(0)
   expect(narrow.judgment.options).toHaveLength(0)
+})
+
+it('challenges unsupported guarantees separately from a viable buyer test', () => {
+  const text = 'Start a business offering managed services to independent hotels.'
+  const a = compileAssignment({ text, role: 'CEO' })
+  expect(evaluate(a, 'We provide guaranteed results with zero risk.', text, []).issues.join(' ')).toContain(
+    'absolute performance',
+  )
+})
+it('checks commercial dependencies for matching and displacement proposals', () => {
+  for (const [text, defect, example] of [
+    [
+      'I want to start a marketplace for equipment hire.',
+      'stay after an introduction',
+      'Check bypass by comparing the fee per transaction with the cost of handling a dispute.',
+    ],
+    [
+      'Build software to compete with an incumbent warehouse platform.',
+      'buyers would stay',
+      'Ask a reseller partner for a side-by-side trial to reduce migration risk.',
+    ],
+  ]) {
+    const a = compileAssignment({ text, role: 'CEO' })
+    expect(evaluate(a, 'Build a dashboard with a customer view.', text, []).issues.join(' ')).toContain(defect)
+    expect(evaluate(a, example, text, []).issues.join(' ')).not.toContain(defect)
+    expect(
+      evaluate(compileAssignment({ text, role: 'CEO', specificity: false }), example, text, []).issues.join(' '),
+    ).not.toContain(defect)
+  }
+})
+it('separates an unsupported forecast from a measured price experiment', () => {
+  const report = financialReport(financialInputs('Should we drop our subscription from $135 to $95?'))
+  const result = withFigures(
+    report,
+    'Waiting risks permanent loss of profitability.\nThis move cannot be reversed.\nVerify whether fulfillment differs by cohort.',
+  )
+  expect(result).not.toMatch(/permanent|cannot be reversed/)
+  expect(result).toContain('churn')
+  expect(result).toContain('Verify whether')
+  expect(withFigures(priceBridge(2800, 1800, 1900).lines, '')).toContain('unprofitable')
+})
+
+it('flags unsourced loss tolerances without treating every performance target as data loss', () => {
+  const text = 'Plan the migration of our dispatch records to a new vendor.'
+  const a = compileAssignment({ text, role: 'CTO' })
+  const review = (draft: string) => evaluate(a, draft, text, []).issues.join(' ')
+  expect(review('Check recovery before cutover. Allow up to 0.5% missing records.')).toContain('loss tolerance')
+  expect(review('For migration, reject 2% data loss as unacceptable.')).not.toContain('loss tolerance')
+  expect(review('Reconcile all rows before cutover. Target 15% faster dispatch.')).not.toContain('loss tolerance')
+})
+
+it('stores an unverified business assumption privately across restart and never promotes the answer', async () => {
+  const id = enqueue('Start a marketplace for buyers and sellers of restaurant equipment.')
+  answer('Model-only name UnverifiedWidgets. Measure bypass and fees per match after support.')
+  await advance()
+  const record = memory({ action: 'list' }).records.find((r) => r.originJobId === id)!
+  expect(record).toMatchObject({
+    author: 'planning',
+    scope: 'conversation',
+    target: 'thread',
+    kind: 'assumption',
+    status: 'pending',
+  })
+  expect(record.text).toContain('repeat trades')
+  expect(record.text).not.toContain('UnverifiedWidgets')
+  await c.close()
+  c = open()
+  c.sync([o])
+  const match = (thread: string) =>
+    c.intelligence.memory
+      .retrieve(o, o.employees[0], 'restaurant equipment marketplace', thread)
+      .records.some((r) => r.id === record.id)
+  expect(match('thread')).toBe(false)
+  memory({ action: 'approve', id: record.id, expectedVersion: record.version })
+  expect(match('thread')).toBe(true)
+  expect(match('private')).toBe(false)
+  o.settings.intelligenceLearning = false
+  c.sync([o])
+  answer('Ask a buyer for a paid pilot before expanding.')
+  const other = enqueue('Start a business selling specialty garden supplies.')
+  await advance()
+  expect(memory({ action: 'list' }).records.some((r) => r.originJobId === other)).toBe(false)
 })

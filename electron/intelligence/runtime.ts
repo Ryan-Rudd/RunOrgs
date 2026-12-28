@@ -96,10 +96,24 @@ export class IntelligenceRuntime extends AssignmentArchive {
       fingerprint: context ? hash(context) : undefined,
     }
   }
-  learn(o: ExecutionOrg, e: Employee, j: LiveJob, read?: { url: string; text: string }) {
+  learn(o: ExecutionOrg, e: Employee, j: LiveJob, read?: { url: string; text: string }, assignment?: Assignment) {
     if (!active(o)) return
     try {
       const suggestion = read ? this.memory.capture(o, e, j, read) : this.memory.observe(o, e, j)
+      if (
+        !suggestion &&
+        !read &&
+        assignment?.business &&
+        !assignment.site &&
+        assignment.depth >= 3 &&
+        !assignment.decided &&
+        !assignment.structuredReport &&
+        assignment.judgment.options.length &&
+        redact(j.text) === j.text &&
+        this.memory.proposeAssumption(o, e, j, assignment.judgment.decision)
+      ) {
+        this.ledger.log(j.orgId, 'Learning', 'Proposed an unverified assumption for owner review.', j)
+      }
       if (suggestion) this.ledger.log(j.orgId, 'Learning', 'Proposed ' + suggestion.kind + ' for owner review.', j)
     } catch {
       this.ledger.log(j.orgId, 'Learning', 'Could not save the suggestion. Review company intelligence.', j)
@@ -313,6 +327,9 @@ export class IntelligenceRuntime extends AssignmentArchive {
     if (financialReport(a.calculations).length)
       system +=
         '\nRunOrgs will display the supplied calculations. Give only concise qualitative advice in plain paragraphs. Omit numbers, formulas, headings and additional calculations. Identify the next decision, what to test and the guardrail.'
+    if (a.business && !render && !j.desktop && a.depth >= 3 && !a.structuredReport && a.judgment.options.length)
+      system +=
+        '\nUse relative deadlines from approval. Distinguish a workflow test from willingness to pay. Name the person who controls spend and the commitment you will request.'
     if (a.business && !render && !j.desktop && a.tools.length) {
       system +=
         '\nOffer one specific first customer workflow, then name who will test it and what evidence would stop the project. Label any invented numbers as proposed targets. Keep real-world claims tied to supplied evidence. Avoid regulatory conclusions or claims of compliance. Identify items for qualified review.'
@@ -331,7 +348,10 @@ export class IntelligenceRuntime extends AssignmentArchive {
       if (a.questions.length)
         system += '\nAsk at most two material unanswered questions at the end, only if needed.'
     }
-    if (!j.desktop && !render && a.domain === 'software' && (a.decided || a.depth === 4)) {
+    if (!j.desktop && !render && a.judgment.decision === 'replacement') {
+      system +=
+        '\nLead with switching barriers and access to buyers. Choose a first workflow that avoids a full migration. Specify how an authorized export, reconciliation and rollback would work before engineering a replacement. Stop for any unexplained discrepancy. Do not invent acceptable data loss or customer performance thresholds.'
+    } else if (!j.desktop && !render && a.domain === 'software' && (a.decided || a.depth === 4)) {
       system +=
         '\nWrite the product specification and implementation brief now. Cover the end user and existing workflow, inputs, data rights, interfaces, failure behavior, tests and phased delivery. Access constraints apply to deployment, not to writing the specification.'
       if (a.fullDelivery)

@@ -1,10 +1,11 @@
-import { signals, type Signals, type AdviceInput } from './signals'
+import { signals, type Signals, type AdviceInput, type Need } from './signals'
 import { gates, rank, recommendation, type Option } from './strategies'
 
 export type { AdviceInput, Option }
 export type Advice = {
   guidance: string[]
   options: Option[]
+  decision?: Need
   recommendation?: string
   challenge?: string
 }
@@ -146,6 +147,7 @@ export function advise(input: AdviceInput): Advice {
   return {
     guidance: [...new Set(guidance)].slice(0, input.depth === 2 ? 3 : 6),
     options,
+    ...(options.length ? { decision: s.need } : {}),
     ...(suggestion ? { recommendation: suggestion } : {}),
     ...(challenge ? { challenge } : {}),
   }

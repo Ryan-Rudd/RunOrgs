@@ -304,7 +304,7 @@ export class IntelligenceMemory {
   private propose(
     org: ExecutionOrg,
     job: LiveJob,
-    author: 'feedback' | 'research',
+    author: 'feedback' | 'research' | 'planning',
     input: MemoryInput,
   ): MemoryRecord | undefined {
     const parsed = inputSchema.safeParse(input)
@@ -341,6 +341,41 @@ export class IntelligenceMemory {
       }
       this.append(org.id, row, 'propose')
       return project(row, now)
+    })
+  }
+
+  // A plan proposes a question for the owner. Model prose, retrieved records and
+  // source claims never become the basis for a new company fact here.
+  proposeAssumption(org: ExecutionOrg, employee: Employee, job: LiveJob, decision: string | undefined) {
+    if (
+      !this.canLearn(org, employee, job) ||
+      job.status !== 'completed' ||
+      job.source !== 'owner' ||
+      !job.conversationId ||
+      job.depends ||
+      job.desktop ||
+      job.text.length > 500
+    )
+      return
+    const topic = job.text.replace(/\s+/g, ' ').trim()
+    const hypothesis =
+      decision === 'market'
+        ? 'Both sides will keep transacting through the service after an introduction. Measure repeat trades and the fee left after support and disputes before building checkout.'
+        : decision === 'replacement'
+          ? 'A buyer will adopt a single workflow before a full switch. Test an authorized export and rollback alongside the incumbent before funding a migration.'
+          : decision === 'supply'
+            ? 'A recurring order can cover freight, returns and support. Validate the exact item, supplier terms and delivery deadline against a recent requisition before stocking it.'
+            : 'A buyer will commit to a paid trial of the proposed offer. Identify who controls the budget and ask for a dated decision. Record declines separately from product failures.'
+    return this.propose(org, job, 'planning', {
+      kind: 'assumption',
+      scope: 'conversation',
+      target: job.conversationId,
+      category: 'strategy',
+      source: 'Planning question from owner request',
+      title: 'Test before investing · ' + topic.slice(0, 95),
+      text: 'Unverified assumption for “' + topic + '” — ' + hypothesis,
+      impact:
+        'A working demonstration alone does not justify expansion. Review commitments, collected revenue and contribution separately.',
     })
   }
 

@@ -143,7 +143,7 @@ export const savedSchema = fields
     version,
     created: timestamp,
     updated: timestamp,
-    author: z.enum(['owner', 'feedback', 'research']),
+    author: z.enum(['owner', 'feedback', 'research', 'planning']),
     originJobId: identifier.optional(),
     status: z.enum(['pending', 'approved', 'revoked']),
   })

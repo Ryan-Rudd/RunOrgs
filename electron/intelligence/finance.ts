@@ -143,6 +143,13 @@ export function withFigures(report: string[], draft: string) {
     .filter(
       (s) =>
         s.length > 20 &&
+        (bridge ||
+          (/^(?:compare|check|review|ask|measure|segment|test|track|monitor|hold|limit|estimate|collect|request|verify|inspect|avoid|stop)\b/i.test(
+            s,
+          ) &&
+            !/\b(?:always|never|permanent\w*|irreversible|guarantee\w*|cannot be reversed|will|certainly|already)\b/i.test(
+              s,
+            ))) &&
         (!bridge ||
           (/^(?:compare|inspect|review|test|verify|check|ask|break down|reconcile|collect|validate|request|measure|segment)\b/i.test(
             s,
@@ -154,11 +161,23 @@ export function withFigures(report: string[], draft: string) {
           s,
         ),
     )
+  const parity = report[0].startsWith('Revenue')
+  if (parity) {
+    const action = report.some((line) => line.includes('non-positive'))
+      ? 'A larger unprofitable cohort can deepen losses. Verify marginal service costs before expanding exposure.'
+      : 'Test on comparable new prospects before broadening the offer. Track paid conversion, churn and acquisition costs over the same period. Stop if contribution per eligible prospect falls after support and acquisition. Check existing accounts separately for migration losses.'
+    const inquiry = prose.find((s) => /^(?:request|ask|verify|collect|inspect)\b/i.test(s))
+    return [
+      '**Calculated from supplied inputs**',
+      ...report,
+      '**Next steps**',
+      action,
+      ...(inquiry ? [inquiry] : []),
+    ].join('\n\n')
+  }
   const next = prose.length
     ? prose.slice(0, 5).join('\n\n')
-    : report[0].startsWith('Revenue')
-      ? 'Compare new and existing customers separately. Test the price on a limited cohort and stop if contribution per eligible visitor falls. Check retention before extending the offer.'
-      : 'Compare changes in item mix, supplier invoices and acquisition costs before attributing the change to a particular cause.'
+    : 'Compare changes in item mix, supplier invoices and acquisition costs before attributing the change to a particular cause.'
   return ['**Calculated from supplied inputs**', ...report, '**Next steps**', next].join('\n\n')
 }
 

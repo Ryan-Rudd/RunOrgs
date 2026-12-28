@@ -947,7 +947,13 @@ export class Coordinator {
       this.ledger.atomic(() => {
         j.status = 'completed'
         if (action) this.propose(j, action)
-        this.intelligence.learn(latest.o, latest.e, j)
+        this.intelligence.learn(
+          latest.o,
+          latest.e,
+          j,
+          undefined,
+          action || plan.clarification ? undefined : plan.assignment,
+        )
         this.finish(j)
         this.ledger.write(
           j,

@@ -98,7 +98,7 @@ export type MemoryInput = {
 export type MemoryRecord = MemoryInput & {
   id: string
   version: number
-  author: 'owner' | 'feedback' | 'research'
+  author: 'owner' | 'feedback' | 'research' | 'planning'
   created: number
   updated: number
   status: 'pending' | 'approved' | 'revoked' | 'expired'

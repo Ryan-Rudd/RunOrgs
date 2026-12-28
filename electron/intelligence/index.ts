@@ -301,6 +301,19 @@ export function compileAssignment(raw: AssignmentInput) {
   // Remove implementation/verification demands that require absent tools.
   const proposal =
     depth >= 3 && !tools.length && !site && (business || (domain === 'software' && (decided || depth === 4)))
+  const judgment = advise({
+    text,
+    role,
+    domain,
+    stage,
+    context,
+    decided: ownerChose,
+    business,
+    depth: exact ? 1 : depth,
+    principles: selected.map((p) => p.name),
+    alternatives: input.alternatives !== false && !short && !ownerChose,
+  })
+  const competition = judgment.decision === 'replacement'
   const order = [
     'RunOrgs Intelligence · Write the requested proposal directly. Use present tense for evidence and future tense for proposed work. You can specify concrete future actions and success targets without executing them.',
     ...(intent.plainLanguage
@@ -315,17 +328,21 @@ export function compileAssignment(raw: AssignmentInput) {
       : []),
     ...(business
       ? [
-          'Open with one distinctive first offer for a reachable buyer. Describe the buyer’s current workaround and why they might switch.',
+          'Propose one buyer and an untested workaround. For any behavior, timing, savings or reliability you cannot verify, ask how to measure it. Give no invented benchmarks or assurances. Require a purchase signal separate from technical success.',
           'Give a sequenced operating plan with a responsible role, deadline, deliverable and dependency at each step. Design a low-cost demand test with a proposed threshold, cost ceiling, stop rule and next decision.',
           'Describe distribution and contribution economics. Separate customer hypotheses from inspected observations.',
         ]
       : []),
-    ...(domain === 'software' || intent.domains.includes('software')
+    ...(competition
       ? [
-          'Write a product specification for a real implementation team. Include a user story, workflow, required fields and data rights. Specify components, interfaces, failure handling and acceptance tests.' +
-            (ownerChose ? '' : ' Propose a way to validate commercial value.'),
+          'Start with why buyers would refuse the switch. Compare acquisition via an incumbent partner with a direct route. Explain how data, training and distribution change the first product. Propose a reversible side-by-side trial with an exit path. Ask which incumbent and workflow before inventing implementation details.',
         ]
-      : []),
+      : domain === 'software' || intent.domains.includes('software')
+        ? [
+            'Write a product specification for a real implementation team. Include a user story, workflow, required fields and data rights. Specify components, interfaces, failure handling and acceptance tests.' +
+              (ownerChose ? '' : ' Propose a way to validate commercial value.'),
+          ]
+        : []),
     ...special,
     ...selected.slice(0, 3).map((p) => p.name + ' — ' + p.procedure[0]),
     ...checks.slice(0, 2),
@@ -333,18 +350,6 @@ export function compileAssignment(raw: AssignmentInput) {
       ? 'Keep unresolved implementation details distinct from the approved decision. Mark proposed work as pending.'
       : 'Use information gaps to design tests. Ask one question that changes the decision. Leave research, testing and customer commitments explicitly pending unless evidenced.',
   ]
-  const judgment = advise({
-    text,
-    role,
-    domain,
-    stage,
-    context,
-    decided: ownerChose,
-    business,
-    depth: exact ? 1 : depth,
-    principles: selected.map((p) => p.name),
-    alternatives: input.alternatives !== false && !short && !ownerChose,
-  })
   const experience =
     input.examples === false || depth < 2 || exact || short
       ? []
