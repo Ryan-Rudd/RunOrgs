@@ -1,10 +1,14 @@
 import { useState } from 'react'
-import { useOrg } from '../../store'
+import { open, useOrg } from '../../store'
 import { usesHermes } from '../../operations/execution'
-import { useLiveJobs } from '../../runtime/client'
+import { runtimeCall } from '../../runtime/client'
 import { Editor, type Draft } from '../../intelligence/Editor'
 import { useRecords } from '../../intelligence/data'
-import { at, pct, statement, usd } from './analysis'
+import { at, display, pct, statement, usd } from './analysis'
+import type { BudgetStatus } from '../../../electron/runtime/budget'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { displayText } from '../../runtime/presentation'
+import { investigate, previousMonth } from './performance'
 import type { Entry } from './schema'
 
 const rates = [
@@ -23,25 +27,50 @@ function rate(value: number | undefined, total: number | undefined) {
 }
 export function Outcomes({ rows, period }: { rows: Entry[]; period: string }) {
   const org = useOrg()
-  const jobs = useLiveJobs(org.id)
+  const live = usesHermes(org)
+  const costs = useInfiniteQuery({
+    queryKey: ['assignment-costs', org.id],
+    enabled: live,
+    retry: false,
+    gcTime: 0,
+    initialPageParam: undefined as number | undefined,
+    queryFn: ({ pageParam }) =>
+      runtimeCall<BudgetStatus>('budget', { orgId: org.id, action: 'status', before: pageParam }),
+    getNextPageParam: (page) => page.next,
+  })
+  const charges = costs.data?.pages.flatMap((x) => x.rows) || []
   const [person, pick] = useState('')
   const employee = org.employees.find((x) => x.id === person)
   const journal = statement(
     rows.filter((x) => !person || x.employeeId === person),
     period,
   )
-  const selected = jobs.filter(
-    (j) => (!person || j.employeeId === person) && new Date(j.created).toISOString().slice(0, 7) === period,
+  const prior = previousMonth(period)
+  const current = investigate(org.id, org.tasks, person, period, rows, charges)
+  const earlier = investigate(org.id, org.tasks, person, prior, rows, charges)
+  const previous = statement(
+    rows.filter((x) => !person || x.employeeId === person),
+    prior,
   )
-  const finished = selected.filter((j) => j.status === 'completed')
-  const due = finished.filter((j) => j.deadline)
-  const onTime = due.filter((j) => j.updated <= j.deadline!)
-  const failures = selected.filter((j) => j.status === 'failed')
-  const retries = selected.filter((j) => j.attempt > 1)
+  const { items: selected, finished, dated: due, onTime, failures, review, repeated } = current
+  const cost = current.cost
   const m = journal.metrics
   const role = employee?.role || ''
   const coaching = [
-    ...(failures.length || retries.length
+    ...(review.length
+      ? [
+          'Review the flagged deliverables before counting them as accepted. Record the acceptance decision and any revisions against the assignment.',
+        ]
+      : []),
+    ...(repeated.length
+      ? [
+          'Reproduce the repeated error on a small task. Correct the source issue before running another full assignment.',
+        ]
+      : []),
+    ...(cost.unknown > 0
+      ? ['Reconcile unknown model charges before comparing delivery costs across cohorts.']
+      : []),
+    ...(failures.length
       ? [
           'Inspect the first failure and compare repeated attempts. Review permission, source quality and worker availability before changing training.',
         ]
@@ -94,29 +123,132 @@ export function Outcomes({ rows, period }: { rows: Entry[]; period: string }) {
           <div key={a}>
             <span>{label}</span>
             <strong>{rate(m.get(a), m.get(b))}</strong>
+            <small className="muted">
+              {m.get(a) ?? '—'} / {m.get(b) ?? '—'} · {prior}{' '}
+              {rate(previous.metrics.get(a), previous.metrics.get(b))}
+            </small>
           </div>
         ))}
       </div>
-      {selected.length > 0 && (
-        <>
-          <h3>Model assignments created in {period}</h3>
+      {live && (
+        <div className="fin-panel stack">
+          <div className="fin-heading">
+            <h3>Assignments created in {period}</h3>
+            <button className="btn" disabled={costs.isFetching} onClick={() => void costs.refetch()}>
+              Refresh costs
+            </button>
+          </div>
+          <p className="muted">
+            Completion includes work awaiting quality review. Deadline performance uses the last recorded update of
+            dated completions. Compare cohorts with similar time to finish.
+          </p>
           <div className="fin-line">
-            <span>Completed</span>
             <span>
-              {finished.length} of {selected.length}
+              Completed · {finished.length} of {selected.length}
             </span>
+            <strong>
+              {current.completion} · {prior} {earlier.completion}
+            </strong>
           </div>
           <div className="fin-line">
-            <span>Completed by deadline</span>
-            <span>{due.length ? onTime.length + ' of ' + due.length : 'No dated completions'}</span>
-          </div>
-          <div className="fin-line">
-            <span>Failed assignments / multiple dispatches</span>
             <span>
-              {failures.length} / {retries.length}
+              By deadline · {onTime.length} of {due.length} dated completions
             </span>
+            <strong>
+              {current.onTimeRate} · {prior} {earlier.onTimeRate}
+            </strong>
           </div>
-        </>
+          <div className="fin-line">
+            <span>Failures · {failures.length}</span>
+            <span>Needs review · {review.length}</span>
+          </div>
+          {repeated.map(([cause, count]) => (
+            <p key={cause} className="fin-warn">
+              {count} failures · {displayText(cause)}
+            </p>
+          ))}
+          {costs.error && <p role="alert">Model costs unavailable. {costs.error.message}</p>}
+          {costs.hasNextPage && (
+            <div className="fin-heading">
+              <span className="fin-warn">Partial dispatch history. Totals cover loaded records only.</span>
+              <button className="btn" disabled={costs.isFetching} onClick={() => void costs.fetchNextPage()}>
+                Load older dispatches
+              </button>
+            </div>
+          )}
+          {costs.data &&
+            (cost.dispatches ? (
+              <div className="stack">
+                <strong>Model costs for these assignments</strong>
+                <div className="fin-stats">
+                  <div>
+                    <span>Confirmed</span>
+                    <strong>{usd(cost.confirmed)}</strong>
+                  </div>
+                  <div>
+                    <span>Estimated</span>
+                    <strong>{usd(cost.estimated)}</strong>
+                  </div>
+                  <div>
+                    <span>Reserved</span>
+                    <strong>{usd(cost.reserved)}</strong>
+                  </div>
+                  <div>
+                    <span>Unknown</span>
+                    <strong>{cost.unknown}</strong>
+                  </div>
+                </div>
+                <p className="muted">
+                  {cost.dispatches} dispatches over these assignments’ lifetimes. Confirmed and estimated costs
+                  stay separate from journal expenses.
+                </p>
+              </div>
+            ) : (
+              <p className="muted">No matched model costs in the loaded history.</p>
+            ))}
+          {selected.map((x) => (
+            <details key={x.task.id}>
+              <summary>
+                {displayText(x.task.title)} · {x.review ? 'Needs review' : x.status}
+              </summary>
+              <p>
+                {org.employees.find((e) => e.id === x.task.employeeId)?.name || x.task.employeeId} ·{' '}
+                {x.onTime === undefined ? 'No dated completion' : x.onTime ? 'By deadline' : 'Past deadline'}
+              </p>
+              {x.error && <p>{displayText(x.error)}</p>}
+              {x.charges.map((d) => (
+                <div className="fin-line" key={d.attemptId}>
+                  <span>
+                    {d.provider} · {d.sourceReference || d.attemptId}
+                  </span>
+                  <strong>
+                    {d.measurement} ·{' '}
+                    {d.amountCents != null
+                      ? usd(d.amountCents)
+                      : d.boundCents
+                        ? usd(d.boundCents) + ' held'
+                        : 'No amount'}
+                  </strong>
+                </div>
+              ))}
+              {x.records.map((r) => (
+                <div className="fin-line" key={r.id}>
+                  <span>
+                    {at(r).slice(0, 10)} · {r.kind === 'expense' ? r.category + ' · ' + r.measurement : r.metric} ·{' '}
+                    {r.sourceReference}
+                  </span>
+                  <strong>{display(r)}</strong>
+                </div>
+              ))}
+              {!x.records.length && (
+                <p>No linked journal evidence. Record an observed outcome or review before judging quality.</p>
+              )}
+              <button className="btn" onClick={() => open('task', x.task.id)}>
+                Inspect assignment
+              </button>
+            </details>
+          ))}
+        </div>
       )}
       <div className="fin-line">
         <span>Confirmed journal expenses</span>

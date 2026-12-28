@@ -214,16 +214,30 @@
   }
 }
 .fin-scenario-grid {
- display:grid;
- grid-template-columns: 1.3fr repeat(3,minmax(0,1fr));
- align-items:center;
- gap:8px;
- text-align:right;
- font-size:13px;
+  display: grid;
+  grid-template-columns: 1.3fr repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 8px;
+  text-align: right;
+  font-size: 13px;
 }
-.fin-scenario-grid>span{text-align:left;color:var(--muted)}
-.fin-scenario-grid small{display:block;color:var(--muted);font-weight:400;margin-top:4px}
-@container finance (max-width:540px){
- .fin-scenario-grid{grid-template-columns:repeat(3,minmax(0,1fr));font-size:12px;text-align:left}
- .fin-scenario-grid>span{grid-column:1/-1}
+.fin-scenario-grid > span {
+  text-align: left;
+  color: var(--muted);
+}
+.fin-scenario-grid small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  margin-top: 4px;
+}
+@container finance (max-width:540px) {
+  .fin-scenario-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    font-size: 12px;
+    text-align: left;
+  }
+  .fin-scenario-grid > span {
+    grid-column: 1/-1;
+  }
 }

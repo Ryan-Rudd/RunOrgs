@@ -239,29 +239,63 @@ export function simulate(s: Statement, a: Assumptions) {
   }
 }
 
-export function projectMonth(s: Statement,a:Assumptions,lostSegment?:string,avoidDirect=false){
- const lost=lostSegment?s.segments.get(lostSegment):undefined
- if(lost && (lost.revenue<=0||lost.revenue>s.revenue))throw Error('Choose a customer or segment with positive net sales within the recorded total.')
- const source=lost?{...s,revenue:s.revenue-lost.revenue,direct:s.direct-(avoidDirect?lost.direct:0)}:s
- const base=simulate(source,a)
- const fixed=checked(BigInt(s.operating-s.variable)+BigInt(a.fixed)+BigInt(a.staff)*BigInt(a.perEmployee))
- const delivery=checked(BigInt(base.sales)-BigInt(base.profit)-BigInt(fixed))
- const cases=(['Downside','Base case','Upside'] as const).map((name,index)=>{
-  const variation=(index-1)*a.range
-  const sales=checked(BigInt(base.sales)+BigInt(ratio(base.sales,variation,100)))
-  const contribution=sales-delivery
-  const profit=checked(BigInt(contribution)-BigInt(fixed))
-  const cash=checked(BigInt(ratio(sales,a.collection,100))-BigInt(fixed)-BigInt(delivery))
-  return {name,variation,sales,contribution,profit,cash}
- })
- const risks:string[]=[]
- if(lost)risks.push('Removing '+lostSegment+' removes '+usd(lost.revenue)+' of monthly sales before price and demand changes. '+(avoidDirect?'Assumed avoidable direct costs are '+usd(lost.direct)+'. Verify contract cancellation terms.':'Associated direct costs remain in the cost base.'))
- if(a.staff>0&&a.perEmployee===0)risks.push('Hiring has no modeled payroll cost. Enter a loaded monthly cost per hire.')
- if(base.capped)risks.push('Demand exceeds capacity. Additional orders create no modeled revenue beyond the capacity ceiling.')
- if(base.breakEven===undefined)risks.push('The model cannot establish break-even with this sales volume and contribution.')
- if(base.breakEven!==undefined&&base.breakEven>base.sales)risks.push('At the modeled contribution rate, an additional '+usd(base.breakEven-base.sales)+' of sales would cover the operating gap. Confirm there is capacity.')
- if(cases[0].cash<0)risks.push('The downside case has a cash shortfall of '+usd(-cases[0].cash)+'. Check available cash and payment dates before committing.')
- if(s.warnings.length)risks.push('Incomplete posting could change the result. Reconcile the flagged inputs before relying on comparisons.')
- if(!risks.length)risks.push('Results assume unchanged unit costs. Check supplier commitments, collection dates and demand response before relying on this case.')
- return {cases,base,risks,delivery,fixed}
+export function projectMonth(s: Statement, a: Assumptions, lostSegment?: string, avoidDirect = false) {
+  const lost = lostSegment ? s.segments.get(lostSegment) : undefined
+  if (lost && (lost.revenue <= 0 || lost.revenue > s.revenue))
+    throw Error('Choose a customer or segment with positive net sales within the recorded total.')
+  const source = lost
+    ? { ...s, revenue: s.revenue - lost.revenue, direct: s.direct - (avoidDirect ? lost.direct : 0) }
+    : s
+  const base = simulate(source, a)
+  const fixed = checked(
+    BigInt(s.operating - s.variable) + BigInt(a.fixed) + BigInt(a.staff) * BigInt(a.perEmployee),
+  )
+  const delivery = checked(BigInt(base.sales) - BigInt(base.profit) - BigInt(fixed))
+  const cases = (['Downside', 'Base case', 'Upside'] as const).map((name, index) => {
+    const variation = (index - 1) * a.range
+    const sales = checked(BigInt(base.sales) + BigInt(ratio(base.sales, variation, 100)))
+    const contribution = sales - delivery
+    const profit = checked(BigInt(contribution) - BigInt(fixed))
+    const cash = checked(BigInt(ratio(sales, a.collection, 100)) - BigInt(fixed) - BigInt(delivery))
+    return { name, variation, sales, contribution, profit, cash }
+  })
+  const risks: string[] = []
+  if (lost)
+    risks.push(
+      'Removing ' +
+        lostSegment +
+        ' removes ' +
+        usd(lost.revenue) +
+        ' of monthly sales before price and demand changes. ' +
+        (avoidDirect
+          ? 'Assumed avoidable direct costs are ' + usd(lost.direct) + '. Verify contract cancellation terms.'
+          : 'Associated direct costs remain in the cost base.'),
+    )
+  if (a.staff > 0 && a.perEmployee === 0)
+    risks.push('Hiring has no modeled payroll cost. Enter a loaded monthly cost per hire.')
+  if (base.capped)
+    risks.push('Demand exceeds capacity. Additional orders create no modeled revenue beyond the capacity ceiling.')
+  if (base.breakEven === undefined)
+    risks.push('The model cannot establish break-even with this sales volume and contribution.')
+  if (base.breakEven !== undefined && base.breakEven > base.sales)
+    risks.push(
+      'At the modeled contribution rate, an additional ' +
+        usd(base.breakEven - base.sales) +
+        ' of sales would cover the operating gap. Confirm there is capacity.',
+    )
+  if (cases[0].cash < 0)
+    risks.push(
+      'The downside case has a cash shortfall of ' +
+        usd(-cases[0].cash) +
+        '. Check available cash and payment dates before committing.',
+    )
+  if (s.warnings.length)
+    risks.push(
+      'Incomplete posting could change the result. Reconcile the flagged inputs before relying on comparisons.',
+    )
+  if (!risks.length)
+    risks.push(
+      'Results assume unchanged unit costs. Check supplier commitments, collection dates and demand response before relying on this case.',
+    )
+  return { cases, base, risks, delivery, fixed }
 }

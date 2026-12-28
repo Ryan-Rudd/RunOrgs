@@ -8,6 +8,7 @@ import { Budgets } from './Budgets'
 import { Journal, RecordForm } from './Journal'
 import { Scenario } from './Scenario'
 import { Outcomes, Experiments } from './Review'
+import { taskMonth } from './performance'
 import type { Expense } from './schema'
 import './finance.css'
 
@@ -25,7 +26,14 @@ function Workspace() {
   const [period, choose] = useState('')
   const [compareTo, prior] = useState('')
   const rows = sample ? exampleJournal() : (org.finance?.entries || []).filter((x) => x.organizationId === org.id)
-  const months = [...new Set(rows.map(month))].sort().reverse()
+  const cohortMonths =
+    section === 'Outcomes' && !org.demo
+      ? org.tasks
+          .filter((t) => t.data?.live === true)
+          .map(taskMonth)
+          .filter(Boolean)
+      : []
+  const months = [...new Set([...rows.map(month), ...cohortMonths])].sort().reverse()
   const active = months.includes(period) ? period : months[0] || new Date().toISOString().slice(0, 7)
   const earlier = months.filter((m) => m < active)
   const previous = earlier.includes(compareTo) ? compareTo : earlier[0]

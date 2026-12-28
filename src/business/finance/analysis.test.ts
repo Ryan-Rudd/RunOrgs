@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { exampleJournal, question } from './fixture'
 import { financeSchema, type Expense } from './schema'
-import { baseline, compare, parseMoney, ratio, simulate, statement } from './analysis'
+import { baseline, compare, projectMonth, parseMoney, ratio, simulate, statement } from './analysis'
 import { renderReport } from './report'
 
 const all = exampleJournal()
@@ -64,4 +64,17 @@ it('confirms an unpriced owner expense once and rejects mismatched refunds', () 
       entries: [...entries, { ...all[2], id: 'credit', organizationId: 'other', refundOf: 'bill' }],
     }).success,
   ).toBe(false)
+})
+it('models three explicit price cases, customer loss, cost avoidability and break-even', () => {
+  const result = projectMonth(april, baseline)
+  expect(result.cases.map((x) => x.profit)).toEqual([-180000, 1620000, 3420000])
+  expect(result.base.breakEven).toBe(13235295)
+  expect(result.risks[0]).toContain('cash shortfall')
+  const exit = projectMonth(april, baseline, 'Service contracts')
+  expect(exit.base.sales).toBe(8400000)
+  expect(exit.base.profit).toBe(-7980000)
+  expect(projectMonth(april, baseline, 'Service contracts', true).base.profit).toBe(-3660000)
+  expect(projectMonth(april, { ...baseline, staff: 3 }).risks.join(' ')).toContain('payroll')
+  expect(projectMonth(april, { ...baseline, fixed: 2000000 }).base.breakEven).toBe(19117648)
+  expect(projectMonth(april, { ...baseline, collection: 50 }).cases[1].cash).toBe(-7380000)
 })

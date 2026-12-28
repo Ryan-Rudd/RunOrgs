@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, it, expect, vi } from 'vitest'
 import { newOrg } from '../../model'
 import { blank, flush, useApp } from '../../store'
@@ -102,4 +102,55 @@ it('sends a scoped, revisioned owner policy and offers recovery for held work', 
   await waitFor(() =>
     expect(runtime).toHaveBeenCalledWith('budget', { orgId: 'owner', action: 'resume', taskId: 'task' }),
   )
+})
+it('shows scenario provenance, three modeled cases and the direct cost assumption for an exit', () => {
+  click('Explore example')
+  click('Scenarios')
+  expect(screen.getByText('Downside')).toBeDefined()
+  expect(screen.getByText('Base case')).toBeDefined()
+  expect(screen.getByText('Upside')).toBeDefined()
+  expect(screen.getByText(/2026-04 AP-31/)).toBeDefined()
+  change('Customer or segment lost', 'Service contracts')
+  expect(screen.getAllByText('−$79,800.00')).toHaveLength(2)
+  fireEvent.click(screen.getByRole('checkbox'))
+  expect(screen.getAllByText('−$36,600.00')).toHaveLength(2)
+  click('Reset assumptions')
+  expect(screen.getAllByText('$16,200.00').length).toBeGreaterThan(1)
+})
+it('links an employee cost to a specific reviewed assignment and labels incomplete history', async () => {
+  const day = Date.UTC(2026, 1, 12)
+  const ws = structuredClone(useApp.getState().ws)
+  ws.orgs[0].tasks.push({
+    title: 'Check invoice',
+    id: 'work',
+    employeeId: 'employee',
+    at: day,
+    status: 'Needs review',
+    data: { live: true, runtimeStatus: 'completed', updated: day + 30, deadline: day + 60, needsReview: true },
+  })
+  act(() => useApp.setState({ ws }))
+  const row = {
+    organizationId: 'owner',
+    taskId: 'work',
+    employeeId: 'employee',
+    attemptId: 'first',
+    measurement: 'confirmed',
+    amountCents: 125,
+    sourceReference: 'invoice 29',
+    provider: 'Provider',
+  }
+  runtime
+    .mockResolvedValueOnce({ next: 1, rows: [row] })
+    .mockResolvedValueOnce({ rows: [{ ...row, attemptId: 'second', measurement: 'unknown', amountCents: null }] })
+  click('Outcomes')
+  change('Review employee', 'employee')
+  await screen.findByText('Partial dispatch history.', { exact: false })
+  expect(screen.getByText('Check invoice · Needs review')).toBeDefined()
+  expect(screen.getByText('Provider · invoice 29')).toBeDefined()
+  expect(screen.getByText('confirmed · $1.25')).toBeDefined()
+  click('Load older dispatches')
+  await screen.findByText(/Reconcile unknown model charges/)
+  expect(screen.queryByText(/Partial dispatch history/)).toBeNull()
+  click('Inspect assignment')
+  expect(useApp.getState().modal?.id).toBe('work')
 })
