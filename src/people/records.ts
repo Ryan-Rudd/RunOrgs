@@ -82,6 +82,8 @@ export function newEmployee(org: Org, source?: Employee): Employee {
                 'start',
                 'end',
                 'timezone',
+                'desktopMode',
+                'desktopPreset',
               ].includes(key),
             ),
           ),

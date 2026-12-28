@@ -105,7 +105,11 @@ export function Review({ org, provider, edit }: Props) {
           <div>{leads.join(', ') || 'No employees yet'}</div>
           <p>
             {org.employees.length} {org.employees.length === 1 ? 'employee' : 'employees'} ·{' '}
-            {live ? 'Browsers on demand' : computers + ' ' + (computers === 1 ? 'computer' : 'computers')}
+            {live
+              ? org.settings.employeeDesktop
+                ? 'Employee desktops enabled'
+                : 'Browsers on demand'
+              : computers + ' ' + (computers === 1 ? 'computer' : 'computers')}
           </p>
         </>,
       )}

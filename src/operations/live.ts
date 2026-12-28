@@ -88,6 +88,10 @@ export async function submitDecision(orgId: string, snapshot: Approval, action: 
     if (!result || typeof result !== 'object' || !('ok' in result) || result.ok !== true) throw Error()
   } catch (error) {
     const detail = error instanceof Error ? error.message : ''
+    if (detail.includes('Automation is paused'))
+      throw Error('Return control of the employee computer before approving.')
+    if (detail.includes('Computer busy'))
+      throw Error('The employee computer is busy. Retry when the current operation finishes.')
     if (detail.includes('Browser capacity busy'))
       throw Error('All browser workers are busy. Retry when a worker is available.')
     if (/Approval (expired|changed)|no longer awaiting approval/.test(detail))
@@ -103,6 +107,10 @@ export const operationNames = {
   research: 'Read a public URL',
   draft: 'Review an external draft',
   file: 'Create a local text file',
+  desktopResearch: 'Read a public page on the employee desktop',
+  spreadsheet: 'Create a spreadsheet in Calc',
+  shareSpreadsheet: 'Share the reviewed spreadsheet',
+  desktopDocument: 'Create a document in Writer',
 }
 
 export function liveBlock(org: Org, a: Approval) {
@@ -120,9 +128,29 @@ export function liveBlock(org: Org, a: Approval) {
     !a.data.body.trim()
   )
     return 'This operation cannot be reviewed safely in this version.'
+  if (
+    ['desktopResearch', 'spreadsheet', 'desktopDocument', 'shareSpreadsheet'].includes(String(a.data.kind)) &&
+    (org.settings.employeeDesktop !== true ||
+      employee.profile?.desktopMode === 'none' ||
+      employee.permissions?.computer === false)
+  )
+    return 'Employee desktop access is disabled.'
   if (a.data.kind === 'draft' && (typeof a.data.recipient !== 'string' || !a.data.recipient.trim()))
     return 'The proposed recipient is missing.'
-  const actions = { delegate: 'delegate', research: 'browse', draft: 'communication', file: 'files' }
+  const actions = {
+    delegate: 'delegate',
+    research: 'browse',
+    draft: 'communication',
+    file: 'files',
+    desktopResearch: 'browse',
+    spreadsheet: 'files',
+    shareSpreadsheet: 'files',
+    desktopDocument: 'files',
+  }
+  if (a.data.kind === 'desktopResearch') {
+    const files = previewAccess(org, employee, 'files')
+    if (files.behavior === 'Blocked') return 'The offline reader needs file access. ' + files.reason
+  }
   const preview = previewAccess(org, employee, actions[a.data.kind as keyof typeof actions])
   if (preview.behavior === 'Blocked') return preview.reason
 }

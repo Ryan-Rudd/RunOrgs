@@ -337,7 +337,7 @@ function DirectInstruction({ org, person }: { org: Org; person: Employee }) {
   )
 }
 
-type Props = {
+export type Props = {
   org: Org
   pc: Computer
   person: Employee
@@ -346,8 +346,19 @@ type Props = {
   close?: () => void
   choose: (id: string) => void
   detached?: boolean
+  desktop?: () => void
 }
-export function LivePanel({ org, pc, person, fullscreen, setFullscreen, close, choose, detached }: Props) {
+export function LivePanel({
+  org,
+  pc,
+  person,
+  fullscreen,
+  setFullscreen,
+  close,
+  choose,
+  detached,
+  desktop,
+}: Props) {
   const browser = useBrowser(org.id, person.id)
   const { state, image, command, busy } = browser
   const [actual, setActual] = useState(false)
@@ -397,6 +408,11 @@ export function LivePanel({ org, pc, person, fullscreen, setFullscreen, close, c
           <span className="ro-dot" data-state={running && image ? 'Working' : 'Offline'} />
           {running && image ? 'Live' : running ? 'Connecting' : 'Offline'}
         </span>
+        {desktop && (
+          <IconButton label="Open Linux desktop" disabled={state.mine} onClick={desktop}>
+            <Monitor />
+          </IconButton>
+        )}
         <IconButton
           label={paused ? 'Resume automation' : 'Pause automation'}
           disabled={!canPause}

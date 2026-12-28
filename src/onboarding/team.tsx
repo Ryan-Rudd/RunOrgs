@@ -1,3 +1,4 @@
+import { DesktopFields } from '../people/DesktopFields'
 import { useState } from 'react'
 import { Check, ChevronDown, Monitor, Plus, Trash2 } from 'lucide-react'
 import { Avatar } from '../ui'
@@ -160,7 +161,7 @@ export function Team({ employees, current, onChange, hermes }: TeamProps) {
               )}
               <div className="row">
                 {hermes ? (
-                  <span className="grow ob-hint">Browser allocated on demand</span>
+                  <DesktopFields person={e} change={(profile) => patch(e, { profile })} />
                 ) : (
                   <label className="row grow">
                     <input

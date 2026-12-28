@@ -1,0 +1,42 @@
+/* File permissions and history use the same fonts and surfaces as workspace files. */
+.drive-line {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.drive-line > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.drive-line small {
+  display: block;
+}
+.drive-rights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+.drive-rights label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.drive-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.drive-used {
+  margin: 15px 10px;
+}
+.drive-info {
+  margin-bottom: 12px;
+}
+.drive-screen .res-tools > select {
+  max-width: min(100%, 340px);
+}
+.drive-status {
+  margin-top: 16px;
+}

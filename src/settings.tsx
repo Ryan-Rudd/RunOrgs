@@ -442,7 +442,7 @@ export function Settings({ tab }: { tab?: string }) {
             {desktop && (
               <Row
                 label="Hermes employees"
-                note="Manage browser requirements and execution providers in Infrastructure."
+                note="Manage Linux desktops in Computers and the execution host in Infrastructure."
               >
                 <button className="btn" onClick={() => set('Infrastructure')}>
                   Manage
@@ -740,7 +740,7 @@ export function Help({ privacy }: { privacy?: boolean }) {
             <h3>Watch a computer</h3>
             <p>
               {live
-                ? 'Open Computers to inspect browser sessions. Take control when you need to intervene, then release control to the employee.'
+                ? 'Open Computers to inspect Linux desktops and separate browser sessions. Take control to intervene. Switch to Private input before signing in, then return control.'
                 : 'Use the monitor in a conversation to see a simulated desktop. Take control to edit the spreadsheet, then return control to let work continue.'}
             </p>
             <h3>Review decisions</h3>

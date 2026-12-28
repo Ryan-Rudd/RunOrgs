@@ -1,3 +1,4 @@
+import { useDesktop } from '../computer/desktopSession'
 import { useState } from 'react'
 import { Copy, MessageSquare, Monitor, Pause, Pencil, Pin, Play, Plus, Trash2 } from 'lucide-react'
 import { log, status, uid, type Employee, type Item } from '../model'
@@ -361,7 +362,11 @@ function Profile({ person, tab }: { person: Employee; tab: string }) {
           )}
           {current === 'Memory' && <Memory employee={person} />}
           {current === 'Tasks' && <Tasks employee={person} />}
+          {current === 'Computer' && connected && org.settings.employeeDesktop === true && (
+            <DesktopSummary orgId={org.id} employeeId={id} />
+          )}
           {current === 'Computer' &&
+            !(connected && org.settings.employeeDesktop === true) &&
             (device ? (
               <>
                 <Details
@@ -503,5 +508,30 @@ function Profile({ person, tab }: { person: Employee; tab: string }) {
         </div>
       </div>
     </Dialog>
+  )
+}
+
+function DesktopSummary({ orgId, employeeId }: { orgId: string; employeeId: string }) {
+  const { area, status, issue } = useDesktop(orgId, employeeId, 'status')
+  return (
+    <div ref={area} className="stack">
+      {status ? (
+        <Details
+          rows={[
+            ['Environment', status.provider],
+            ['Session', status.state],
+            ['CPU', status.hardware.cpu + ' cores'],
+            ['RAM', status.hardware.memory + ' MiB'],
+            ['Storage', status.hardware.storage + ' GiB'],
+          ]}
+        />
+      ) : (
+        <p className="muted">{issue || 'Checking desktop…'}</p>
+      )}
+      <button className="btn" onClick={() => viewComputer(employeeId)}>
+        <Monitor />
+        View computer
+      </button>
+    </div>
   )
 }

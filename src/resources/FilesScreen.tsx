@@ -38,6 +38,7 @@ import { isAudio, isImage, validName } from './documentIO'
 import { usesHermes } from '../operations/execution'
 import { services } from '../services'
 import { PdfPreview } from './PdfPreview'
+import { DriveScreen } from './DriveScreen'
 
 const home = 'Company files'
 const folder = (f: FileItem) => f.type === 'folder'
@@ -56,6 +57,14 @@ type Action = 'New folder' | 'New document' | 'New spreadsheet' | 'Rename' | 'Mo
 type Editor = { action: Action; item?: FileItem }
 
 export function Files() {
+  const org = useOrg()
+  const [workspace, setWorkspace] = useState('')
+  if (!usesHermes(org)) return <WorkspaceFiles key={org.id} />
+  if (workspace === org.id) return <WorkspaceFiles key={org.id} back={() => setWorkspace('')} />
+  return <DriveScreen key={org.id} workspace={() => setWorkspace(org.id)} />
+}
+
+function WorkspaceFiles({ back }: { back?: () => void }) {
   const org = useOrg()
   const picker = useRef<HTMLInputElement>(null)
   const [view, setView] = useState(home)
@@ -227,9 +236,14 @@ export function Files() {
 
   return (
     <PageView
-      title="Files"
+      title={back ? 'Workspace files' : 'Files'}
       actions={
         <>
+          {back && (
+            <button className="btn" onClick={back}>
+              Company Drive
+            </button>
+          )}
           <button className="btn" disabled={uploading} onClick={() => picker.current?.click()}>
             <Upload />
             {uploading ? 'Uploading…' : 'Upload files'}
@@ -254,6 +268,12 @@ export function Files() {
         </>
       }
     >
+      {back && (
+        <p className="res-caption">
+          Workspace copies and task results stay in this desktop workspace. Use Company Drive to share files with
+          live employees.
+        </p>
+      )}
       <input
         type="file"
         multiple

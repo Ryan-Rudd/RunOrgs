@@ -412,8 +412,8 @@ export function RuntimeSetup({ initial = 'runtime' }: { initial?: keyof typeof t
           <details>
             <summary>Browser environments and virtual desktops</summary>
             <p className="ob-hint">
-              Browser availability is checked under Hermes runtime. Allocate browser sessions from Computers. Full
-              virtual desktops require a separate supported infrastructure provider.
+              Browser availability is checked under Hermes runtime. Allocate browser sessions from Computers. Linux
+              desktops require a configured container provider on the execution host.
             </p>
           </details>
         </>

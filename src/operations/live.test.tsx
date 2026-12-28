@@ -7,6 +7,7 @@ import { blank, edit, flush, useApp } from '../store'
 import { decide } from './decision'
 import { ApprovalDetail, Approvals } from './Approvals'
 import { Governance } from './Governance'
+import { DesktopDomains } from './DesktopDomains'
 import { effectivePolicy, invalidateApprovals, shareMessage } from './policy'
 import { requestEmergency, submitDecision } from './live'
 
@@ -86,6 +87,64 @@ describe('background service controls', () => {
     await flush()
     delete window.desktop
     call.mockReset()
+  })
+
+  it('stores exact lowercase research hosts for one company and allows clearing the list', () => {
+    render(<DesktopDomains />)
+    const input = () => screen.getByLabelText('Approved research domains')
+    for (const value of [
+      '*.example.org',
+      'https://example.org/path',
+      '10.0.0.1',
+      'localhost',
+      'host.local',
+      'example.org:80',
+      'example.org.',
+    ]) {
+      fireEvent.change(input(), { target: { value } })
+      expect(screen.getByRole('alert').textContent).toContain('public hostnames')
+      click('Save domains')
+      expect(org().settings.desktopDomains).toBeUndefined()
+    }
+    fireEvent.change(input(), { target: { value: ' EXAMPLE.org\nexample.org\ndocs.example.org ' } })
+    click('Save domains')
+    expect(org().settings.desktopDomains).toEqual(['example.org', 'docs.example.org'])
+    expect(demo().settings.desktopDomains).toBeUndefined()
+    fireEvent.change(input(), { target: { value: '' } })
+    click('Save domains')
+    expect(org().settings.desktopDomains).toEqual([])
+  })
+
+  it('displays the exact approved drive handoff and sends only the decision reference', async () => {
+    org().settings.employeeDesktop = true
+    request().data = {
+      ...request().data,
+      kind: 'shareSpreadsheet',
+      recipient: 'Jo (analyst)',
+      body: JSON.stringify({
+        file: 'Records.ods',
+        employeeNote: 'Changed the due date.',
+        cells: [
+          ['Client', 'Due'],
+          ['A', '04/18'],
+        ],
+      }),
+    }
+    call.mockResolvedValue({ ok: true })
+    mount()
+    clickRequest()
+    expect(screen.getByText('Changed the due date.')).toBeDefined()
+    expect(screen.getByRole('table', { name: 'Records.ods' }).textContent).toContain('04/18')
+    expect(screen.getByText('Jo (analyst)')).toBeDefined()
+    click('Approve')
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledExactlyOnceWith('decision', {
+        orgId: org().id,
+        id: 'req',
+        action: 'approve',
+        version: 'version-1',
+      }),
+    )
   })
 
   it('sends a versioned decision only, without synthesizing approval, activity or delivery', async () => {

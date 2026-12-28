@@ -1,0 +1,558 @@
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import {
+  Maximize,
+  Minimize,
+  MousePointer2,
+  LockKeyhole,
+  Monitor,
+  ExternalLink,
+  X,
+  ChevronDown,
+  Power,
+  RotateCw,
+  Settings2,
+  Play,
+  Pause,
+  ArrowUp,
+  Square,
+  LayoutGrid,
+  Globe2,
+  FolderOpen,
+} from 'lucide-react'
+import { Avatar, Menu, IconButton } from '../ui'
+import { confirmAction, detach, toast, secondary } from '../store'
+import { useLiveJobs, sendLive, controlLive } from '../runtime/client'
+import { useRemoteHost } from '../onboarding/runtime-types'
+import { DrivePicker } from '../resources/DrivePreview'
+import { type Employee, type Org } from '../model'
+import { type Props } from './Live'
+import { RemoteInput, PrivateLogin } from './RemoteInput'
+import { useDesktop, type Session, type Quality } from './desktopSession'
+import { DesktopSettings, bytes } from './DesktopSettings'
+import './desktop.css'
+
+const apps = {
+  browser: 'Firefox',
+  files: 'File manager',
+  editor: 'Text editor',
+  calc: 'Calc',
+  writer: 'Writer',
+  impress: 'Impress',
+  calculator: 'Calculator',
+  pdf: 'PDF viewer',
+  archive: 'Archive manager',
+} as const
+function Instruction({ org, person, disabled }: { org: Org; person: Employee; disabled: boolean }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  return (
+    <form
+      className="ro-instruction"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (disabled || !text.trim() || busy) return
+        setBusy(true)
+        try {
+          await sendLive(org.id, person.id, '', text.trim(), true)
+          setText('')
+          toast('Instruction submitted to ' + person.name + '.')
+        } catch {
+          toast('Could not submit the desktop instruction. Check the service and permissions.')
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      <input
+        aria-label={'Give ' + person.name + ' an instruction'}
+        maxLength={16000}
+        placeholder={'Give ' + person.name.split(' ')[0] + ' an instruction…'}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        disabled={disabled || busy}
+      />
+      <button aria-label="Send instruction" disabled={disabled || busy || !text.trim()}>
+        <ArrowUp />
+      </button>
+    </form>
+  )
+}
+
+function StatusDetails({ session }: { session: Session }) {
+  const { status: s, busy, issue } = session
+  return (
+    <span role="status" aria-label="Computer status" className="ro-pc-demo">
+      <span className="ro-dot" data-state={s?.running ? 'Working' : 'Offline'} />
+      {busy === 'wake'
+        ? 'Starting'
+        : busy === 'stop'
+          ? 'Stopping'
+          : busy === 'restart'
+            ? 'Restarting'
+            : s?.state || (issue ? 'Disconnected' : 'Checking…')}
+    </span>
+  )
+}
+function Lifecycle({ session, blocked }: { session: Session; blocked: boolean }) {
+  const { submit, status, busy } = session
+  const disabled = !!busy || (status?.state === 'Owner controlling' && !session.lease)
+  if (!status?.running) return null
+  return (
+    <>
+      <IconButton
+        label="Restart computer"
+        disabled={disabled || blocked || status.private}
+        onClick={() =>
+          confirmAction(
+            'Restart computer?',
+            'Save open files first. The desktop will restart from persistent storage.',
+            () => void submit({ op: 'restart' }),
+          )
+        }
+      >
+        <RotateCw />
+      </IconButton>
+      <IconButton
+        label="Shut down computer"
+        disabled={disabled}
+        onClick={() =>
+          confirmAction(
+            'Shut down computer?',
+            'Save your work first. Unsaved changes may be lost. The employee’s home folder will be retained.',
+            () => void submit({ op: 'stop' }),
+          )
+        }
+      >
+        <Power />
+      </IconButton>
+    </>
+  )
+}
+export function DesktopPanel({
+  org,
+  pc,
+  person,
+  fullscreen,
+  setFullscreen,
+  close,
+  choose,
+  detached,
+  browser,
+  autoTake,
+}: Props & { browser: () => void; autoTake?: boolean }) {
+  const session = useDesktop(org.id, person.id, 'full')
+  const { status: s, frame, area, submit, busy, lease, issue } = session
+  const [actual, setActual] = useState(false)
+  const [settings, setSettings] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const remote = useRemoteHost()
+  const started = useRef(false)
+  const waiting = !!busy
+  const active = !!s?.running
+  const blocked =
+    org.settings.employeeDesktop !== true ||
+    person.permissions?.computer === false ||
+    !!org.paused ||
+    !!person.paused ||
+    person.profile?.desktopMode === 'none' ||
+    s?.hardware.mode === 'none'
+  const controlled = s?.state === 'Owner controlling'
+  const job = useLiveJobs(org.id).find(
+    (j) => j.employeeId === person.id && ['running', 'queued', 'waiting', 'blocked'].includes(j.status),
+  )
+  const canTake =
+    active &&
+    !waiting &&
+    !blocked &&
+    !controlled &&
+    !!s &&
+    !['Stopping', 'Restoring', 'Maintenance'].includes(s.state)
+  useEffect(() => {
+    if (autoTake && !started.current && canTake) {
+      started.current = true
+      void submit({ op: 'take' })
+    }
+  }, [autoTake, canTake, submit])
+  function transfer() {
+    if (!lease) return void submit({ op: 'take' })
+    const release = () => void submit({ op: 'return', lease })
+    if (s?.private)
+      confirmAction(
+        'Return control and end private input?',
+        'Close login and MFA screens first. The employee may see the active desktop after transfer.',
+        release,
+      )
+    else release()
+  }
+  const paused = !!s?.paused || s?.state === 'Paused'
+  const appItems = Object.entries(apps).map(([app, label]) => ({
+    label,
+    onSelect: () => void submit({ op: 'app', app, lease }),
+  }))
+  const description = lease
+    ? s?.private
+      ? 'Private input · Only you can view this desktop'
+      : 'You have control · Shift + Esc leaves keyboard input'
+    : controlled
+      ? 'Owner controlling in another window'
+      : job?.title || (active ? 'Live desktop' : 'Persistent workspace')
+  const content = (
+    <section
+      className="ro-pc ro-desktop"
+      data-computer-full={fullscreen || undefined}
+      data-computer-control={!!lease || undefined}
+      aria-label={'Computer for ' + person.name}
+    >
+      <header className="ro-pc-head">
+        <Menu
+          trigger={
+            <button className="ro-pc-person" aria-label="Switch computer" disabled={!!lease || waiting}>
+              <Avatar person={person} size={36} />
+              <span>
+                <strong>{person.name}</strong>
+                <small>{person.role}</small>
+              </span>
+              <ChevronDown />
+            </button>
+          }
+          items={org.computers.flatMap((c) => {
+            const other = org.employees.find((e) => e.id === c.employeeId && !e.archived)
+            return other ? [{ label: other.name, onSelect: () => choose(c.id) }] : []
+          })}
+        />
+        <StatusDetails session={session} />
+        <IconButton label="Computer settings" disabled={!s || !!s.private} onClick={() => setSettings(true)}>
+          <Settings2 />
+        </IconButton>
+        <IconButton
+          label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+          onClick={() => setFullscreen(!fullscreen)}
+        >
+          {fullscreen ? <Minimize /> : <Maximize />}
+        </IconButton>
+        {close && !fullscreen && (
+          <IconButton label="Close computer" onClick={close}>
+            <X />
+          </IconButton>
+        )}
+      </header>
+      <div className="row ro-desk-info">
+        <Menu
+          trigger={
+            <button aria-label="Display settings" className="ro-pc-id">
+              <Monitor />
+              <span className="truncate">
+                Linux · {s?.provider.replace(/\s*·\s*Linux$/i, '') || 'Desktop'} · {session.quality}
+              </span>
+              <ChevronDown />
+            </button>
+          }
+          items={[
+            { label: actual ? 'Fit to window' : 'Actual size', onSelect: () => setActual(!actual) },
+            ...(['Auto', 'Low', 'High'] as Quality[]).map((quality) => ({
+              label: quality + ' quality',
+              onSelect: () => session.setQuality(quality),
+            })),
+            { label: 'Reconnect', onSelect: session.reconnect },
+          ]}
+        />
+        <span className="grow" />
+        {!lease && (
+          <IconButton label="Open managed browser" disabled={waiting} onClick={browser}>
+            <Globe2 />
+          </IconButton>
+        )}
+        {lease && (
+          <Menu
+            trigger={
+              <button aria-label="Open application" className="ro-icon" disabled={waiting}>
+                <LayoutGrid />
+              </button>
+            }
+            items={appItems}
+          />
+        )}
+        {lease && !s?.private && (
+          <IconButton label="Open computer file" disabled={waiting} onClick={() => setPicking(true)}>
+            <FolderOpen />
+          </IconButton>
+        )}
+        <Lifecycle session={session} blocked={blocked} />
+      </div>
+      {s?.private && lease && (
+        <div className="row ro-private-input">
+          <LockKeyhole />
+          <span className="grow">Private input · Complete MFA manually.</span>
+          {remote === false && !secondary && !detached && window.desktop?.computerVault && (
+            <PrivateLogin key={lease} orgId={org.id} employeeId={person.id} lease={lease} />
+          )}
+        </div>
+      )}
+      <div className="ro-live-window" ref={area}>
+        {frame && active && (!s?.private || lease) ? (
+          <RemoteInput session={session} actual={actual} name={person.name} />
+        ) : (
+          <div className="ro-live-idle">
+            <Monitor size={27} />
+            <h3>
+              {!s
+                ? issue
+                  ? 'Desktop unavailable'
+                  : 'Checking desktop…'
+                : s.private && !lease
+                  ? 'Private owner session'
+                  : active
+                    ? 'Connecting to the desktop…'
+                    : busy === 'wake'
+                      ? 'Starting computer…'
+                      : s.state === 'Unprovisioned'
+                        ? 'Set up the employee desktop'
+                        : s.state}
+            </h3>
+            {!active &&
+              !blocked &&
+              s &&
+              ![
+                'Terminated',
+                'Archived',
+                'Starting',
+                'Stopping',
+                'Maintenance',
+                'Restoring',
+                'Provisioning',
+              ].includes(s.state) && (
+                <>
+                  <p>
+                    Start a Linux desktop with a persistent home folder. Saved files survive shutdown. Applications
+                    reopen from disk.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={waiting}
+                    onClick={() => void submit({ op: 'wake' })}
+                  >
+                    <Play />
+                    Start computer
+                  </button>
+                </>
+              )}
+            {!active && blocked && (
+              <p>
+                {org.settings.employeeDesktop !== true
+                  ? 'Allow Hermes desktop actions in Computers to enable Linux desktops.'
+                  : 'Check employee access, company holds and the power policy in computer settings.'}
+              </p>
+            )}
+            {(!s || issue || s.state === 'Unprovisioned') && (
+              <p>
+                Start Docker Desktop or Docker Engine on the execution host. From the RunOrgs repository, run{' '}
+                <code>npm run computer:build</code>.
+              </p>
+            )}
+            <button className="ob-link" onClick={session.reconnect}>
+              Reconnect
+            </button>
+          </div>
+        )}
+      </div>
+      {issue && (
+        <p className="ro-desk-alert" role="alert">
+          {issue}
+        </p>
+      )}
+      <div className="ro-pc-toolbar">
+        <span className="ro-pc-state truncate" title={description}>
+          {description}
+        </span>
+        {lease && (
+          <button
+            type="button"
+            className="ro-control"
+            aria-label="Private input mode"
+            disabled={waiting}
+            aria-pressed={!!s?.private}
+            onClick={() => {
+              const toggle = () => void submit({ op: 'private', lease, enabled: !s?.private })
+              if (s?.private)
+                confirmAction(
+                  'End private input?',
+                  'Close sensitive screens before reopening the stream to other viewers.',
+                  toggle,
+                )
+              else toggle()
+            }}
+          >
+            <LockKeyhole />
+            <span>Private input</span>
+          </button>
+        )}
+        <button
+          className="ro-control"
+          aria-pressed={!!lease}
+          disabled={lease ? waiting : !canTake}
+          onClick={transfer}
+        >
+          <MousePointer2 />
+          {lease ? 'Return control' : 'Take control'}
+        </button>
+        {!lease && (
+          <IconButton
+            disabled={!active || controlled || waiting || blocked}
+            label={paused ? 'Continue working' : 'Pause employee'}
+            onClick={() => void submit({ op: paused ? 'continue' : 'pause' })}
+          >
+            {paused ? <Play /> : <Pause />}
+          </IconButton>
+        )}
+        {job && (
+          <IconButton
+            label="Stop task"
+            onClick={() =>
+              confirmAction(
+                'Stop task?',
+                job.title,
+                () =>
+                  void controlLive(org.id, job.id, 'stop').catch(() => toast('Unable to confirm cancellation.')),
+              )
+            }
+          >
+            <Square />
+          </IconButton>
+        )}
+        {!detached && (
+          <IconButton label="Open separately" disabled={!!lease} onClick={() => detach(pc.id)}>
+            <ExternalLink />
+          </IconButton>
+        )}
+      </div>
+      <Instruction
+        org={org}
+        person={person}
+        disabled={blocked || !!s?.private || !!lease || org.settings.employeeDesktop !== true}
+      />
+      {settings && s && (
+        <DesktopSettings
+          key={person.id}
+          org={org}
+          person={person}
+          session={session}
+          close={() => setSettings(false)}
+        />
+      )}
+      {picking && lease && !s?.private && (
+        <DrivePicker
+          orgId={org.id}
+          employeeId={person.id}
+          onClose={() => setPicking(false)}
+          onSelect={({ path }) => {
+            setPicking(false)
+            void submit({ op: 'open', path, lease })
+          }}
+        />
+      )}
+    </section>
+  )
+  return fullscreen ? createPortal(content, document.body) : content
+}
+
+export function DesktopCard({
+  org,
+  person,
+  pc,
+  grid,
+  focus,
+}: {
+  org: Org
+  person: Employee
+  pc: Props['pc']
+  grid: boolean
+  focus: (control?: boolean) => void
+}) {
+  const session = useDesktop(org.id, person.id, grid ? 'thumbnail' : 'status')
+  const { status: s, frame, area, issue } = session
+  const [settings, setSettings] = useState(false)
+  const job = useLiveJobs(org.id).find(
+    (j) => j.employeeId === person.id && ['running', 'queued', 'waiting', 'blocked'].includes(j.status),
+  )
+  const status = s?.state || (issue ? 'Unavailable' : 'Checking…')
+  const cpu = s ? s.cpu.toFixed(1) + '%' : '—'
+  const memory = s ? bytes(s.memory) : '—'
+  const storage = s ? bytes(s.storage) : '—'
+  const open = () => focus(false)
+  const name = 'Open computer for ' + person.name
+  return (
+    <article className="ro-desktop-card">
+      <header>
+        <button className="ro-pc-person" aria-label={name} onClick={open}>
+          <Avatar person={person} size={30} status={s?.running ? 'Working' : 'Offline'} />
+          <span>
+            <strong>{person.name}</strong>
+            <small>{job?.title || 'No current assignment'}</small>
+          </span>
+        </button>
+        <Menu
+          trigger={
+            <button className="ro-icon" aria-label={'Manage computer for ' + person.name}>
+              <Settings2 />
+            </button>
+          }
+          items={[
+            { label: 'Computer settings', disabled: !s || s.private, onSelect: () => setSettings(true) },
+            { label: 'Open separately', onSelect: () => detach(pc.id) },
+            { label: 'Open in focused view', onSelect: open },
+          ]}
+        />
+      </header>
+      <div ref={area} className="ro-pc-context">
+        {grid && (
+          <button className="ro-preview" aria-label={'Watch ' + person.name} onClick={open}>
+            {frame && s && (s.running || s.state === 'Stopped') && !s.private ? (
+              <img className="ro-mini" alt={'Desktop preview for ' + person.name} src={frame.src} />
+            ) : (
+              <div className="ro-mini ro-minioff">
+                <Monitor />
+                {s?.private ? 'Private input' : status}
+              </div>
+            )}
+          </button>
+        )}
+        {frame && !s?.running && !s?.private && grid && (
+          <small className="muted">Last frame · {new Date(frame.at).toLocaleString()}</small>
+        )}
+        <div className="ro-desk-metrics">
+          {[cpu + ' CPU', memory + ' RAM', storage + ' disk', s?.provider || '—'].map((value, i) => (
+            <span className="truncate" title={value} key={i}>
+              {value}
+            </span>
+          ))}
+        </div>
+      </div>
+      <footer>
+        <span
+          className="truncate"
+          role="status"
+          aria-label={'Computer status for ' + person.name}
+          title={issue || status}
+        >
+          {status}
+        </span>
+        {s?.running ? (
+          <button
+            aria-label={'Take control of ' + person.name}
+            onClick={() => focus(true)}
+            disabled={s.state === 'Owner controlling' || !!person.paused || !!org.paused}
+          >
+            Take control
+          </button>
+        ) : (
+          <button onClick={open}>Open</button>
+        )}
+      </footer>
+      {settings && s && (
+        <DesktopSettings org={org} person={person} session={session} close={() => setSettings(false)} />
+      )}
+    </article>
+  )
+}

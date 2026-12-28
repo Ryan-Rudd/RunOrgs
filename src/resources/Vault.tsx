@@ -25,6 +25,7 @@ import { Blank, displayTime, Filter, Picker, Rail } from './common'
 import { invalidateRequests, list, requestUse } from './decisions'
 import { usesHermes } from '../operations/execution'
 import { fields, groups, itemKind, secretLabel, validateMetadata, type Group } from './vaultModel'
+import { ComputerAccess } from './ComputerAccess'
 
 const icons: Record<Group, LucideIcon> = {
   Logins: LockKeyhole,
@@ -75,9 +76,17 @@ export function Vault() {
   useEffect(() => {
     window.desktop
       ?.info()
-      .then((info) => setStorage(info.secure ? 'OS-encrypted secrets' : 'Secrets available for this session only'))
+      .then((info) =>
+        setStorage(
+          info.secure
+            ? 'OS-encrypted secrets'
+            : live
+              ? 'System encryption unavailable'
+              : 'Secrets available for this session only',
+        ),
+      )
       .catch(() => setStorage('Credential service unavailable'))
-  }, [])
+  }, [live])
   const entries = org.vault
     .filter((item) => {
       if (
@@ -188,7 +197,11 @@ export function Vault() {
                     </b>
                     <small className="truncate">
                       {type} · {org.name} ·{' '}
-                      {count ? count + ' authorized ' + (count === 1 ? 'employee' : 'employees') : 'Owner only'}
+                      {live && type === 'Logins'
+                        ? 'Owner-assisted login'
+                        : count
+                          ? count + ' authorized ' + (count === 1 ? 'employee' : 'employees')
+                          : 'Owner only'}
                     </small>
                   </span>
                   <span className="res-date">{date ? displayTime(date) : 'Never'}</span>
@@ -198,13 +211,14 @@ export function Vault() {
           })}
           <p className="res-caption row" style={{ marginTop: 20 }}>
             <ShieldCheck />
-            {storage} · {live ? 'Owner only. Hermes cannot access these items.' : 'Employee access is simulated.'}
+            {storage} ·{' '}
+            {live ? 'Only you can enter saved passwords on employee computers.' : 'Employee access is simulated.'}
           </p>
         </section>
       </div>
       {selected && (selected.creating || current) && (
         <VaultDialog
-          key={selected.id}
+          key={org.id + ':' + selected.id}
           {...selected}
           org={org}
           item={current}
@@ -228,6 +242,7 @@ function VaultDialog(props: DialogProps) {
   const [user, setUser] = useState('')
   const [status, setStatus] = useState('')
   const [available, setAvailable] = useState(false)
+  const [encrypted, setEncrypted] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const secret = secretLabel(type)
@@ -242,12 +257,14 @@ function VaultDialog(props: DialogProps) {
     Promise.all([bridge.hasSecret(ref), bridge.info()])
       .then(([exists, info]) => {
         setAvailable(exists)
+        setEncrypted(info.secure)
         setStatus(
-          (exists ? '•••••••• · ' : 'No secret stored · ') + (info.secure ? 'OS-encrypted' : 'This session only'),
+          (exists ? '•••••••• · ' : '') +
+            (info.secure ? 'OS-encrypted' : live ? 'System encryption required' : 'This session only'),
         )
       })
       .catch(() => setStatus('Credential service unavailable.'))
-  }, [ref, secret])
+  }, [ref, secret, live])
 
   async function reveal() {
     if (!window.desktop || busy) return
@@ -318,6 +335,7 @@ function VaultDialog(props: DialogProps) {
         <VaultForm
           {...props}
           status={status}
+          encrypted={encrypted}
           setBusy={setBusy}
           busy={busy}
           back={() => (item ? setMode('details') : dismiss())}
@@ -354,7 +372,8 @@ function VaultDialog(props: DialogProps) {
       ) : (
         <div className="stack">
           <div className="res-caption">
-            {type} · {org.name} · {live ? 'Owner only' : 'Demo access'}
+            {type} · {org.name} ·{' '}
+            {live ? (type === 'Logins' ? 'Owner-assisted login' : 'Owner only') : 'Demo access'}
           </div>
           <dl className="res-info">
             {metadataFields(type, live)
@@ -394,7 +413,7 @@ function VaultDialog(props: DialogProps) {
               <div>
                 <dt>{secret}</dt>
                 <dd className="row">
-                  {status}
+                  {available ? status : 'No saved value · ' + status}
                   {available && (
                     <IconButton label="View protected value" disabled={busy} onClick={reveal}>
                       <Eye />
@@ -421,6 +440,15 @@ function VaultDialog(props: DialogProps) {
               </>
             )}
           </dl>
+          {live &&
+            type === 'Logins' &&
+            (available && encrypted && window.desktop?.computerVault ? (
+              <ComputerAccess org={org} itemId={id} />
+            ) : (
+              <p className="res-caption">
+                Save an encrypted password in the desktop app to grant access on employee computers.
+              </p>
+            ))}
           {employees.length > 0 && (
             <>
               <div className="row">
@@ -452,7 +480,7 @@ function VaultDialog(props: DialogProps) {
           )}
           <details className="res-picker">
             <summary>
-              Access log
+              {live && type === 'Logins' ? 'Item history' : 'Access log'}
               <span>
                 <History />
               </span>
@@ -500,11 +528,18 @@ function VaultForm({
   type,
   id,
   status,
+  encrypted,
   busy,
   setBusy,
   back,
   onSave,
-}: DialogProps & { status: string; busy: boolean; setBusy: (v: boolean) => void; back: () => void }) {
+}: DialogProps & {
+  status: string
+  encrypted: boolean
+  busy: boolean
+  setBusy: (v: boolean) => void
+  back: () => void
+}) {
   const live = usesHermes(org)
   const [name, setName] = useState(item?.name ?? '')
   const [data, setData] = useState<Options>({ review: true, ...item?.data })
@@ -537,7 +572,18 @@ function VaultForm({
         const index = o.vault.findIndex((entry) => entry.id === id)
         if (index === -1) o.vault.unshift(next)
         else o.vault[index] = next
-        log(o, item ? 'Vault item updated' : 'Vault item added', 'Vault', undefined, id)
+        const rotation = live && type === 'Logins' && item && value
+        log(
+          o,
+          rotation
+            ? 'Password replaced and computer grants cleared'
+            : item
+              ? 'Vault item updated'
+              : 'Vault item added',
+          'Vault',
+          undefined,
+          id,
+        )
       })
       onSave()
       toast('Vault item saved.')
@@ -558,7 +604,7 @@ function VaultForm({
     >
       <p className="res-caption">
         {live
-          ? 'Only you can use this item. Descriptive fields are included in workspace exports. Enter secrets only in the protected field.'
+          ? 'Descriptive fields are included in workspace exports. Enter secrets only in the protected field.'
           : type === 'Payment methods'
             ? 'Demo metadata only. Payment processing requires a tokenized provider. Never enter full card numbers or security codes.'
             : type === 'Email accounts'
@@ -606,14 +652,18 @@ function VaultForm({
           <input
             type="password"
             ref={input}
-            disabled={!window.desktop}
+            disabled={!window.desktop || (live && !encrypted)}
             autoComplete="new-password"
             maxLength={65536}
             placeholder={item ? 'Leave blank to keep unchanged' : 'Stored separately on desktop'}
           />
           <small className="res-caption">
             {status}
-            {window.desktop ? ' · Reveal saved values in the native viewer.' : ''}
+            {live && type === 'Logins' && item
+              ? ' · Replacing the saved password clears computer grants. Change it with the service first.'
+              : window.desktop
+                ? ' · Reveal saved values in the native viewer.'
+                : ''}
           </small>
         </label>
       )}

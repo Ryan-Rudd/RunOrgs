@@ -14,6 +14,13 @@ const notes = {
     'Approving allows the background service to read this public URL. The task may still fail if the page is unavailable or restricted.',
   delegate: 'Approving authorizes this assignment. Any later sensitive actions are evaluated separately.',
   file: 'Approving authorizes creation of this text file in the company workspace.',
+  desktopResearch:
+    'Allow a public read and display its offline text in Firefox. The model provider receives the text for analysis.',
+  spreadsheet:
+    'Create this table on the employee computer. Take control to review it, save edits and return control. The model provider will receive the saved rows.',
+  shareSpreadsheet:
+    'Give the named employee read access through Company Drive. The saved rows and employee note will be sent to their model provider.',
+  desktopDocument: 'Save this document in Writer on the employee computer. Nothing is sent externally.',
 }
 
 // Preserve the coordinator's immutable review payload. Separate each person's
@@ -49,6 +56,73 @@ function AssignmentReview({ body }: { body: string }) {
           </section>
         ))}
       </div>
+    )
+  } catch {
+    return <div className="ops-letter">{body}</div>
+  }
+}
+
+const reviewRows = z
+  .array(z.array(z.string().max(640)).min(1).max(16))
+  .min(1)
+  .max(80)
+const handoff = z.strictObject({ file: z.string(), employeeNote: z.string(), cells: reviewRows })
+function SpreadsheetReview({ body, sharing }: { body: string; sharing: boolean }) {
+  try {
+    const content = JSON.parse(body)
+    const share = sharing ? handoff.parse(content) : undefined
+    const cells = share?.cells ?? reviewRows.parse(content)
+    const columns = Array.from({ length: Math.max(...cells.map((row) => row.length)) }, (_, index) => index)
+    return (
+      <section className="stack">
+        {share && (
+          <>
+            <strong>Employee note</strong>
+            <div className="ops-letter">{share.employeeNote}</div>
+          </>
+        )}
+        <div className="ops-head">
+          <strong>{share?.file || 'Proposed spreadsheet'}</strong>
+          <small>
+            {cells.length} {cells.length === 1 ? 'row' : 'rows'} · {columns.length}{' '}
+            {columns.length === 1 ? 'column' : 'columns'}
+          </small>
+        </div>
+        <div className="res-prose" style={{ minWidth: 0, fontSize: 13 }}>
+          <table
+            aria-label={share?.file || 'Proposed spreadsheet'}
+            tabIndex={0}
+            style={{ margin: 0, maxHeight: '30vh', borderCollapse: 'collapse', userSelect: 'text' }}
+          >
+            <thead style={{ position: 'sticky', top: 0, background: 'var(--input)' }}>
+              <tr>
+                <th scope="col" aria-label="Row number">
+                  #
+                </th>
+                {columns.map((index) => (
+                  <th key={index} scope="col" style={{ minWidth: 94 }}>
+                    {String.fromCharCode(65 + index)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {cells.map((row, index) => (
+                <tr key={index}>
+                  <th scope="row" className="muted" style={{ background: 'var(--input)' }}>
+                    {index + 1}
+                  </th>
+                  {columns.map((column) => (
+                    <td key={column} style={{ verticalAlign: 'top', minWidth: 94, whiteSpace: 'pre-wrap' }}>
+                      {row[column] ?? ''}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
     )
   } catch {
     return <div className="ops-letter">{body}</div>
@@ -192,6 +266,8 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
         {typeof a.data?.body === 'string' &&
           (kind === 'delegate' ? (
             <AssignmentReview body={a.data.body} />
+          ) : kind === 'spreadsheet' || kind === 'shareSpreadsheet' ? (
+            <SpreadsheetReview body={a.data.body} sharing={kind === 'shareSpreadsheet'} />
           ) : (
             <div className="ops-letter">{a.data.body}</div>
           ))}

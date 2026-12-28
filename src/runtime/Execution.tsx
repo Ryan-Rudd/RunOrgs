@@ -73,7 +73,7 @@ function Statistics({ stats }: { stats: Stats }) {
           </div>
         </dl>
         <p className="ob-hint">
-          See Computers for browser sessions and Storage for workspace files. Virtual desktops are unavailable.
+          See Computers for employee desktops and browsers. Manage workspace files in Storage.
         </p>
       </details>
       {stats.calls >= stats.dailyLimit && (

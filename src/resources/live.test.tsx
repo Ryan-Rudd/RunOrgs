@@ -132,6 +132,52 @@ describe('Hermes company resources', () => {
     expect(org().approvals).toEqual([])
   })
 
+  it('manages real computer grants separately from exported login metadata', async () => {
+    const orgId = org().id
+    org().settings.employeeDesktop = true
+    org().vault.push({ id: 'login', type: 'Logins', name: 'Team Portal' })
+    const empty = { grants: [], history: [] }
+    const computerVault = vi
+      .fn()
+      .mockResolvedValueOnce(empty)
+      .mockResolvedValueOnce({
+        grants: [{ employeeId: 'analyst', expiresAt: Date.now() + 3600000 }],
+        history: [{ action: 'grant', employeeId: null, at: Date.now() }],
+      })
+      .mockResolvedValueOnce(empty)
+    const secret = vi.fn(async () => 'secure')
+    Object.defineProperty(window, 'desktop', {
+      configurable: true,
+      value: { computerVault, secret, info: async () => ({ secure: true }), hasSecret: async () => true },
+    })
+    render(
+      <Tooltip.Provider>
+        <Vault />
+      </Tooltip.Provider>,
+    )
+    click(/Team Portal/)
+    fireEvent.change(await screen.findByLabelText('Employee computer'), { target: { value: 'company' } })
+    fireEvent.change(screen.getByLabelText('Access duration'), { target: { value: '1' } })
+    click('Grant access')
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke access for Mira' }))
+    await act(async () => {})
+    expect(computerVault.mock.calls.map(([request]) => request)).toEqual([
+      { action: 'inspect', orgId, itemId: 'login' },
+      { action: 'grant', orgId, itemId: 'login', employeeId: null, hours: 1 },
+      { action: 'revoke', orgId, itemId: 'login', employeeId: 'analyst' },
+    ])
+    expect(secret).not.toHaveBeenCalled()
+    click('Edit item')
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'fixture-only' } })
+    await act(async () => {
+      click('Save item')
+    })
+    expect(secret).toHaveBeenCalledWith('vault:' + orgId + ':login', 'fixture-only')
+    expect(JSON.stringify(org())).not.toContain('fixture-only')
+    expect(org().events[0].title).toMatch(/grants cleared/)
+    expect(org().vault.find((v) => v.id === 'login')?.data).toEqual({})
+  })
+
   it('shows documents as owner-only, deletes versions on confirmation and clears references', () => {
     render(
       <Tooltip.Provider>

@@ -475,3 +475,25 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+.vault-access {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.vault-grant {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 104px auto;
+  align-items: center;
+  gap: 8px;
+}
+.vault-grant select {
+  min-width: 0;
+}
+@media (max-width: 540px) {
+  .vault-grant {
+    grid-template-columns: 1fr auto;
+  }
+  .vault-grant select:first-child {
+    grid-column: 1 / -1;
+  }
+}

@@ -1,0 +1,174 @@
+.ro-environment {
+  width: auto;
+  max-width: 180px;
+  font-size: 13px;
+  flex-shrink: 1;
+}
+.ro-desktop-access {
+  display: flex;
+  gap: 12px 20px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  font-size: 13px;
+  margin: 0 0 14px;
+}
+.ro-desktop-access label {
+  cursor: pointer;
+}
+.ro-desktop-access p {
+  font-size: 12px;
+}
+.ro-desk-info {
+  gap: 4px;
+  color: var(--muted);
+  padding: 2px 0 7px;
+  min-width: 0;
+}
+.ro-desk-info .ro-pc-id {
+  margin-bottom: 0;
+  min-width: 0;
+}
+.ro-desk-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 3px 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  margin-top: 5px;
+}
+.ro-pc-machines[data-mode='List'] .ro-desk-metrics {
+  margin: 0;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+}
+.ro-desktop-card .ro-pc-person {
+  flex: 1;
+}
+.ro-desktop-card .ro-pc-context {
+  flex: 1;
+  justify-content: flex-end;
+}
+.ro-desktop-card .ro-preview .ro-mini {
+  aspect-ratio: 8/5;
+}
+.ro-pc-machines .ro-desktop-card footer button {
+  color: var(--text);
+  font-size: 12px;
+}
+.ro-private-input {
+  font-size: 12px;
+  color: var(--text);
+  background: var(--secondary);
+  padding: 6px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.ro-private-input .btn {
+  font-size: 12px;
+}
+.ro-desk-alert {
+  font-size: 12px;
+  color: var(--warning);
+  padding: 6px 0;
+  max-height: 78px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.ro-desktop .ro-desktop-stream img {
+  touch-action: none;
+  user-select: none;
+  object-fit: fill;
+  min-width: 0;
+  max-width: 100%;
+  max-height: 100%;
+  height: auto;
+  width: auto;
+}
+.ro-desktop .ro-desktop-stream[data-actual='true'] img {
+  max-width: none;
+  max-height: none;
+}
+.ro-desktop .ro-desktop-stream[data-actual='false'] {
+  container-type: size;
+}
+.ro-desktop .ro-desktop-stream[data-actual='false'] img {
+  width: min(100cqw, 160cqh);
+  height: auto;
+}
+.ro-desktop .ro-desktop-stream img[data-mine='true'] {
+  cursor: default;
+}
+.ro-desk-config {
+  display: grid;
+  grid-template-columns: 158px minmax(0, 1fr);
+  gap: 22px;
+  height: min(440px, 62vh);
+}
+.ro-desk-config nav,
+.ro-desk-config > .stack {
+  overflow: auto;
+  align-self: stretch;
+  overflow-wrap: anywhere;
+}
+.ro-desk-config > .stack {
+  font-size: 13px;
+  line-height: 1.55;
+  padding-right: 3px;
+}
+.ro-desk-config nav button {
+  width: 100%;
+  padding: 8px;
+  justify-content: flex-start;
+  font-size: 13px;
+}
+.ro-desk-config nav [aria-current] {
+  background: var(--selected);
+}
+.ro-desk-detail {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.ro-desk-config summary {
+  cursor: pointer;
+  margin-bottom: 8px;
+}
+.ro-desk-config fieldset {
+  min-width: 0;
+}
+.ro-desk-config input {
+  min-width: 0;
+}
+@container (max-width:460px) {
+  .ro-desktop .ro-control span {
+    display: none;
+  }
+  .ro-desk-info .ro-pc-id {
+    font-size: 11px;
+  }
+  .ro-pc-demo {
+    max-width: 125px;
+  }
+}
+/* Keep the employee identity legible while the control lease locks switching. */
+.ro-desktop .ro-pc-person:disabled {
+  opacity: 1;
+}
+.ro-desktop .ro-pc-person:disabled > svg {
+  visibility: hidden;
+}
+.ro-desktop .ro-pc-head strong,
+.ro-desktop .ro-icon:enabled,
+.ro-desktop .ro-pc-id:enabled {
+  color: var(--text);
+}
+.ro-desktop .ro-pc-id:enabled > svg {
+  color: var(--muted);
+}
+.ro-desktop .ro-icon:enabled:hover {
+  background: var(--selected);
+}
+.ro-desktop .ro-pc-demo {
+  font-weight: 500;
+}

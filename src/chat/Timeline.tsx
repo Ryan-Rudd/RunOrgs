@@ -19,12 +19,35 @@ import { message, open, saveText, toast, useApp } from '../store'
 import { Dialog, IconButton, Menu, Avatar } from '../ui'
 import { Attachment, Delegation } from './Delegation'
 import { References } from './References'
-import { live } from '../runtime/client'
+import { live, useJobOutput } from '../runtime/client'
+import { DriveViewer } from '../resources/DrivePreview'
 import { Work } from './Work'
 import { displayText } from '../runtime/presentation'
 import { MessageBody } from './Markdown'
 
 export type SearchState = { query: string; index: number }
+function ComputerFile({ orgId, message }: { orgId: string; message: Message }) {
+  const ref = useJobOutput(orgId, message.sender, message.id)
+  const [selected, setSelected] = useState('')
+  if (!ref?.id || !['review', 'returned', 'shared', 'opened', 'document', 'saved'].includes(ref.stage)) return null
+  const drive = ref.stage === 'shared' || ref.stage === 'opened'
+  const key = JSON.stringify([orgId, message.sender, ref.stage, ref.id])
+  return (
+    <>
+      <button className="btn" onClick={() => setSelected(key)}>
+        {drive ? 'Open shared file' : 'Open computer file'} · {ref.name || ref.id.split('/').at(-1)}
+      </button>
+      {selected === key && (
+        <DriveViewer
+          orgId={orgId}
+          employeeId={message.sender}
+          {...(drive ? { driveId: ref.id } : { path: ref.id })}
+          onClose={() => setSelected('')}
+        />
+      )}
+    </>
+  )
+}
 export function Find({
   value,
   change,
@@ -323,6 +346,9 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
                     </button>
                   )}
                   {m.text && <MessageBody text={m.text} />}
+                  {!owner && live(org) && m.id.startsWith('answer-') && (
+                    <ComputerFile key={m.id} orgId={org.id} message={m} />
+                  )}
                   {owner && !live(org) && m.text.includes('@') && (
                     <References org={org} thread={thread} text={m.text} />
                   )}

@@ -18,6 +18,14 @@ export function useLiveJobs(orgId: string) {
   const jobs = changes((s) => s.jobs)
   return jobs.filter((j) => j.orgId === orgId)
 }
+export function useJobOutput(orgId: string, employeeId: string, messageId: string) {
+  return changes((s) =>
+    messageId.startsWith('answer-')
+      ? s.jobs.find((j) => j.id === messageId.slice(7) && j.orgId === orgId && j.employeeId === employeeId)
+          ?.desktop
+      : undefined,
+  )
+}
 let wake = () => {}
 export async function runtimeCall<T = unknown>(method: Method, payload: unknown = {}): Promise<T> {
   if (!window.desktop?.runtime) throw Error('Open the desktop app to use the execution service.')
@@ -48,9 +56,19 @@ async function queue(
   text: string,
   title: string,
   parentId?: string,
+  desktop = false,
 ) {
   const o = useApp.getState().ws.orgs.find((o) => o.id === orgId)
   if (!o || !live(o)) throw Error('Select a live organization.')
+  const employee = o.employees.find((e) => e.id === employeeId && !e.archived)
+  if (
+    desktop &&
+    (!employee ||
+      o.settings.employeeDesktop !== true ||
+      employee.permissions?.computer === false ||
+      employee.profile?.desktopMode === 'none')
+  )
+    throw Error('Desktop access is disabled for this employee.')
   const thread =
     conversationId ||
     o.conversations.find((c) => c.members.length === 1 && c.members[0] === employeeId && !c.archived)?.id ||
@@ -62,11 +80,18 @@ async function queue(
     text,
     title,
     parentId,
+    ...(desktop ? { desktop: true } : {}),
     id: crypto.randomUUID(),
   })
 }
-export function sendLive(orgId: string, employeeId: string, conversationId: string, text: string) {
-  return queue(orgId, employeeId, conversationId, text, text.slice(0, 100))
+export function sendLive(
+  orgId: string,
+  employeeId: string,
+  conversationId: string,
+  text: string,
+  desktop = false,
+) {
+  return queue(orgId, employeeId, conversationId, text, text.slice(0, 100), undefined, desktop)
 }
 export function assignLive(
   orgId: string,
@@ -75,6 +100,7 @@ export function assignLive(
   instructions: string,
   conversationId = '',
   parentId?: string,
+  desktop = false,
 ) {
   return queue(
     orgId,
@@ -83,6 +109,7 @@ export function assignLive(
     [title, instructions].filter(Boolean).join('\n'),
     title,
     parentId,
+    desktop,
   )
 }
 export async function controlLive(orgId: string, taskId: string, action: 'stop' | 'retry') {
@@ -158,7 +185,7 @@ function project(o: Org, j: LiveJob, all: LiveJob[]) {
   const text = replyFor(j)
   if (answer) {
     if (text) answer.text = text
-    else if (!j.artifact) c.messages.splice(c.messages.indexOf(answer),1)
+    else if (!j.artifact) c.messages.splice(c.messages.indexOf(answer), 1)
     if (record.files) answer.files = record.files
   } else if (text || j.artifact)
     c.messages.push({
@@ -202,12 +229,12 @@ export function reconcile(snapshot: Snapshot) {
       for (const e of o.employees) {
         if (e.archived) continue
         const computer = o.computers.find((c) => c.employeeId === e.id)
-        if (computer) computer.name = e.name + ' · Browser'
+        if (computer) computer.name = e.name + ' · Computer'
         else
           o.computers.push({
             id: 'live-' + e.id,
             employeeId: e.id,
-            name: e.name + ' · Browser',
+            name: e.name + ' · Computer',
             status: 'Offline',
           })
         const jobs = all.filter((j) => j.orgId === o.id && j.employeeId === e.id)

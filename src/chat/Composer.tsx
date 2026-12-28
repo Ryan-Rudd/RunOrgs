@@ -23,7 +23,8 @@ import {
   X,
 } from 'lucide-react'
 import { levels, log, type Conversation, type Message, type Org, type Task } from '../model'
-import { edit, go, open, toast, update, useApp } from '../store'
+import { confirmAction, edit, go, open, toast, update, useApp } from '../store'
+import { DrivePicker } from '../resources/DrivePreview'
 import { Avatar, Dialog, Menu, OrgIcon } from '../ui'
 import { isRelationshipActive, relationshipAvailable } from '../operations/policy'
 import { canAttach, canRead } from '../resources/decisions'
@@ -82,6 +83,19 @@ function ComposeBox({
   const companies = useApp((s) => s.ws.orgs)
   const members = participants(org, thread)
   const lead = members[0]
+  const desktopAvailable =
+    connected &&
+    org.settings.employeeDesktop === true &&
+    lead &&
+    lead.permissions?.computer !== false &&
+    lead.profile?.desktopMode !== 'none' &&
+    members.length === 1 &&
+    !thread.relationId
+  const [desktopFor, setDesktopFor] = useState<{ thread: string; enabled: boolean }>()
+  const [pickingFor, setPickingFor] = useState('')
+  const desktop =
+    !!desktopAvailable &&
+    (lead.profile?.desktopMode === 'always' || (desktopFor?.thread === thread.id && desktopFor.enabled))
   const draft = thread.draft ?? ''
   const attached = thread.attachments || []
   const orgId = org.id
@@ -166,7 +180,8 @@ function ComposeBox({
       setLoading(true)
       setError('')
       try {
-        await sendLive(orgId, lead.id, threadId, draft.trim())
+        await sendLive(orgId, lead.id, threadId, draft.trim(), desktop)
+        setDesktopFor(undefined)
         update((w) => {
           const current = w.orgs.find((o) => o.id === orgId)
           const original = current?.conversations.find((c) => c.id === threadId)
@@ -316,6 +331,43 @@ function ComposeBox({
 
   return (
     <div className="ro-composer-wrap">
+      {desktopAvailable && pickingFor === thread.id && (
+        <DrivePicker
+          orgId={orgId}
+          employeeId={lead.id}
+          onClose={() => setPickingFor('')}
+          onSelect={({ path }) => {
+            setPickingFor('')
+            if (!path || path.length > 512 || /[\x00-\x1f\x7f]/.test(path))
+              return toast('This path cannot be referenced in chat.')
+            confirmAction(
+              'Reference this computer file?',
+              'Only the file path will be added to your draft. Sending it shares the name with the model. The reference does not grant file access.',
+              () => {
+                const current = useApp.getState().ws
+                const company = current.orgs.find((o) => o.id === orgId)
+                const dialog = company?.conversations.find((c) => c.id === threadId)
+                if (
+                  !company ||
+                  current.active !== orgId ||
+                  !dialog ||
+                  dialog.archived ||
+                  company.chatId !== threadId ||
+                  dialog.members[0] !== lead.id ||
+                  dialog.members.length !== 1
+                )
+                  return
+                patch({
+                  draft: [dialog.draft, 'Computer file reference: ' + JSON.stringify(path)]
+                    .filter(Boolean)
+                    .join('\n'),
+                })
+                input.current?.focus()
+              },
+            )
+          }}
+        />
+      )}
       {connected && (problem || issue || loading) && (
         <div className="ro-composer-info" role="status">
           <span>
@@ -435,6 +487,32 @@ function ComposeBox({
           <Voice cancel={() => setRecord(false)} attach={voiceNote} />
         ) : (
           <div className="ro-controls">
+            {desktopAvailable && (
+              <>
+                <button
+                  type="button"
+                  title="Reference a computer file"
+                  aria-label="Reference a computer file"
+                  disabled={loading}
+                  onClick={() => setPickingFor(thread.id)}
+                >
+                  <Paperclip />
+                </button>
+                <label
+                  className="row muted"
+                  title="Ask Hermes to use this employee’s desktop for this task. Approval rules still apply."
+                >
+                  <input
+                    type="checkbox"
+                    aria-label="Use employee desktop"
+                    checked={desktop}
+                    disabled={loading || lead.profile?.desktopMode === 'always'}
+                    onChange={(e) => setDesktopFor({ thread: thread.id, enabled: e.target.checked })}
+                  />
+                  Use desktop
+                </label>
+              </>
+            )}
             {!connected && !external && (
               <Menu
                 trigger={

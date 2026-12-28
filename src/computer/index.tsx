@@ -1,5 +1,7 @@
 import { live } from '../runtime/client'
 import { LiveCard } from './Live'
+import { DesktopCard } from './Desktop'
+import { DesktopAccess } from './DesktopSettings'
 import { canAttach } from '../resources/decisions'
 import { useState } from 'react'
 import { ExternalLink, LayoutGrid, List, Monitor, MoreHorizontal, Pause, Play, Plus } from 'lucide-react'
@@ -64,17 +66,20 @@ export function Computers() {
   const hermes = live(org)
   const settings = useApp((s) => s.ws.environment)
   const [mode, view] = useState<'Grid' | 'List' | 'Focused'>('Grid')
+  const [desktop, setDesktop] = useState(org.settings.employeeDesktop === true)
+  const [take, setTake] = useState('')
   const [config, setConfig] = useState<Computer | 'new'>()
   const [query, setQuery] = useState('')
   const visible = org.computers.filter((c) => {
     const name = org.employees.find((e) => e.id === c.employeeId)?.name || ''
     if (hermes && !org.employees.some((e) => e.id === c.employeeId && !e.archived)) return false
-    return [name, c.name, hermes ? 'Chromium' : activityFor(org, c)]
+    return [name, c.name, hermes ? (desktop ? 'Linux desktop' : 'Chromium') : activityFor(org, c)]
       .join(' ')
       .toLowerCase()
       .includes(query.trim().toLowerCase())
   })
-  function focus(id: string) {
+  function focus(id: string, control = false) {
+    setTake(control ? id : '')
     edit((o) => {
       o.computerId = id
     })
@@ -82,9 +87,31 @@ export function Computers() {
   }
   const actions = (
     <div className="row">
+      {hermes && (
+        <select
+          aria-label="Computer environment"
+          className="ro-environment"
+          value={desktop ? 'desktop' : 'browser'}
+          onChange={(e) => {
+            setDesktop(e.target.value === 'desktop')
+            setTake('')
+          }}
+        >
+          <option value="desktop">Linux desktops</option>
+          <option value="browser">Managed browsers</option>
+        </select>
+      )}
       <div className="ro-pc-modes">
         {modes.map(([name, Icon]) => (
-          <IconButton key={name} label={name} aria-pressed={name === mode} onClick={() => view(name)}>
+          <IconButton
+            key={name}
+            label={name}
+            aria-pressed={name === mode}
+            onClick={() => {
+              setTake('')
+              view(name)
+            }}
+          >
             <Icon />
           </IconButton>
         ))}
@@ -111,13 +138,20 @@ export function Computers() {
           <h2>Computers</h2>
           {actions}
         </div>
-        <ComputerPanel focused id={org.computerId || org.computers[0]?.id || ''} onSelect={focus} />
+        <ComputerPanel
+          focused
+          browser={!desktop}
+          autoTake={!!take && take === org.computerId}
+          id={org.computerId || org.computers[0]?.id || ''}
+          onSelect={focus}
+        />
         {configDialog}
       </div>
     )
 
   return (
     <PageView title="Computers" actions={actions}>
+      {hermes && <DesktopAccess org={org} enabled={() => setDesktop(true)} />}
       {org.computers.length ? (
         <input
           className="ro-pc-search"
@@ -131,7 +165,7 @@ export function Computers() {
       {hermes && !visible.length && !query && (
         <div className="empty">
           <Monitor />
-          Appoint an employee to use a private browser.
+          Appoint an employee to access a computer.
         </div>
       )}
       {!visible.length && (!hermes || query) && (
@@ -146,6 +180,17 @@ export function Computers() {
       <div className="ro-pc-machines" data-mode={mode}>
         {visible.map((pc) => {
           const employee = org.employees.find((e) => e.id === pc.employeeId && !e.archived)
+          if (hermes && desktop && employee)
+            return (
+              <DesktopCard
+                key={JSON.stringify([org.id, employee.id])}
+                org={org}
+                pc={pc}
+                person={employee}
+                grid={mode === 'Grid'}
+                focus={(control) => focus(pc.id, control)}
+              />
+            )
           if (hermes)
             return employee ? (
               <LiveCard

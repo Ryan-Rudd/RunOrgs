@@ -63,6 +63,20 @@ const operations = [
 export function Access({ org, onChange }: { org: Org; onChange: (patch: Partial<Org>) => void }) {
   return (
     <div className="stack">
+      <label className="row rt-check">
+        <input
+          type="checkbox"
+          checked={org.settings.employeeDesktop === true}
+          onChange={(e) => onChange({ settings: { ...org.settings, employeeDesktop: e.target.checked } })}
+        />
+        <span>
+          Allow Hermes desktop actions
+          <small className="ob-hint">
+            Allow eligible employees to use their own Linux desktop on the execution host for approved tasks.
+            Requires a configured desktop provider. Manage access later in Computers.
+          </small>
+        </span>
+      </label>
       <p className="ob-hint">These controls restrict the employees in this team. Company policies still apply.</p>
       {org.employees.length ? (
         operations.map(([id, label, detail]) => {

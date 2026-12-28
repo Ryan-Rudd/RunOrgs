@@ -166,9 +166,13 @@ function LinkedResources({ org }: { org: Org }) {
         <Monitor />
         <span className="grow">Computers</span>
         {
-          org.computers.filter((c) => c.status !== 'Terminated' && (!live(org) || c.status !== 'Offline')).length
+          org.computers.filter(
+            (c) =>
+              c.status !== 'Terminated' &&
+              (!live(org) || org.employees.some((e) => e.id === c.employeeId && !e.archived)),
+          ).length
         }{' '}
-        {live(org) ? 'active' : 'available'}
+        {live(org) ? 'assigned' : 'available'}
         <ChevronRight />
       </button>
       <button className="pe-line" onClick={() => go('Files')}>

@@ -1,3 +1,4 @@
+import { DesktopFields } from './DesktopFields'
 import { useId } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { levels, type Employee, type Options } from '../model'
@@ -241,14 +242,12 @@ export function Editor({
     if (connected)
       return (
         <div className="stack">
-          <p>Browser on demand</p>
+          <DesktopFields person={person} change={(profile) => set({ ...person, profile })} />
           <p className="pe-hint">
-            This employee can request a separate browser. Review website access under Permissions. Access to your
-            personal desktop, saved passwords and local files is not granted by appointing an employee.
-          </p>
-          <p className="pe-hint">
-            Only enabled Hermes tools are available. Business identities and integrations are configured
-            separately.
+            {org.settings.employeeDesktop === true
+              ? 'Review website access under Permissions.'
+              : 'Enable Hermes desktop actions in Computers to allow desktop assignments.'}{' '}
+            The separately managed Chromium profile stays available under its own permissions.
           </p>
         </div>
       )
@@ -345,6 +344,21 @@ export function Editor({
           <ShieldCheck /> Organization rules take precedence. The effective policy is shown below each permission.
         </p>
         <div>
+          {connected && (
+            <label className="pe-policy">
+              <span className="grow">
+                Use Linux desktop
+                <small>
+                  Requires company access. Revoking access stops the employee’s running desktop when saved.
+                </small>
+              </span>
+              <input
+                type="checkbox"
+                checked={perms.computer !== false}
+                onChange={(event) => set({ ...person, permissions: { ...perms, computer: event.target.checked } })}
+              />
+            </label>
+          )}
           {actions
             .filter(([key]) => (connected ? availableAction(key) : key !== 'browse'))
             .map(([key, name]) => {

@@ -1,3 +1,4 @@
+import { desktopModes } from './DesktopFields'
 import { useRef, useState } from 'react'
 import { ArrowLeft, Check } from 'lucide-react'
 import { motion } from 'motion/react'
@@ -74,7 +75,12 @@ export function Appoint() {
                       ? 'Shared Hermes configuration'
                       : draft.model || String(draft.profile?.provider || org.settings.provider || 'RunOrgs Demo'),
                   ],
-                  ['Computer', connected ? 'Browser on demand' : String(draft.profile?.computer ?? 'Dedicated')],
+                  [
+                    'Computer',
+                    connected
+                      ? desktopModes[draft.profile?.desktopMode || 'automatic']
+                      : String(draft.profile?.computer ?? 'Dedicated'),
+                  ],
                   ['Autonomy', draft.autonomy || org.autonomy],
                   ['Schedule', draft.schedule],
                 ]}
@@ -135,6 +141,14 @@ export function AssignTask({ id }: { id: string }) {
   const [title, set] = useState('')
   const [instructions, describe] = useState('')
   const employee = candidates.find((e) => e.id === selected)
+  const [desktopChoice, chooseDesktop] = useState<boolean>()
+  const canUseDesktop =
+    connected &&
+    org.settings.employeeDesktop === true &&
+    !!employee &&
+    employee.permissions?.computer !== false &&
+    employee.profile?.desktopMode !== 'none'
+  const desktop = canUseDesktop && (!!desktopChoice || employee.profile?.desktopMode === 'always')
   return (
     <Dialog title={parent ? 'Delegate work' : 'Assign task'}>
       <form
@@ -160,7 +174,15 @@ export function AssignTask({ id }: { id: string }) {
                         !c.relationId,
                     )
                   : undefined
-              await assignLive(org.id, employee.id, title.trim(), instructions.trim(), current?.id, parent?.id)
+              await assignLive(
+                org.id,
+                employee.id,
+                title.trim(),
+                instructions.trim(),
+                current?.id,
+                parent?.id,
+                desktop,
+              )
               if (useApp.getState().modal === popup) close()
               toast('Task submitted for ' + employee.name + '.')
             } catch (error) {
@@ -192,7 +214,14 @@ export function AssignTask({ id }: { id: string }) {
         {parent && <p className="muted">Part of {parent.title}</p>}
         <label className="field">
           Employee
-          <select required value={selected} onChange={(e) => select(e.target.value)}>
+          <select
+            required
+            value={selected}
+            onChange={(e) => {
+              select(e.target.value)
+              chooseDesktop(undefined)
+            }}
+          >
             {candidates.map((e) => (
               <option key={e.id} value={e.id}>
                 {e.name} · {e.role}
@@ -225,6 +254,17 @@ export function AssignTask({ id }: { id: string }) {
               ? 'The assigning employee has no direct reports. Set a manager before delegating.'
               : 'This will submit a task to Hermes using the shared model connection.'}
           </p>
+        )}
+        {canUseDesktop && (
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={desktop}
+              disabled={employee.profile?.desktopMode === 'always'}
+              onChange={(e) => chooseDesktop(e.target.checked)}
+            />
+            Use employee desktop
+          </label>
         )}
         {(employee?.paused || org.paused) && (
           <p className="pe-hint">

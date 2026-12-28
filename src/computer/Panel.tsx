@@ -22,6 +22,7 @@ import { services } from '../services'
 import { Browser } from './Browser'
 import { live } from '../runtime/client'
 import { LivePanel } from './Live'
+import { DesktopPanel } from './Desktop'
 
 import { activityFor, available, opening } from './provider'
 import './computer.css'
@@ -140,10 +141,18 @@ function Instruction({ person, pc }: { person: Employee; pc: Computer }) {
   )
 }
 
-type PanelProps = { id: string; detached?: boolean; focused?: boolean; onSelect?: (id: string) => void }
+type PanelProps = {
+  id: string
+  browser?: boolean
+  autoTake?: boolean
+  detached?: boolean
+  focused?: boolean
+  onSelect?: (id: string) => void
+}
 
-export function ComputerPanel({ id, detached, focused, onSelect }: PanelProps) {
+export function ComputerPanel({ id, detached, focused, onSelect, browser, autoTake }: PanelProps) {
   const org = useOrg()
+  const [choice, setChoice] = useState<{ id: string; browser: boolean }>()
   const [fullscreen, setFullscreen] = useState(false)
   const [configure, setConfigure] = useState(false)
   const [selected, setSelected] = useState('')
@@ -159,7 +168,11 @@ export function ComputerPanel({ id, detached, focused, onSelect }: PanelProps) {
     const root = document.getElementById('root')
     if (root) root.inert = true
     function dismiss(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !document.querySelector('.ro-dialog,.ro-menu,.ro-sheet-row input:focus')) {
+      if (
+        e.key === 'Escape' &&
+        !(e.target as HTMLElement)?.closest?.('[data-computer-control] img') &&
+        !document.querySelector('.ro-dialog,.ro-menu,.ro-sheet-row input:focus')
+      ) {
         e.stopPropagation()
         setFullscreen(false)
       }
@@ -184,32 +197,43 @@ export function ComputerPanel({ id, detached, focused, onSelect }: PanelProps) {
       o.panel = false
     })
   if (live(org)) {
-    const surface =
-      pc && person ? (
-        <LivePanel
-          key={JSON.stringify([org.id, person.id])}
-          org={org}
-          pc={pc}
-          person={person}
-          fullscreen={fullscreen}
-          setFullscreen={setFullscreen}
-          choose={choose}
-          close={!focused && !detached ? close : undefined}
-          detached={detached}
-        />
+    if (pc && person) {
+      const props = {
+        org,
+        pc,
+        person,
+        fullscreen,
+        setFullscreen,
+        choose,
+        close: !focused && !detached ? close : undefined,
+        detached,
+      }
+      const key = JSON.stringify([org.id, person.id])
+      const useBrowser = choice?.id === pc.id ? choice.browser : (browser ?? org.settings.employeeDesktop !== true)
+      return useBrowser ? (
+        <LivePanel key={key} {...props} desktop={() => setChoice({ id: pc.id, browser: false })} />
       ) : (
-        <div className="ro-pc">
-          {!focused && !detached && (
-            <IconButton label="Close computer" onClick={close}>
-              <X />
-            </IconButton>
-          )}
-          <div className="empty">
-            <Monitor />
-            No active browser identity. Select an active employee.
-          </div>
-        </div>
+        <DesktopPanel
+          key={key}
+          {...props}
+          autoTake={autoTake && pc.id === id && !choice}
+          browser={() => setChoice({ id: pc.id, browser: true })}
+        />
       )
+    }
+    const surface = (
+      <div className="ro-pc">
+        {!focused && !detached && (
+          <IconButton label="Close computer" onClick={close}>
+            <X />
+          </IconButton>
+        )}
+        <div className="empty">
+          <Monitor />
+          No computer available. Select an active employee.
+        </div>
+      </div>
+    )
     return surface
   }
   if (!pc)
