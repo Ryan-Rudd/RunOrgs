@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { profiles } from './routing'
 
 export const inputSchema = z.object({
   text: z.string().min(1).max(16000),
@@ -14,6 +15,26 @@ export const inputSchema = z.object({
   stage: z.string().optional(),
   disabled: z.array(z.string()).optional(),
   preferred: z.array(z.string()).optional(),
+  profile: profiles.optional().catch('automatic'),
+  vision: z.boolean().optional(),
+  examples: z.boolean().optional(),
+  alternatives: z.boolean().optional(),
+  specificity: z.boolean().optional(),
+  history: z
+    .record(
+      z.string(),
+      z.object({ reviewed: z.number().int().nonnegative(), accepted: z.number().int().nonnegative() }),
+    )
+    .optional(),
+  experienceContext: z
+    .object({
+      companySize: z.number().int().positive().optional(),
+      availableBudget: z.number().nonnegative().optional(),
+      customer: z.string().optional(),
+      channel: z.string().optional(),
+      preferences: z.array(z.string()).optional(),
+    })
+    .optional(),
   expertise: z.boolean().optional(),
   research: z.boolean().optional(),
   conflicts: z.array(z.string()).optional(),
@@ -99,17 +120,23 @@ export function interpret({ text, role, context = '', depth, conflicts = [] }: A
   const fallback = Object.entries(nouns).filter(([, matcher]) => matcher.test(context.slice(0, 2400)))
   const hint =
     fallback.length === 1 ? fallback[0][0] : Object.entries(nouns).find(([, matcher]) => matcher.test(role))?.[0]
-  const domain = site
-    ? 'design'
-    : business
-      ? 'business'
-      : decided && /prototype|version|feature/i.test(phrase)
-        ? 'software'
-        : /market size|contradict|conflicting (?:data|evidence)|market research/i.test(phrase)
-          ? 'research'
-          : /onboarding (?:email|message)|^draft (?:an? )?(?:email|memo|document|letter)/i.test(phrase)
-            ? 'documents'
-            : (domains[0] ?? hint ?? 'general')
+  const structuredReport =
+    /\bjson\b/i.test(phrase) &&
+    /\b(report|summary|memo|extract|summari[sz]e|summaries|digest)\b/i.test(phrase) &&
+    !/\b(code|implement|script|function|schema validation|programming|debug)\b/i.test(phrase)
+  const domain = structuredReport
+    ? 'documents'
+    : site
+      ? 'design'
+      : business
+        ? 'business'
+        : decided && /prototype|version|feature/i.test(phrase)
+          ? 'software'
+          : /market size|contradict|conflicting (?:data|evidence)|market research/i.test(phrase)
+            ? 'research'
+            : /onboarding (?:email|message)|^draft (?:an? )?(?:email|memo|document|letter)/i.test(phrase)
+              ? 'documents'
+              : (domains[0] ?? hint ?? 'general')
   const narrow =
     phrase.length < 220 &&
     direct.test(phrase) &&
@@ -117,7 +144,15 @@ export function interpret({ text, role, context = '', depth, conflicts = [] }: A
     !/\b(?:and then|also|research|redesign|strategy|plan|launch|pricing strategy|revenue|budget|profit)\b/i.test(
       phrase,
     )
+  const challenge =
+    /\b(?:you(?:'re| are) wrong|your (?:advice|recommendation|approach|plan|conclusion) (?:is|was|seems) (?:wrong|bad|mistaken)|disagree|are you sure|why (?:would|did) you|surely|don't you agree|wouldn't you agree|isn.t it (?:true|obvious))\b/i.test(
+      phrase,
+    )
   const strategic =
+    challenge ||
+    /\b(?:first (?:customers?|clients?|buyers?)|acquire (?:our|more|new)|losing (?:customers?|clients?)|entire budget|start (?:selling|supplying)|competes? (?:directly )?(?:with|against)|competing (?:with|against)|enter a new market|replace (?:an |the )?incumbent)\b/i.test(
+      phrase,
+    ) ||
     business ||
     /\b(?:create|develop|build) (?:software|an? app|a product|a service) that (?:helps?|enables?)/i.test(phrase) ||
     /\b(?:whether|should we|should i|decision|strategy|feasibility|making less|market entry|business plan|business model|sales decline|start a|profitability|risk analysis|business case)\b/i.test(
@@ -166,10 +201,12 @@ export function interpret({ text, role, context = '', depth, conflicts = [] }: A
     .slice(0, 6)
   return {
     domain,
+    structuredReport,
     domains,
     site,
     decided,
     fullDelivery,
+    challenge,
     business,
     blocked,
     role,
@@ -188,7 +225,11 @@ export function interpret({ text, role, context = '', depth, conflicts = [] }: A
       !/no (?:research|browsing)|offline only|provided (?:data|sources) only|do not (?:research|browse)|without (?:research|browsing)/i.test(
         phrase,
       ) &&
-      (business || site || fresh || conflicts.length > 0),
+      (business ||
+        site ||
+        fresh ||
+        conflicts.length > 0 ||
+        (strategic && /suppl(y|ying|ier)|compete|incumbent|new market/i.test(phrase))),
     plainLanguage:
       /\b(?:non.?technical|beginner|don.t know|no experience|new to|plain English|simple terms)\b/i.test(phrase),
   }

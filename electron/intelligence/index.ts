@@ -2,6 +2,9 @@ import { type AssignmentInput, interpret, inputSchema, levels } from './intent'
 import { financialInputs } from './finance'
 import { selectPrinciples } from './library'
 import { planWork } from './playbooks'
+import { selectRoute } from './routing'
+import { advise } from './judgment'
+import { retrieveExperience } from './experience'
 
 const unique = (values: string[]) => [...new Set(values.map((v) => v.trim()).filter(Boolean))]
 const terms = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\d]{4,}/gu) ?? [])
@@ -65,9 +68,10 @@ export function compileAssignment(raw: AssignmentInput) {
   const intent = interpret(input)
   const { domain, risk, depth, decided, site, business } = intent
   const provider = input.provider ?? ''
-  const small = /ollama/i.test(provider) || /\b[1-7]b\b/i.test(input.model ?? '')
+  const routing = selectRoute(input, intent)
+  const small = routing.profile === 'compact'
   const budget = Math.round(
-    Math.max(64, Math.min(2000, input.budget ?? 1000, [0, 64, 340, 780, 1050][depth], small ? 850 : 2000)),
+    Math.max(64, Math.min(2000, input.budget ?? 1000, [0, 64, 340, 780, 1050][depth], routing.ceiling)),
   )
   const stage =
     input.stage ??
@@ -329,7 +333,65 @@ export function compileAssignment(raw: AssignmentInput) {
       ? 'Keep unresolved implementation details distinct from the approved decision. Mark proposed work as pending.'
       : 'Use information gaps to design tests. Ask one question that changes the decision. Leave research, testing and customer commitments explicitly pending unless evidenced.',
   ]
-  const body = exact || short ? concise : proposal ? order : lines
+  const judgment = advise({
+    text,
+    role,
+    domain,
+    stage,
+    context,
+    decided: ownerChose,
+    business,
+    depth: exact ? 1 : depth,
+    principles: selected.map((p) => p.name),
+    alternatives: input.alternatives !== false && !short && !ownerChose,
+  })
+  const experience =
+    input.examples === false || depth < 2 || exact || short
+      ? []
+      : retrieveExperience({
+          text,
+          domain,
+          role,
+          context,
+          depth,
+          stage,
+          disabled,
+          history: input.history,
+          ...input.experienceContext,
+        })
+  // The public catalog contains editorial hints, never user-provided text.
+  // Make room for the assignment and its evidence before illustrative parallels.
+  const illustrations = experience.map((item) => 'Analogy only. ' + item.lesson + ' Limit — ' + item.limitation)
+  const core = proposal ? order : lines
+  const body = exact
+    ? concise
+    : short
+      ? [...concise.slice(0, 2), ...judgment.guidance.slice(0, 1), ...concise.slice(2)]
+      : depth === 1
+        ? lines
+        : [
+            core[0],
+            ...(plan && !proposal ? deliverables.slice(0, 1).map((s) => 'Deliver — ' + s) : []),
+            ...(depth >= 3 && (input.research === false || !tools.includes('browse')) && !proposal
+              ? [researchRule]
+              : []),
+            ...(intent.challenge
+              ? [
+                  'Address the prior recommendation on the evidence. A disagreement alone does not establish a new fact.',
+                ]
+              : []),
+            ...finance.slice(0, 2),
+            ...(conflictsRule
+              ? ['Do not merge incompatible estimates. Resolve source and definition differences first.']
+              : []),
+            ...judgment.guidance.slice(0, 2),
+            ...core.slice(1, 3),
+            ...(depth > 2 ? illustrations.slice(0, 1) : []),
+            ...(routing.instruction ? [routing.instruction] : []),
+            ...judgment.guidance.slice(2),
+            ...core.slice(3),
+            ...illustrations.slice(depth > 2 ? 1 : 0),
+          ]
   const allowance = Math.min(budget, exact ? 85 : short ? 178 : small && depth === 2 ? 250 : budget)
   const tail = brief([contract, ...(depth === 1 ? [] : [guard])], allowance)
   const prompt = [brief(body, allowance - Math.ceil((Buffer.byteLength(tail) + 1) / 3)), tail]
@@ -337,7 +399,12 @@ export function compileAssignment(raw: AssignmentInput) {
     .join('\n')
   return {
     ...intent,
-    version: 1,
+    version: 2,
+    experience,
+    judgment,
+    routing,
+    specificity: input.specificity !== false,
+    includedExamples: experience.filter((_, i) => prompt.includes(illustrations[i])).map((item) => item.id),
     level: levels[depth],
     stage,
     objective,

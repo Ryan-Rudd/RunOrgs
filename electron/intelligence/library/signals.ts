@@ -7,6 +7,12 @@ const optimize =
   /\b(profitability|improv\w*|diagnos\w*|increas\w*|grow\w*|raise|more|declin\w*|fall\w*|drop\w*|worse|los\w*|reduce|rais\w*|shrink\w*|falling|stuck|fix|optimi[sz]\w*|stall\w*|why|slow\w*|cut|shorten|prevent|stop|low|less|high)\b/
 const signals: Signal[] = [
   [
+    /\b(?:incumbent|entrenched|established (?:industry )?(?:platform|vendor|software)|replace (?:a |the )?(?:market leader|existing platform)|switch (?:from|away)|compete with)\b/,
+    /\b(?:replace|build|enter|switch|compete|launch|develop|win|migrate)\b/,
+    'inversion switching-costs positioning',
+    'A buyer can reject an improvement when migration, retraining or downtime outweigh its benefit.',
+  ],
+  [
     /\b(marketplace\w*|two sided|buyers and sellers|sellers and buyers|matching platform|supply and demand)\b/,
     plan,
     'marketplace-cold-start marketplace-liquidity network-effects disintermediation-risk beachhead-market',
