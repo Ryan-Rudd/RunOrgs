@@ -29,6 +29,10 @@ The macOS configuration uses an ad hoc signature for local evaluation. On Apple 
 
 Follow [local setup](execution-report.md#run-it-locally). Review the [compatibility matrix](compatibility.md) and [provider setup](authentication.md) before sharing company information. Use **Settings → Execution** for schedules, activity limits and background operation.
 
+A live chat shows status while Hermes works. It waits for the complete response before showing prose or a confirmed action summary. Expand the team to see assignments and dependencies. Use the monitor beside an employee to view their computer. **Allow once** authorizes the exact public page shown. **Review draft** opens the full recipient and text for a decision. Saving a draft does not send email.
+
+Expand **Activity** for the timeline. **Task details** contains instructions, dependencies and usage. **Developer details** reveals raw model output and execution events. Treat these as private when sharing screenshots or bug reports.
+
 The [Fieldwork Press walkthrough](../README.md#from-a-request-to-a-draft) follows three employees from a CEO assignment to an unsent draft. It shows how to inspect the URL, take control of the reader and check the result against the saved source.
 
 [Architecture](architecture.md) · [Browsers](browser-environments.md) · [Governance](governance.md) · [Self-hosting](self-hosting.md) · [AWS](aws.md) · [Recovery](troubleshooting.md)

@@ -126,7 +126,7 @@ function ActiveChat({ org, thread }: { org: Org; thread: Conversation }) {
           aria-label={'View ' + lead.name + ' profile'}
           onClick={() => open('employee', lead.id)}
         >
-          <Avatar person={lead} size={50} />
+          <Avatar person={lead} size={36} />
         </button>
         <div className="grow">
           <ThreadDropdown org={org} thread={thread} />

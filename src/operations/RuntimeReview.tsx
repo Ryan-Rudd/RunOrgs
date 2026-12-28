@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { useRef, useState } from 'react'
 import { Check, ChevronRight, MessageCircle, ShieldCheck, X } from 'lucide-react'
 import { type Approval, type Org } from '../model'
@@ -13,6 +14,45 @@ const notes = {
     'Approving allows the background service to read this public URL. The task may still fail if the page is unavailable or restricted.',
   delegate: 'Approving authorizes this assignment. Any later sensitive actions are evaluated separately.',
   file: 'Approving authorizes creation of this text file in the company workspace.',
+}
+
+// Preserve the coordinator's immutable review payload. Separate each person's
+// instructions so text supplied by an employee cannot impersonate the next step.
+const assignments = z
+  .array(
+    z.strictObject({
+      step: z.number(),
+      after: z.number().optional(),
+      name: z.string(),
+      id: z.string(),
+      instructions: z.string(),
+    }),
+  )
+  .min(1)
+  .max(2)
+function AssignmentReview({ body }: { body: string }) {
+  try {
+    const entries = assignments.parse(JSON.parse(body))
+    return (
+      <div className="stack">
+        {entries.map((item) => (
+          <section key={item.step}>
+            <strong>
+              Step {item.step} · {item.name}
+            </strong>
+            {item.after && <small>After step {item.after}</small>}
+            <div className="ops-letter">{item.instructions}</div>
+            <details>
+              <summary>Employee ID</summary>
+              <code>{item.id}</code>
+            </details>
+          </section>
+        ))}
+      </div>
+    )
+  } catch {
+    return <div className="ops-letter">{body}</div>
+  }
 }
 
 export function RuntimeReview({ org, approval }: { org: Org; approval: Approval }) {
@@ -149,7 +189,12 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
             <dd>{approval.status}</dd>
           </div>
         </dl>
-        {typeof a.data?.body === 'string' && <div className="ops-letter">{a.data.body}</div>}
+        {typeof a.data?.body === 'string' &&
+          (kind === 'delegate' ? (
+            <AssignmentReview body={a.data.body} />
+          ) : (
+            <div className="ops-letter">{a.data.body}</div>
+          ))}
         {known && (
           <small className="ops-notice">
             <ShieldCheck />

@@ -51,7 +51,9 @@ export function taskProgress(org: Org, task: Task) {
 }
 
 export function Delegation({ org, tasks }: { org: Org; tasks: Task[] }) {
-  const [expanded, setExpanded] = useState(true)
+  const [choice, setExpanded] = useState<boolean>()
+  const done = tasks.filter((t) => t.status === 'Complete').length
+  const expanded = choice ?? done !== tasks.length
   const count = new Set(tasks.map((t) => t.employeeId)).size
   if (!tasks.length) return null
   return (
@@ -69,6 +71,9 @@ export function Delegation({ org, tasks }: { org: Org; tasks: Task[] }) {
             Delegated to {count} {count === 1 ? 'agent' : 'agents'}
           </>
         )}
+        <span aria-hidden="true" className="ro-progress-note">
+          {done} of {tasks.length} done
+        </span>
         <ChevronDown />
       </button>
       <div className="ro-delegate-expand" inert={!expanded} aria-hidden={!expanded}>
@@ -79,7 +84,7 @@ export function Delegation({ org, tasks }: { org: Org; tasks: Task[] }) {
             return (
               <button key={task.id} className="ro-task-row" onClick={() => open('task', task.id)}>
                 <span>
-                  {member && <Avatar person={member} size={24} />}
+                  {member && <Avatar person={member} size={28} />}
                   <span className="truncate">{member?.name || 'Former employee'}</span>
                 </span>
                 <span className="truncate" title={task.title}>

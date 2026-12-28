@@ -1,3 +1,4 @@
+import { displayText } from '../runtime/presentation'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as Popover from '@radix-ui/react-popover'
 import {
@@ -315,23 +316,19 @@ function ComposeBox({
 
   return (
     <div className="ro-composer-wrap">
-      {connected && (
-        <div className="ro-composer-info">
+      {connected && (problem || issue || loading) && (
+        <div className="ro-composer-info" role="status">
           <span>
-            {problem ||
-              issue ||
-              (loading
-                ? 'Submitting to Hermes…'
-                : job
-                  ? 'Stop requests cannot undo actions already submitted.'
-                  : 'Hermes · Text only. Files and voice notes stay local.')}
+            {problem || (issue && displayText(issue, 'Check the provider connection.')) || 'Submitting…'}
           </span>
-          <button onClick={() => open('settings', undefined, 'Infrastructure')}>Provider settings</button>
+          {issue && (
+            <button onClick={() => open('settings', undefined, 'Infrastructure')}>Check connection</button>
+          )}
         </div>
       )}
       {error && (
         <div className="ro-offline" role="alert">
-          {error}
+          {connected ? displayText(error, 'The message could not be submitted. Your draft is saved.') : error}
           <button className="btn" disabled={!canSend} onClick={submit}>
             Retry
           </button>

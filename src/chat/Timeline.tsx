@@ -16,11 +16,12 @@ import {
 } from 'lucide-react'
 import type { Conversation, Message, Org } from '../model'
 import { message, open, saveText, toast, useApp } from '../store'
-import { Dialog, IconButton, Menu } from '../ui'
-import { Attachment, Delegation, taskProgress } from './Delegation'
+import { Dialog, IconButton, Menu, Avatar } from '../ui'
+import { Attachment, Delegation } from './Delegation'
 import { References } from './References'
 import { live } from '../runtime/client'
-import { LiveActivity } from './LiveActivity'
+import { Work } from './Work'
+import { displayText } from '../runtime/presentation'
 import { MessageBody } from './Markdown'
 
 export type SearchState = { query: string; index: number }
@@ -112,7 +113,10 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
   const preserve = useRef<number | undefined>(undefined)
   const anchor = useRef<string | undefined>(undefined)
   const initialCount = useRef(count)
-  const range = thread.messages.slice(start, end)
+  const range = thread.messages
+    .slice(start, end)
+    .map((m) => (live(org) && m.sender !== 'owner' ? { ...m, text: displayText(m.text) } : m))
+  const answers = new Set(range.map((m) => m.id))
   const sceneDate =
     !live(org) &&
     org.demo &&
@@ -252,8 +256,14 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
                 ? displayDay(m) !== displayDay(prev)
                 : time.toDateString() !== new Date(prev.at).toDateString())
             const tasks = (m.tasks || []).flatMap((id) => org.tasks.find((t) => t.id === id) ?? [])
-            const request = live(org) && tasks.find((t) => m.id === 'request-' + t.id)
-            const delegated = request ? tasks.filter((t) => t.parentId === request.id) : tasks
+            const request =
+              live(org) &&
+              org.tasks.find(
+                (t) =>
+                  t.conversationId === thread.id &&
+                  thread.members.includes(t.employeeId) &&
+                  (m.id === 'answer-' + t.id || (m.id === 'request-' + t.id && !answers.has('answer-' + t.id))),
+              )
             const attachedReply = m.replyTo && thread.messages.find((x) => x.id === m.replyTo)
             const prior =
               !owner && start + i === count - 1 ? thread.messages.findLast((x) => x.sender === 'owner') : undefined
@@ -298,14 +308,18 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
                       <ChevronRight />
                     </button>
                   )}
-                  {!owner &&
-                    !m.action &&
-                    (thread.members.length > 1 || (live(org) && !thread.members.includes(m.sender))) &&
-                    sender && <strong className="ro-sender">{sender.name}</strong>}
+                  {!owner && !m.action && sender && (
+                    <strong className="work-speaker">
+                      <Avatar person={sender} size={30} />
+                      {sender.name}
+                    </strong>
+                  )}
                   {attachedReply && (
                     <button className="ro-quote" onClick={() => jump(attachedReply.id)}>
                       <Reply />
-                      <span className="truncate">{attachedReply.text}</span>
+                      <span className="truncate">
+                        {live(org) ? displayText(attachedReply.text) : attachedReply.text}
+                      </span>
                     </button>
                   )}
                   {m.text && <MessageBody text={m.text} />}
@@ -380,16 +394,11 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
                     </div>
                   )}
                 </article>
-                {request && (
-                  <button className="ro-live-request" data-owner={owner} onClick={() => open('task', request.id)}>
-                    {taskProgress(org, request)} · Task details <ChevronRight size={13} />
-                  </button>
-                )}
-                {live(org) && delegated.length > 0 && <Delegation org={org} tasks={delegated} />}
+                {request && <Work org={org} root={request} />}
               </Fragment>
             )
           })}
-          {end === undefined && live(org) && <LiveActivity org={org} thread={thread} />}
+
           {end !== undefined && (
             <button
               className="ro-load"
@@ -473,6 +482,7 @@ export const Timeline = memo(
     a.org.knowledge === b.org.knowledge &&
     a.org.employees === b.org.employees &&
     a.org.tasks === b.org.tasks &&
+    (!live(b.org) || a.org.events === b.org.events) &&
     a.org.approvals === b.org.approvals &&
     a.org.computers === b.org.computers &&
     a.target === b.target &&

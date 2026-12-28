@@ -6,6 +6,7 @@ import { TurnAction } from './LiveActivity'
 import { canRetry, canStop, stateLabel, taskState } from './liveTasks'
 
 export function LiveTaskControls({ org, task }: { org: Org; task: Task }) {
+  const [developer, setDeveloper] = useState(false)
   const [revising, setRevising] = useState(false)
   const [text, setText] = useState((task.instructions ?? '').replace(task.title + '\n', ''))
   const [working, setWorking] = useState(false)
@@ -19,7 +20,7 @@ export function LiveTaskControls({ org, task }: { org: Org; task: Task }) {
   const employee = org.employees.find((e) => e.id === task.employeeId)
   const manager = org.employees.find((e) => e.id === employee?.managerId)
   const metadata = [
-    ['Organization', org.id],
+    ['Organization', org.name],
     ['Responsible manager', manager?.name || 'Owner'],
     ['Source', job && stateLabel(job.source)],
     ['Priority', job?.priority],
@@ -27,8 +28,7 @@ export function LiveTaskControls({ org, task }: { org: Org; task: Task }) {
     ['Started', job?.started && new Date(job.started).toLocaleString()],
     ['Last update', job && new Date(job.updated).toLocaleString()],
     ['Attempt', job?.attempt],
-    ['Attempt ID', job?.attemptId],
-    ['Lease expires', job?.lease && new Date(job.lease).toLocaleString()],
+
     ['Reported tokens', job?.usage?.toLocaleString()],
     ['Input tokens', job?.breakdown?.input.toLocaleString()],
     ['Cached input', job?.breakdown?.cacheRead?.toLocaleString()],
@@ -39,21 +39,14 @@ export function LiveTaskControls({ org, task }: { org: Org; task: Task }) {
     <section className="stack">
       <div>
         <h4>Hermes · {stateLabel(state)}</h4>
-        <small>Task ID · {task.id}</small>
         {issue && (
           <p className="danger" role="alert">
             {String(issue)}
           </p>
         )}
-        {job?.partial && state === 'running' && <p className="ro-stream">{job.partial}</p>}
-        {job?.result && (
-          <details>
-            <summary>Result</summary>
-            <p className="ro-stream">{job.result}</p>
-          </details>
-        )}
         <details>
-          <summary>Execution details</summary>
+          <summary>Usage and timing</summary>
+          <p className="muted">Provider charges are unavailable.</p>
           <dl className="ro-run-details">
             {metadata.map(
               ([name, value]) =>
@@ -65,6 +58,31 @@ export function LiveTaskControls({ org, task }: { org: Org; task: Task }) {
                 ),
             )}
           </dl>
+        </details>
+        <details onToggle={(e) => setDeveloper(e.currentTarget.open)}>
+          <summary>Developer details</summary>
+          {developer && (
+            <div className="ro-stream">
+              <p>Task ID · {task.id}</p>
+              {job?.attemptId && <p>Attempt ID · {job.attemptId}</p>}
+              {job?.lease && <p>Lease expires · {new Date(job.lease).toLocaleString()}</p>}
+              {job && (
+                <>
+                  <h4>Model output</h4>
+                  <pre>{job.result || job.partial || 'No output recorded.'}</pre>
+                </>
+              )}
+              <h4>Execution log</h4>
+              {org.events
+                .filter((e) => e.targetId === task.id)
+                .reverse()
+                .map((e) => (
+                  <p key={e.id}>
+                    {new Date(e.at).toLocaleTimeString()} · {e.type} · {e.title}
+                  </p>
+                ))}
+            </div>
+          )}
         </details>
       </div>
       {canStop(state) && (

@@ -156,7 +156,7 @@ it('rejects stale attachments, paused employees and mixed recipients before disp
   expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull()
   expect(runtime).not.toHaveBeenCalled()
 })
-it('streams only the active turn, stops and retries via the daemon, then shows one final result and artifact', async () => {
+it('shows only the active turn’s status, stops and retries via the daemon, then shows one final result and artifact', async () => {
   renderChat()
   project(
     job({ partial: 'Working on it' }),
@@ -169,7 +169,8 @@ it('streams only the active turn, stops and retries via the daemon, then shows o
       partial: 'Other thread',
     }),
   )
-  expect(screen.getByText('Working on it')).toBeTruthy()
+  expect(screen.queryByText('Working on it')).toBeNull()
+  expect(screen.getByText('Thinking')).toBeTruthy()
   expect(screen.queryByText('Secret')).toBeNull()
   expect(screen.queryByText('Other thread')).toBeNull()
   expect(thread().messages.map((m) => m.text)).toEqual(['Review this'])
@@ -264,4 +265,102 @@ it('reads provider metadata and reported usage without displaying a demo model',
   expect(await screen.findByText('Test model')).toBeTruthy()
   expect(screen.getByText('42')).toBeTruthy()
   expect(screen.queryByText(/Demo|simulation/)).toBeNull()
+})
+
+it('never renders fragments, actions, mixed replies or malformed tool calls as employee text', () => {
+  renderChat()
+  const log = screen.getByRole('log')
+  const wire = '{"action":"delegate","employee":"1","instructions":"INTERNAL_PAYLOAD"}'
+  for (const partial of ['{', '{"ac', 'I will check.\n' + wire, '```json\n' + wire, wire]) {
+    project(job({ partial }))
+    expect(log.textContent).not.toMatch(/[{}]|INTERNAL_PAYLOAD|json/)
+  }
+  project(job({ status: 'completed', result: wire, summary: 'I asked Emery to start.' }))
+  expect(log.textContent).toContain('I asked Emery to start.')
+  for (const [i, result] of [
+    wire,
+    'Here is the plan. ' + wire,
+    '```json\n' + wire,
+    wire.slice(0, 34),
+    '["INTERNAL_PAYLOAD"]',
+  ].entries()) {
+    const id = 'response-' + i
+    project(job({ id, taskId: id, status: 'completed', result }))
+    expect(log.textContent).not.toMatch(/[{}]|INTERNAL_PAYLOAD|json/)
+    expect(thread().messages.some((m) => m.text.includes('INTERNAL_PAYLOAD'))).toBe(false)
+  }
+  cleanup()
+  renderChat()
+  expect(screen.getByRole('log').textContent).not.toMatch(/[{}]|INTERNAL_PAYLOAD|json/)
+})
+
+it('keeps pending draft decisions visible when folded and collapses a finished handoff', () => {
+  const root = job({ status: 'completed', summary: 'I asked Emery to start.' })
+  const child = job({
+    id: 'child',
+    taskId: 'child',
+    employeeId: 'analyst',
+    conversationId: 'other',
+    source: 'employee',
+    parentId: root.id,
+    title: 'Write an email',
+    text: 'Write an email',
+    status: 'waiting',
+    summary: 'I prepared a draft.',
+  })
+  const review = {
+    id: 'request',
+    orgId: 'org',
+    employeeId: 'analyst',
+    taskId: 'child',
+    at: now,
+    type: 'Hermes',
+    title: 'Review draft',
+    data: {
+      kind: 'draft',
+      body: 'Hello from Emery',
+      recipient: 'test@example.invalid',
+      live: true,
+      version: 'v1',
+    },
+  }
+  renderChat()
+  act(() =>
+    reconcile({
+      jobs: [root, child],
+      reviews: [{ ...review, status: 'Pending' }],
+      events: [],
+      session: 'test',
+      cursor: 1,
+      full: true,
+    }),
+  )
+  const header = screen.getByRole('button', { name: 'Delegated to 1 agent' })
+  fireEvent.click(header)
+  expect(screen.getByText('Hello from Emery')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Review draft' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull()
+  fireEvent.click(header)
+  act(() =>
+    reconcile({
+      jobs: [
+        {
+          ...child,
+          status: 'completed',
+          updated: now + 5000,
+          artifact: { name: 'Draft-123.txt', text: 'Hello from Emery' },
+        },
+      ],
+      reviews: [{ ...review, status: 'Approved' }],
+      events: [],
+      session: 'test',
+      cursor: 2,
+      full: false,
+    }),
+  )
+  expect(header.getAttribute('aria-expanded')).toBe('false')
+  expect(screen.getByText('Saved email draft')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Review draft' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Saved email draft/ }))
+  expect(useApp.getState().modal).toMatchObject({ name: 'file', id: 'artifact-child' })
 })

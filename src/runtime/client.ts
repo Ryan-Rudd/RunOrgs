@@ -1,3 +1,4 @@
+import { displayText, replyFor } from './presentation'
 import { create } from 'zustand'
 import { flush, update, useApp, secondary } from '../store'
 import type { Org, Task } from '../model'
@@ -139,7 +140,13 @@ function project(o: Org, j: LiveJob, all: LiveJob[]) {
   else o.tasks.push(record)
   const input = 'request-' + j.id
   if (!c.messages.some((m) => m.id === input))
-    c.messages.push({ id: input, sender: record.by || 'owner', text: j.text, at: j.created, tasks: [j.id] })
+    c.messages.push({
+      id: input,
+      sender: record.by || 'owner',
+      text: j.source === 'employee' ? displayText(j.text, 'See task instructions.') : j.text,
+      at: j.created,
+      tasks: [j.id],
+    })
   if (parent) {
     const ref = o.conversations
       .find((t) => t.id === parent.conversationId)
@@ -148,12 +155,16 @@ function project(o: Org, j: LiveJob, all: LiveJob[]) {
   }
   const output = 'answer-' + j.id
   const answer = c.messages.find((m) => m.id === output)
-  if (answer && record.files) answer.files = record.files
-  else if ((j.result || j.artifact) && !answer)
+  const text = replyFor(j)
+  if (answer) {
+    if (text) answer.text = text
+    else if (!j.artifact) c.messages.splice(c.messages.indexOf(answer),1)
+    if (record.files) answer.files = record.files
+  } else if (text || j.artifact)
     c.messages.push({
       id: output,
       sender: j.employeeId,
-      text: j.summary || j.result || '',
+      text,
       at: j.updated,
       files: record.files,
     })

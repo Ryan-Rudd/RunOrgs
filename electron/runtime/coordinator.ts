@@ -230,15 +230,16 @@ export class Coordinator {
   private propose(j: LiveJob, p: Proposal) {
     const { o, review, stamp } = this.allowed(j, p)
     const name = (id: string) => o.employees.find((e) => e.id === id)?.name || id
-    if (p.action === 'delegate')
+    if (p.action === 'delegate' && review)
       j.summary =
-        (review ? 'Proposed assignment to ' : 'Assigned to ') +
+        'I need your approval to assign this to ' +
         name(p.employee) +
-        (p.then ? ' → ' + name(p.then.employee) : '') +
+        (p.then ? ' and ' + name(p.then.employee) : '') +
         '.'
-    if (p.action === 'research') j.summary = 'Requested a public page read for ' + p.url
-    if (p.action === 'draft') j.summary = 'Draft for ' + p.recipient + ' · No message sent.\n\n' + p.body
-    if (p.action === 'file') j.summary = (review ? 'Proposed file · ' : 'Created file · ') + p.name
+    if (p.action === 'research') j.summary = 'I need your permission to read ' + new URL(p.url).hostname + '.'
+    if (p.action === 'draft') j.summary = 'I prepared a draft for your review. Nothing has been sent.'
+    if (p.action === 'file')
+      j.summary = review ? 'I need your approval to save this file.' : 'I saved the file in your workspace.'
     if (!review) {
       this.perform(j, p)
       return
@@ -285,10 +286,20 @@ export class Coordinator {
           'employee',
           dep,
         )
+      const name = (id: string) => o.employees.find((e) => e.id === id)?.name || 'a teammate'
+      j.summary =
+        'I asked ' +
+        name(p.employee) +
+        ' to start.' +
+        (p.then ? ' ' + name(p.then.employee) + ' will follow up once ' + name(p.employee) + ' finishes.' : '')
       const first = add(p)
       if (p.then) add(p.then, first)
     }
     if (p.action === 'file' || p.action === 'draft') {
+      j.summary =
+        p.action === 'draft'
+          ? 'I saved the draft in Files. Nothing was sent.'
+          : 'I saved the file in your workspace.'
       j.artifact = {
         name: p.action === 'file' ? p.name : 'Draft-' + j.id.slice(0, 8) + '.txt',
         text: p.action === 'draft' ? 'To: ' + p.recipient + '\n\n' + p.body : p.body,
@@ -330,6 +341,7 @@ export class Coordinator {
         if (this.active.size >= this.limit.maxWorkers)
           throw Error('Browser capacity busy. Retry this approval shortly.')
         j.status = 'running'
+        j.summary = 'I’m reading the approved page.'
         j.lease = Date.now() + 90000
         read = { job: j, url: p.url, signal: new AbortController() }
       } else this.perform(j, p)
@@ -359,6 +371,7 @@ export class Coordinator {
             text: url + '\n\n' + content.slice(0, 32000),
           }
           j.status = 'completed'
+          j.summary = 'I saved the source in Files.'
           delete j.lease
           this.ledger.write(j, 'Completed', 'Public page saved to Files.')
         })
