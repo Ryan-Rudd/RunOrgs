@@ -1,0 +1,16 @@
+node_modules/
+dist/
+dist-electron/
+release/
+.electron/
+.env*
+!.env.example
+*.sqlite*
+*.db*
+*.log
+.DS_Store
+playwright-report/
+test-results/
+coverage/
+qa/
+build/icon.iconset/

@@ -1,0 +1,604 @@
+.ob-root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  width: 100%;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+}
+.ob-top {
+  flex: none;
+  display: grid;
+  width: 100%;
+  height: 54px;
+  grid-template-columns: 1fr auto 1fr;
+  padding: 0 24px;
+  align-items: center;
+  user-select: none;
+  -webkit-app-region: drag;
+}
+.ob-brand {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.ob-top[data-mac='true'] .ob-brand {
+  padding-left: 66px;
+}
+.ob-top > button {
+  justify-self: end;
+}
+.ob-progress {
+  height: 3px;
+  border-radius: 4px;
+  width: 128px;
+  overflow: hidden;
+  background: var(--border);
+}
+.ob-progress span {
+  height: 100%;
+  display: block;
+  background: var(--muted);
+  transition: width 0.24s var(--ease);
+}
+.ob-welcome {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 20px;
+}
+.ob-welcome > .ro-logo {
+  margin-bottom: 26px;
+}
+.ob-root h1 {
+  font-size: 31px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.16;
+  text-wrap: balance;
+  outline: none;
+}
+.ob-welcome h1 {
+  font-size: 34px;
+}
+.ob-welcome p,
+.ob-subtitle {
+  margin: 10px 0 28px;
+  font-size: 15px;
+  line-height: 1.52;
+  font-weight: 420;
+  color: var(--muted);
+  letter-spacing: -0.012em;
+  text-wrap: pretty;
+}
+.ob-welcome p {
+  margin: 12px 0 32px;
+  max-width: 330px;
+  text-wrap: balance;
+  font-size: 15.5px;
+}
+.ob-welcome button {
+  width: 248px;
+  height: 40px;
+  font-size: 13.5px;
+  gap: 8px;
+}
+.ob-welcome .primary {
+  height: 44px;
+  font-size: 14.5px;
+  border-radius: 10px;
+}
+.ob-welcome .primary svg {
+  transition: transform 0.18s var(--ease);
+}
+.ob-welcome .primary:hover svg {
+  transform: translateX(2px);
+}
+.ob-welcome .ob-welcome-demo {
+  margin-top: 10px;
+}
+.ob-welcome .ob-welcome-import {
+  font-weight: 450;
+  color: var(--muted);
+}
+.ob-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 12px 20px 20px;
+  color: var(--subtle);
+}
+.ob-foot button {
+  font-size: 12.5px;
+  font-weight: 450;
+  padding: 7px 9px;
+}
+.ob-foot span {
+  height: 12px;
+  width: 1px;
+  background: var(--border);
+}
+.ob-foot button:hover,
+.ob-welcome-import:hover,
+.ob-link:hover {
+  color: var(--text);
+}
+.ob-body {
+  scroll-padding-block: 18px;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: auto;
+  padding: 28px 32px 0;
+}
+.ob-step {
+  display: flex;
+  flex-direction: column;
+  margin: auto;
+  max-width: 530px;
+  width: 100%;
+  padding-bottom: 24px;
+}
+.ob-step[data-step='4'] {
+  max-width: 814px;
+}
+.ob-step[data-step='5'] {
+  max-width: 796px;
+}
+.ob-step[data-step='6'] {
+  max-width: 556px;
+}
+.ob-step[data-step='7'] {
+  max-width: 660px;
+}
+.ob-step[data-step='6'] .ob-subtitle {
+  margin-bottom: 18px;
+}
+.ob-step[data-step='6'] .ob-options .ob-choice {
+  padding-block: 9px;
+}
+.ob-step[data-step='8'] .ob-subtitle {
+  margin-bottom: 12px;
+}
+.ob-actions {
+  padding: 18px 0;
+  margin-top: 16px;
+  background: var(--bg);
+  z-index: 2;
+}
+.ob-actions .primary {
+  height: 38px;
+  padding: 0 18px;
+  gap: 10px;
+}
+.ob-link {
+  color: var(--muted);
+  padding: 8px 10px;
+}
+.ob-actions .ob-link:first-child {
+  margin-left: -10px;
+}
+.ob-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.ob-fields :where(select, textarea, input:not([type])) {
+  font-weight: 420;
+}
+.ob-fields textarea:not([type]) {
+  min-height: 68px;
+  height: auto;
+  resize: vertical;
+}
+.ob-fields .field {
+  color: var(--text);
+  font-weight: 500;
+}
+.ob-fields .field :is(input, textarea, select):focus {
+  border-color: var(--focus);
+}
+.ob-pair,
+.ob-triple {
+  display: grid;
+  column-gap: 12px;
+  row-gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ob-triple {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.8fr) minmax(0, 1fr);
+}
+.ob-root [role='alert'],
+.ob-fields [role='alert'] {
+  color: var(--danger);
+  font-size: 13px;
+  margin: 0 0 12px;
+  max-width: 540px;
+  overflow-wrap: anywhere;
+}
+.ob-profile,
+.ob-company-logo {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.ob-profile {
+  padding: 2px 0 20px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+.ob-profile .grow {
+  font-weight: 530;
+  font-size: 14px;
+}
+.ob-profile .grow .muted {
+  font-weight: 430;
+  font-size: 12.5px;
+}
+.ob-profile .subtle {
+  font-size: 12px;
+}
+.ob-profile .ob-pic,
+.ob-company-logo .ob-pic {
+  flex-direction: column;
+  max-width: 110px;
+}
+.ob-org-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 244px;
+  gap: 44px;
+}
+.ob-org-editor aside {
+  padding-top: 4px;
+  min-width: 0;
+}
+.ob-org-editor aside p,
+.ob-hint {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  font-weight: 430;
+  overflow-wrap: anywhere;
+}
+.ob-preview {
+  user-select: none;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin: 12px 0;
+  overflow: hidden;
+}
+.ob-preview > div:first-child {
+  padding: 7px;
+  border-bottom: 1px solid var(--line);
+}
+.ob-preview-tab,
+.ob-preview-sidebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.ob-preview-tab {
+  width: max-content;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--selected);
+  font-size: 13px;
+  font-weight: 500;
+}
+.ob-preview-sidebar {
+  padding: 18px 16px;
+  background: var(--sidebar);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.024em;
+}
+.ob-option + .ob-option {
+  border-top: 1px solid var(--line);
+}
+.ob-options {
+  min-width: 0;
+}
+.ob-options .ob-choice,
+.ob-employee-button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 10px;
+  width: 100%;
+  text-align: left;
+  line-height: 1.35;
+}
+.ob-option .ob-choice[aria-expanded='true']:not([aria-pressed='true']) {
+  background: var(--secondary);
+}
+.ob-choice strong,
+.ob-employee strong {
+  display: block;
+  font-weight: 550;
+  font-size: 14px;
+}
+.ob-choice small,
+.ob-employee small {
+  display: block;
+  color: var(--muted);
+  font-weight: 430;
+  font-size: 12.5px;
+  line-height: 1.45;
+  margin-top: 2px;
+}
+.ob-check {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--focus);
+  display: grid;
+  place-items: center;
+}
+.ob-check:not(:empty) {
+  color: var(--on-action);
+  background: var(--action);
+  border-color: transparent;
+}
+.ob-check .lucide {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.5;
+}
+.ob-provider {
+  width: 28px;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.ob-provider svg {
+  width: 22px;
+  height: 22px;
+}
+.ob-configuration {
+  padding: 14px 10px 22px;
+  gap: 12px;
+  min-width: 0;
+}
+.ob-secret {
+  position: relative;
+  display: block;
+}
+.ob-secret input[type] {
+  padding-right: 36px;
+}
+.ob-secret button {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+}
+.ob-wrap {
+  flex-wrap: wrap;
+}
+.ob-fields details summary,
+.ob-review details summary {
+  font-size: 13px;
+  color: var(--muted);
+}
+.ob-fields details summary:hover,
+.ob-review details summary:hover {
+  color: var(--text);
+}
+.ob-details {
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
+}
+.ob-fields details > .ob-fields {
+  padding: 16px 0 4px;
+}
+.ob-team {
+  display: grid;
+  grid-template-columns: minmax(0, 0.87fr) minmax(0, 1.13fr);
+  gap: 36px;
+}
+.ob-team .ob-options .ob-choice {
+  padding: 16px 12px;
+}
+.ob-hierarchy > .row {
+  padding-left: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.ob-hierarchy .ob-hint {
+  margin: 18px 8px;
+}
+.ob-hierarchy .ob-link {
+  font-size: 12.5px;
+}
+.ob-employee .ob-employee-button {
+  gap: 10px;
+  padding: 7px 8px;
+}
+.ob-employee .ob-employee-button[aria-expanded='true'] {
+  background: var(--hover);
+}
+.ob-employee .ob-employee-button[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
+.ob-employee-button > svg {
+  color: var(--subtle);
+}
+.ob-employee strong {
+  font-size: 13.5px;
+}
+.ob-employee small {
+  font-size: 12px;
+  margin-top: 1px;
+}
+.ob-employee .ob-configuration {
+  padding: 14px 8px;
+}
+.ob-week {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.ob-week button {
+  flex: 1;
+  height: 30px;
+  color: var(--muted);
+  font-size: 12px;
+  min-width: 36px;
+}
+.ob-week button[aria-pressed='true'] {
+  background: var(--selected);
+  color: var(--text);
+}
+.ob-review section {
+  display: flex;
+  gap: 24px;
+  align-items: flex-start;
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+}
+.ob-review section + section {
+  border-top: 1px solid var(--line);
+}
+.ob-review h3 {
+  margin-bottom: 5px;
+}
+.ob-review p,
+.ob-review details {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 420;
+}
+.ob-review li {
+  padding: 2px 0 0 12px;
+}
+.ob-review .ob-link {
+  margin-right: -10px;
+}
+@media (max-height: 800px) {
+  .ob-body {
+    padding-top: 12px;
+  }
+  .ob-actions {
+    margin-top: 12px;
+    padding: 12px 0;
+  }
+  .ob-step {
+    padding-bottom: 8px;
+  }
+  .ob-subtitle {
+    margin-bottom: 18px;
+  }
+  .ob-options .ob-choice {
+    padding-block: 9px;
+  }
+  .ob-step[data-step='6'] > .ob-fields {
+    gap: 12px;
+  }
+  .ob-step[data-step='6'] .ob-subtitle {
+    margin-bottom: 12px;
+  }
+  .ob-review section {
+    padding-block: 12px;
+  }
+}
+@media (max-height: 740px) {
+  .ob-top {
+    height: 46px;
+  }
+  .ob-body {
+    padding-top: 8px;
+  }
+  .ob-step {
+    padding-bottom: 0;
+  }
+  .ob-step h1 {
+    font-size: 29px;
+  }
+  .ob-actions {
+    margin-top: 6px;
+  }
+  .ob-step .ob-fields {
+    gap: 12px;
+  }
+  .ob-step[data-step='6'] > .ob-fields {
+    gap: 9px;
+  }
+  .ob-step[data-step='6'] .ob-options .ob-choice {
+    padding-block: 5px;
+  }
+  .ob-step[data-step='6'] .ob-subtitle {
+    margin: 6px 0 10px;
+  }
+  .ob-step[data-step='6'] .ob-details {
+    padding-block: 8px;
+  }
+  .ob-pair {
+    row-gap: 10px;
+  }
+  .ob-step[data-step='6'] .ob-pair {
+    row-gap: 7px;
+  }
+}
+@media (max-width: 850px) {
+  .ob-org-editor,
+  .ob-team {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .ob-step[data-step] {
+    max-width: 536px;
+  }
+  .ob-org-editor aside {
+    display: none;
+  }
+}
+@media (max-width: 540px) {
+  .ob-body {
+    padding-inline: 20px;
+  }
+  .ob-top {
+    padding-inline: 12px;
+  }
+  .ob-brand {
+    font-size: 0;
+  }
+  .ob-top[data-mac='true'] .ob-brand {
+    visibility: hidden;
+  }
+  .ob-pair,
+  .ob-triple {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ob-root h1 {
+    font-size: 27px;
+  }
+  .ob-profile .subtle {
+    display: none;
+  }
+  .ob-actions .row {
+    gap: 2px;
+  }
+  .ob-actions .ob-link,
+  .ob-actions .primary {
+    padding-inline: 8px;
+  }
+}

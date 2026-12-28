@@ -1,0 +1,449 @@
+import { useState } from 'react'
+import { Copy, MessageSquare, Monitor, Pause, Pencil, Pin, Play, Plus, Trash2 } from 'lucide-react'
+import { log, status, uid, type Employee, type Item } from '../model'
+import {
+  close,
+  confirmAction,
+  edit,
+  message,
+  open,
+  pauseEmployee,
+  showChat,
+  toast,
+  useOrg,
+  viewComputer,
+} from '../store'
+import { Dialog, IconButton } from '../ui'
+import { progressLabel } from '../simulation'
+import { active, computer, currentTask, Details, Find, Identity, list, personName, Tabs } from './common'
+import { Editor } from './Editor'
+import { retire, saveEmployee, validateEmployee } from './records'
+
+const tabs = [
+  'Overview',
+  'Responsibilities',
+  'Tasks',
+  'Computer',
+  'Memory',
+  'Tools',
+  'Permissions',
+  'Schedule',
+  'Usage',
+  'Settings',
+]
+const aliases: Record<string, string> = {
+  Edit: 'Settings',
+  Archive: 'Settings',
+  Manager: 'Settings',
+  Intelligence: 'Settings',
+}
+
+function Memory({ employee }: { employee: Employee }) {
+  const [search, find] = useState('')
+  const [note, change] = useState<Item>()
+  const memory = (employee.memory ?? [])
+    .filter((m) => [m.name, m.text, m.type].join(' ').toLowerCase().includes(search.toLowerCase()))
+    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
+  function write(item: Item, remove = false) {
+    edit((o) => {
+      const e = o.employees.find((p) => p.id === employee.id)
+      if (!e) return
+      e.memory = (e.memory || []).filter((m) => m.id !== item.id)
+      if (!remove) e.memory.unshift({ ...item, name: item.name.trim(), at: Date.now() })
+      log(o, remove ? 'Removed memory' : 'Updated memory', 'Employee', e.id)
+    })
+  }
+  if (note)
+    return (
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (note.name.trim()) {
+            write(note)
+            change(undefined)
+          }
+        }}
+      >
+        <label className="field">
+          Fact or summary
+          <input required value={note.name} onChange={(e) => change({ ...note, name: e.target.value })} />
+        </label>
+        <label className="field">
+          Details
+          <textarea rows={4} value={note.text ?? ''} onChange={(e) => change({ ...note, text: e.target.value })} />
+        </label>
+        <label className="field">
+          Scope
+          <select value={note.type} onChange={(e) => change({ ...note, type: e.target.value })}>
+            {['Personal employee memory', 'Department memory', 'Company memory', 'Approved shared memory'].map(
+              (t) => (
+                <option key={t}>{t}</option>
+              ),
+            )}
+          </select>
+        </label>
+        <p className="pe-hint">
+          This label describes the source. No other organization will receive this information.
+        </p>
+        <div className="row">
+          <button className="btn" type="button" onClick={() => change(undefined)}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={!note.name.trim()}>
+            Save memory
+          </button>
+        </div>
+      </form>
+    )
+  return (
+    <div className="stack">
+      <div className="row">
+        <Find value={search} set={find} placeholder="Search memory" />
+        <button className="btn" onClick={() => change({ id: uid(), type: 'Personal employee memory', name: '' })}>
+          <Plus />
+          Add memory
+        </button>
+      </div>
+      {!memory.length && <p className="muted">{search ? 'No matching facts.' : 'No saved memories yet.'}</p>}
+      {memory.map((m) => (
+        <div key={m.id} className="row pe-line">
+          <button className="pe-copy grow" onClick={() => change(m)}>
+            <span>{m.name}</span>
+            {m.text && <span className="muted">{m.text}</span>}
+            <small>{m.type || 'Personal employee memory'}</small>
+          </button>
+          <IconButton
+            label={m.pinned ? 'Unpin' : 'Pin'}
+            aria-pressed={!!m.pinned}
+            onClick={() => write({ ...m, pinned: !m.pinned })}
+          >
+            <Pin fill={m.pinned ? 'currentColor' : 'none'} />
+          </IconButton>
+          <IconButton
+            label="Remove memory"
+            onClick={() =>
+              confirmAction('Remove memory?', 'The saved fact will be deleted.', () => {
+                write(m, true)
+              })
+            }
+          >
+            <Trash2 />
+          </IconButton>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function Tasks({ employee }: { employee: Employee }) {
+  const org = useOrg()
+  const [filter, set] = useState('All')
+  const tasks = org.tasks.filter((t) =>
+    filter === 'Delegated'
+      ? t.by === employee.id
+      : t.employeeId === employee.id && (filter === 'All' || t.status === filter),
+  )
+  return (
+    <div className="stack">
+      <div className="row">
+        <select className="grow" aria-label="Task status" value={filter} onChange={(e) => set(e.target.value)}>
+          {['All', 'Working', 'Queued', 'Complete', 'Blocked', 'Paused', 'Waiting for approval', 'Delegated'].map(
+            (s) => (
+              <option key={s}>{s}</option>
+            ),
+          )}
+        </select>
+        <button className="btn" onClick={() => open('assign', employee.id)}>
+          <Plus />
+          Assign task
+        </button>
+      </div>
+      {!tasks.length && <p className="muted">No matching tasks.</p>}
+      {tasks.map((t) => (
+        <button key={t.id} className="pe-line" onClick={() => open('task', t.id)}>
+          <span className="grow">{t.title}</span>
+          <span className="muted">
+            {(employee.paused || org.paused) && t.status === 'Working' ? 'Paused' : progressLabel(t)}
+          </span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function archive(id: string, remove = false) {
+  edit((o) => {
+    retire(o, id, remove)
+  })
+  close()
+  toast(remove ? 'Employee removed.' : 'Employee archived.')
+}
+
+const archiveDetail =
+  'Work will pause, computer assignments will be released and direct reports will move up one level. Direct conversations will be archived. Existing access must be granted again after restoring.'
+
+export function EmployeeProfile({ id, tab = 'Overview' }: { id: string; tab?: string }) {
+  const org = useOrg()
+  const person = org.employees.find((e) => e.id === id)
+  if (!person || person.profile?.removed)
+    return <Dialog title="Employee unavailable">This profile was removed.</Dialog>
+  if (tab === 'Archive')
+    return (
+      <Dialog title={'Archive ' + person.name + '?'}>
+        <p className="muted">{archiveDetail}</p>
+        <div className="dialog-actions">
+          <button className="btn" onClick={close}>
+            Cancel
+          </button>
+          <button className="btn danger" onClick={() => archive(id)}>
+            Archive employee
+          </button>
+        </div>
+      </Dialog>
+    )
+  return <Profile key={id + tab} person={person} tab={tab} />
+}
+
+function Profile({ person, tab }: { person: Employee; tab: string }) {
+  const org = useOrg()
+  const id = person.id
+  const [current, select] = useState(aliases[tab] || (tabs.includes(tab) ? tab : 'Overview'))
+  const [settings, preference] = useState(tab === 'Intelligence' ? 'Intelligence' : 'Identity')
+  const [changes, change] = useState<Employee>()
+  const [error, warn] = useState('')
+  const reports = active(org).filter((e) => e.managerId === id)
+  const device = computer(org, id)
+  const task = currentTask(org, id)
+  const profile = person.profile ?? {}
+  const objectives = org.objectives.filter((o) => o.employeeId === id || list(profile.objectives).includes(o.id))
+  const editor = current === 'Settings' ? settings : current === 'Tools' ? 'Working environment' : current
+  const editPage = ['Responsibilities', 'Settings', 'Schedule', 'Permissions', 'Tools'].includes(current)
+
+  function navigate(v: string) {
+    if (changes) {
+      warn('Save or discard your edits before switching sections.')
+      return
+    }
+    warn('')
+    select(v)
+  }
+
+  function reset() {
+    confirmAction(
+      'Reset conversation context?',
+      'Your history will remain available. A new direct conversation will open with no previous messages.',
+      () => {
+        const threadId = uid()
+        edit((o) => {
+          o.conversations.unshift({ id: threadId, members: [id], messages: [] })
+          log(o, 'Reset conversation context', 'Employee', id)
+        })
+        showChat(threadId)
+      },
+    )
+  }
+
+  return (
+    <Dialog title={person.name} width={802}>
+      <div className="pe-profile">
+        <Tabs side options={tabs} current={current} choose={navigate} />
+        <div className="stack grow pe-profile-pane">
+          <h3>{current}</h3>
+          {current === 'Overview' && (
+            <>
+              <Identity org={org} person={person} size={50} />
+              <div className="pe-actions">
+                <button className="primary" onClick={() => message(id)}>
+                  <MessageSquare />
+                  Message
+                </button>
+                <button className="btn" onClick={() => open('assign', id)}>
+                  <Plus />
+                  Assign task
+                </button>
+                <button className="btn" onClick={() => pauseEmployee(id)}>
+                  {person.paused ? (
+                    <>
+                      <Play />
+                      Resume
+                    </>
+                  ) : (
+                    <>
+                      <Pause />
+                      Pause
+                    </>
+                  )}
+                </button>
+                <IconButton label="View computer" onClick={() => viewComputer(id)}>
+                  <Monitor />
+                </IconButton>
+                <IconButton label="Edit employee" onClick={() => select('Settings')}>
+                  <Pencil />
+                </IconButton>
+              </div>
+              <Details
+                rows={[
+                  ['AI employee', status(org, person)],
+                  ['Department', person.department],
+                  [
+                    'Reports to',
+                    person.managerId ? (
+                      <button onClick={() => open('employee', person.managerId)}>
+                        {personName(org, person.managerId)}
+                      </button>
+                    ) : (
+                      'Owner'
+                    ),
+                  ],
+                  [
+                    'Direct reports',
+                    reports.length
+                      ? reports.map((e) => (
+                          <button key={e.id} onClick={() => open('employee', e.id)}>
+                            {e.name}
+                          </button>
+                        ))
+                      : 'None',
+                  ],
+                  [
+                    'Current assignment',
+                    task ? <button onClick={() => open('task', task.id)}>{task.title}</button> : 'Unassigned',
+                  ],
+                  ['Primary objective', objectives[0]?.name || String(profile.purpose || org.objective || '')],
+                ]}
+              />
+            </>
+          )}
+          {current === 'Memory' && <Memory employee={person} />}
+          {current === 'Tasks' && <Tasks employee={person} />}
+          {current === 'Computer' &&
+            (device ? (
+              <>
+                <Details
+                  rows={[
+                    ['Computer', device.name],
+                    ['Environment', 'Demo'],
+                    ['Activity', device.activity],
+                    [
+                      'Session',
+                      device.controlled
+                        ? 'Owner controlling'
+                        : person.paused || org.paused
+                          ? 'Paused'
+                          : device.status,
+                    ],
+                  ]}
+                />
+                <button className="btn" onClick={() => viewComputer(id)}>
+                  <Monitor />
+                  View computer
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="muted">No computer assigned.</p>
+                <button className="btn" onClick={() => navigate('Tools')}>
+                  Assign computer
+                </button>
+              </>
+            ))}
+          {current === 'Usage' && (
+            <>
+              <Details
+                rows={[
+                  ['Provider', 'RunOrgs Demo'],
+                  ['Model preference', person.model || 'Inherit'],
+                  [
+                    'Tasks completed',
+                    org.tasks.filter((t) => t.employeeId === id && t.status === 'Complete').length,
+                  ],
+                  ['Computer allocation', device?.name || 'None'],
+                  ['Session opened', device?.started ? new Date(device.started).toLocaleString() : '—'],
+                  [
+                    'Monthly compute limit',
+                    profile.budget ? String(profile.budget) + ' ' + (org.currency || 'USD') : 'Inherit',
+                  ],
+                ]}
+              />
+              <p className="pe-hint">
+                Local simulation does not consume provider tokens. External execution time and billing are
+                unavailable.
+              </p>
+            </>
+          )}
+          {editPage && (
+            <form
+              className="stack"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (!changes) return
+                const issue = validateEmployee(org, changes)
+                if (issue) return warn(issue)
+                edit((o) => {
+                  saveEmployee(o, changes)
+                })
+                change(undefined)
+                warn('')
+                toast(current === 'Permissions' ? 'Permission updated.' : 'Employee updated.')
+              }}
+            >
+              {current === 'Settings' && (
+                <Tabs options={['Identity', 'Intelligence']} current={settings} choose={preference} />
+              )}
+              <Editor section={editor} person={changes ?? person} set={change} />
+              {error && (
+                <p role="alert" className="danger">
+                  {error}
+                </p>
+              )}
+              <div className="row pe-save">
+                {changes && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      change(undefined)
+                      warn('')
+                    }}
+                  >
+                    Discard
+                  </button>
+                )}
+                <button type="submit" className="primary" disabled={!changes}>
+                  Save changes
+                </button>
+              </div>
+            </form>
+          )}
+          {current === 'Settings' && (
+            <div className="pe-settings">
+              <button className="btn" disabled={!!changes} onClick={() => open('appoint', id)}>
+                <Copy /> Duplicate configuration
+              </button>
+              <button className="btn" disabled={!!changes} onClick={reset}>
+                Reset conversation context
+              </button>
+              <button className="btn danger" onClick={() => open('employee', id, 'Archive')}>
+                Archive employee
+              </button>
+              <button
+                className="btn danger"
+                onClick={() =>
+                  confirmAction(
+                    'Remove employee?',
+                    archiveDetail +
+                      ' Profile details and memory will be permanently removed. Historical entries will remain.',
+                    () => archive(id, true),
+                  )
+                }
+              >
+                Remove
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </Dialog>
+  )
+}

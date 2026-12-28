@@ -1,0 +1,5 @@
+import './people.css'
+export { Overview, Objective } from './Overview'
+export { Employees } from './Directory'
+export { EmployeeProfile } from './Profile'
+export { Appoint, AssignTask } from './Appoint'
