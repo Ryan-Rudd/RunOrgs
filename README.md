@@ -33,6 +33,17 @@ npm run dev
 - **Run a live team.** Choose **Get started → Run locally**. Use an existing compatible Hermes installation or install the pinned version with Git and `uv`. Select a model, verify it and create a **Founding team**. Our [step-by-step setup](docs/execution-report.md#run-it-locally) uses Hermes 0.17.0, Ollama with `qwen3:4b-instruct` at 65,536 tokens of context, and Chrome for browser work.
 - **Try the offline demo.** Choose **Explore a demo workspace → Enter demo workspace**. Four sample companies open with scripted tasks. No model, account or API key is required. [Try the spreadsheet and draft review](#explore-the-offline-demo).
 
+## Customize your team
+
+Each person has an SVG avatar. Pick from six shapes, five expressions and eight colors, or shuffle all three. Open an employee’s **Settings**, click the pencil on their avatar, choose **Use avatar** and save. Edit yours under **Settings → Profile**.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/avatar-dark.webp">
+    <img src="docs/media/avatar-light.webp" width="340" alt="Avatar editor showing the mint Bloom character and controls for shape, expression, color and shuffle.">
+  </picture>
+</p>
+
 ## From a request to a draft
 
 Here’s what we asked Eleanor, the CEO of Fieldwork Press, in the [desktop test](scripts/desktop-proof.mjs).
@@ -47,7 +58,7 @@ Here’s what we asked Eleanor, the CEO of Fieldwork Press, in the [desktop test
 
 [![Owner controlling Robin’s live Chrome reader with the example.org text visible and Return control available](docs/media/hermes-live.webp)](docs/media/hermes-live.webp)
 
-**3. Check the quote.** Sam proposed the sentence from the saved page. The test compared it with the source and left the draft pending. Approving a draft saves it in **Files**. It cannot send mail.
+**3. Check the quote.** Sam quoted two sentences even though we asked for one. The test confirmed the quote came from the saved source and left the draft pending for review. Approving a draft saves it in **Files**. It cannot send mail.
 
 <p align="center">
   <a href="docs/media/hermes-review.webp"><img width="48%" src="docs/media/hermes-review.webp" alt="Robin requests approval to read only https://example.org/"></a>

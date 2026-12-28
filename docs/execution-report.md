@@ -59,7 +59,9 @@ The [acceptance script](../scripts/desktop-proof.mjs) started Electron with a te
 | Restore | Closing and relaunching the app preserved the company, three identities, three distinct Hermes session handles, three tasks, conversation replies, the source file and both review outcomes. The service reported zero queued jobs and zero active workers. |
 | Usage | 34.039 seconds including app startup, three turns, owner interactions, screenshots and cold reopen. Three reported attempts used 2,723 input and 96 output tokens, 2,819 total. The test used no billable endpoint. |
 
-[![Owner controlling the analyst’s Chrome reader inside RunOrgs](media/hermes-reader.png)](media/hermes-reader.png)
+The screenshot below shows the same reader step in a later run with the SVG avatars enabled.
+
+[![Owner controlling the analyst’s Chrome reader inside RunOrgs](media/hermes-live.webp)](media/hermes-live.webp)
 
 An earlier small-model run invented a quotation. The test now compares the actual quotation with the saved page. This assertion belongs to the acceptance test. The product has no general fact-checking guarantee. A separate coordinator run reopened the CEO session and verified recall of the original URL without including the URL in the follow-up.
 

@@ -29,8 +29,6 @@ After a passing run, review the lossless WebP files in `qa/desktop-proof-*/`. Co
 | `05-activity.webp` | [Activity history](hermes-activity.webp) |
 | `06-execution.webp` | [Service and worker limits](hermes-execution.webp) |
 
-The [earlier reader capture](hermes-reader.png) accompanies the original [measured acceptance run](../execution-report.md#observed-desktop-run).
-
 ## Reproduce the cover and demo screenshots
 
 From the repository root, install dependencies with Node.js 24 and have Chrome available.
@@ -50,6 +48,7 @@ For a typography change alone, run `npm run docs:media -- --covers-only`. Check 
 | Company, conversation and computer | [Workspace](workspace-dark.webp) | [Workspace](workspace-light.webp) |
 | Owner editing the prospect list | [Take control](control-dark.webp) | [Take control](control-light.webp) |
 | One selected draft | [Review](review-dark.webp) | [Review](review-light.webp) |
+| SVG character editor | [Avatar](avatar-dark.webp) | [Avatar](avatar-light.webp) |
 
 ## Illustration direction
 

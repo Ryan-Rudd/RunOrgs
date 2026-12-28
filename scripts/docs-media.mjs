@@ -100,6 +100,13 @@ async function tour(url, theme) {
   await shot('review', modal)
   await button('Approve 1', modal).click()
   await page.getByRole('main').getByText('Review 10 remaining outreach drafts').waitFor()
+  await button('View all 12').click()
+  await page.getByRole('main').getByText('Eleanor Hayes', { exact: true }).first().click()
+  await button('Settings', modal).click()
+  await button('Customize avatar').click()
+  await button('Bloom').click()
+  await button('Mint').click()
+  await shot('avatar', page.getByRole('dialog', { name: 'Customize avatar' }))
   await page.close()
 }
 
