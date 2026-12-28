@@ -1,3 +1,4 @@
+import { directionOptions, treatment, directions, referenceCues } from './direction'
 import { z } from 'zod'
 
 // Text is data only. No model-provided CSS, HTML, file paths, contacts or destinations.
@@ -32,10 +33,24 @@ export const briefSchema = z.strictObject({
   audience: plain(160).optional(),
   market: plain(140).optional(),
   objective: plain(180).optional(),
+  secondary: plain(180).optional(),
+  model: plain(180).optional(),
+  needs: plain(220).optional(),
+  buying: plain(220).optional(),
+  positioning: plain(220).optional(),
+  advantage: plain(220).optional(),
+  assets: plain(220).optional(),
+  constraints: plain(220).optional(),
+  integrations: plain(220).optional(),
+  references: z
+    .array(z.object({ url: z.string().max(2048), summary: z.string().max(4000) }))
+    .max(16)
+    .transform(referenceCues)
+    .optional(),
   email: publicEmail.optional(),
   phone: publicPhone.optional(),
   preferences: z.array(plain(350)).max(24).optional(),
-  direction: z.enum(['architectural', 'editorial', 'technical']).optional(),
+  direction: z.enum(['architectural', 'editorial', 'technical', 'workshop', 'advisory', 'studio']).optional(),
   button: label.optional(),
   provenance: z
     .array(
@@ -155,25 +170,47 @@ export function deriveBrief(text: string, companyName: string, context: string):
     160,
   )
   const objective = field('objective', /^(?:goal|conversion|objective|conversion goal)\s*[:=]\s*(.+)$/i, 180)
+  const discovery = {
+    secondary: field('secondary goal', /^secondary (?:goal|objective)\s*[:=]\s*(.+)$/i, 180),
+    model: field('business model', /^business model\s*[:=]\s*(.+)$/i, 180),
+    needs: field(
+      'customer needs',
+      /^(?:customer problems?|customer needs|frustrations?|pain points?)\s*[:=]\s*(.+)$/i,
+      220,
+    ),
+    buying: field('buying process', /^(?:buying process|buying behavior|buyer journey)\s*[:=]\s*(.+)$/i, 220),
+    positioning: field('positioning', /^(?:brand positioning|positioning|brand personality)\s*[:=]\s*(.+)$/i, 220),
+    advantage: field('differentiator', /^(?:competitive advantages?|differentiator)\s*[:=]\s*(.+)$/i, 220),
+    assets: field('brand assets', /^(?:brand assets|available assets|visual assets)\s*[:=]\s*(.+)$/i, 220),
+    constraints: field('constraints', /^(?:technical constraints|constraints|restrictions)\s*[:=]\s*(.+)$/i, 220),
+    integrations: field('integrations', /^(?:required integrations?|integrations?)\s*[:=]\s*(.+)$/i, 220),
+  }
   // Only explicitly public contacts. Never infer permission from a note containing an email.
   const email = field('public email', /^public (?:contact )?email\s*[:=]\s*(.+)$/i, 180, publicEmail)
   const phone = field('public phone', /^public (?:contact )?phone\s*[:=]\s*(.+)$/i, 24, publicPhone)
   const button = field('button', /^(?:primary )?button(?: text| label)?\s*[:=]\s*(.+)$/i, 60)
-  const pref = [
-    ...new Set(
-      owner.match(
-        /\b(?:compact|editorial|minimalist|technical|architectural|industrial|warm|luxury|smaller hero|(?:no|avoid|fewer|less|stop using so many) (?:cards|gradients?|giant hero sections))\b/gi,
-      ) ?? [],
-    ),
-  ].slice(0, 8)
+  const pref = owner
+    .split(/[.!?\n;]/)
+    .map((s) => s.trim())
+    .filter(
+      (s) =>
+        plain(300).safeParse(s).success &&
+        /\b(?:compact|editorial|minimalist|technical|architectural|industrial|warm|luxury|headings?|hero|cards?|gradients?|serif|monochrome|navy|motion|animation|color palette|forest green)\b/i.test(
+          s,
+        ),
+    )
+    .slice(0, 8)
   if (!email && !phone) questionsToConfirm.push('Which public contact method should visitors use before launch?')
   if (!market) questionsToConfirm.push('Is there a service area visitors should know about?')
+  if (!discovery.assets && !pref.length)
+    questionsToConfirm.push('Are there brand materials or design constraints to use before release?')
   return briefSchema.parse({
     name,
     services: [...new Set(list)],
     market,
     audience,
     objective,
+    ...discovery,
     email,
     phone,
     button,
@@ -183,32 +220,8 @@ export function deriveBrief(text: string, companyName: string, context: string):
   })
 }
 export function design(brief: SiteBrief) {
-  const pref = (brief.preferences || []).join(' ').toLowerCase()
-  const kind = [...brief.services, brief.audience].join(' ').toLowerCase()
-  const direction =
-    brief.direction ||
-    (/technical|precision|industrial|data.dense/.test(pref)
-      ? 'technical'
-      : /warm|editorial|luxury|handmade|quiet/.test(pref)
-        ? 'editorial'
-        : /architectural|structural/.test(pref)
-          ? 'architectural'
-          : /\b(?:construction|roof\w*|building|design|interiors?|remodel\w*|property|repair\w*|architecture|installation\w*)\b/.test(
-                kind,
-              )
-            ? 'architectural'
-            : /\b(?:software|data|engineering|automation|technology|logistics|operations|systems)\b/.test(kind)
-              ? 'technical'
-              : 'editorial')
-  const compact =
-    /\b(?:compact|dense|smaller|shorter|avoid (?:huge|giant)|no (?:huge|giant)|minimalist|no cards|fewer cards|less (?:cards|gradients))\b/.test(
-      pref,
-    )
-  const flat =
-    /\b(?:flat|restrained|no decoration|(?:avoid|no|fewer|less|stop|without|remove|don['’]t|dislike|too many)[^.!?]{0,55}\b(?:cards?|gradients?))\b/.test(
-      pref,
-    )
-  return { direction, compact, flat }
+  const { compact, flat } = treatment(brief)
+  return { direction: directionOptions(brief).key, compact, flat }
 }
 
 // Only include company-provided text in the lower-trust prompt. Design
@@ -223,6 +236,8 @@ export function siteContext(input: SiteBrief) {
       market: b.market,
       audience: b.audience,
       objective: b.objective,
+      customerNeed: b.needs,
+      positioning: b.positioning,
     })
   )
 }
@@ -237,8 +252,10 @@ export function siteInstructions(input: SiteBrief) {
       (d.compact ? ', compact' : '') +
       (d.flat ? ', flat with ruled lists' : '') +
       '.',
+    directions[d.direction].structure,
     'Visitors choose a listed service and build a local inquiry to save. No payment, booking, contact or delivery occurs.',
     'Address the visitor as you. Speak for the business. Use a concrete question as your headline and describe what visitors should include in a project note. Avoid first person, greetings, slogans and superlatives. Use only listed services. Do not invent statistics, testimonials, credentials, guarantees, locality, pricing, availability, benefits or additional services.',
+    'Use the visitor’s concrete problem and at least one specific term from the service list. Do not copy competitors or treat their offers as company facts.',
     'Ask 2 or 3 short questions for visitors to answer when describing their project. No answers, HTML, Markdown, contact details, URLs, or other actions.',
     'Return ONE JSON object only. Required keys and types: {"action":"site","headline":"...","introduction":"...","questions":["...","..."]}',
   ].join('\n')
@@ -273,6 +290,15 @@ export function reviewCopy(brief: SiteBrief, raw: string) {
     !unsupported.test(s) &&
     !unverifiedOffer.test(s)
   const copy = draft.data
+  // A business brief cannot diagnose an individual visitor's situation.
+  // Keep any independent follow-up question without making that assertion.
+  const assumption =
+    /^your [\p{L} '-]{1,70} (?:is|are|has|have) (?:showing|suffering|experiencing|losing|failing|damaged|broken|at risk|overdue|in trouble|struggling|leaking|fallen|stopped)\b[^.?!]*(?:[.!]\s*|$)/iu
+  const remainingIntro = copy.introduction.replace(assumption, '')
+  if (remainingIntro !== copy.introduction) {
+    copy.introduction = remainingIntro
+    revisions.push('Removed a claim about the visitor’s situation that the business brief could not establish.')
+  }
   const visitorVoice =
     /\b(?:hi there|hello|I|my|myself|we believe|let['’]s get started|perfect solution|the right solution)\b/i
   const questions = [
@@ -280,7 +306,11 @@ export function reviewCopy(brief: SiteBrief, raw: string) {
   ].slice(0, 4)
   const removed = questions.length < copy.questions.length
   const emptyHeading = [brief.name, ...brief.services].some((s) => s.toLowerCase() === copy.headline.toLowerCase())
-  if (!allowed(copy.headline, 90) || visitorVoice.test(copy.headline) || emptyHeading) {
+  const replaceHeading = !allowed(copy.headline, 90) || visitorVoice.test(copy.headline) || emptyHeading
+  const replaceIntro = !allowed(copy.introduction, 280) || visitorVoice.test(copy.introduction)
+  if (replaceHeading && replaceIntro && questions.length === 0)
+    throw Error('The proposed website copy contains no usable material. Review the public facts and try again.')
+  if (replaceHeading) {
     // Lead with the visitor's problem. Dimensions and contact details belong
     // in the project notes, never in the opening pitch.
     const candidates = questions.filter(
@@ -300,7 +330,7 @@ export function reviewCopy(brief: SiteBrief, raw: string) {
       copy.headline = brief.services[0]
     }
   }
-  if (!allowed(copy.introduction, 280) || visitorVoice.test(copy.introduction)) {
+  if (replaceIntro) {
     revisions.push('Replaced unsupported or unsuitable introductory copy with directions for the inquiry form.')
     copy.introduction =
       'Describe the work you have in mind and what prompted you to reach out. Save a copy of your request to share when you’re ready.'
@@ -311,7 +341,5 @@ export function reviewCopy(brief: SiteBrief, raw: string) {
   copy.questions = remaining.length
     ? remaining
     : ['What would you like help with?', 'When would you like to get started?']
-  if (revisions.length >= 3 && questions.length === 0)
-    throw Error('The proposed website copy contains no usable material. Review the public facts and try again.')
   return { copy, revisions }
 }

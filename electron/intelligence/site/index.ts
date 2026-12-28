@@ -1,6 +1,7 @@
 import { briefSchema, design, reviewCopy, siteAction, type SiteBrief, type SiteSource } from './brief'
 import { inspect, type Inspection } from './inspect'
-import { artDirection, digest, renderSite } from './render'
+import { digest, renderSite } from './render'
+import { creativePlan } from './creative'
 
 export {
   deriveBrief,
@@ -25,68 +26,17 @@ export type SiteArtifact = {
   revisions: string[]
   screenshots: Inspection['screenshots']
   source: SiteSource
+  creativeReview?: {
+    direction: string
+    rationale: string
+    alternatives: string[]
+    applied: string[]
+    observations: string[]
+    concerns: string[]
+  }
   status: 'verified' | 'needs-review' | 'unverified'
 }
 
-const directions = {
-  architectural:
-    'Architectural. Angular roof planes, fine lines and squared controls in deep teal, ivory and copper. A strong sans headline leads a balanced split layout.',
-  technical:
-    'Technical. Compact registration marks and overlapping layers in cobalt, slate and ice. A wide sans text column leads into a numbered service register.',
-  editorial:
-    'Editorial. A botanical print in leaf green, clay and cream leads into a light serif headline and generous service rows.',
-}
-function specification({ brief: b, compact }: SiteSource) {
-  const { direction, flat } = design(b)
-  return [
-    '# ' + b.name + ' · Private inquiry page',
-    'Open index.html in a modern browser with JavaScript enabled. All source, styles and original SVG artwork are included in that file.',
-    '## Business and audience',
-    [b.services.join(', '), b.audience, b.market].filter(Boolean).join(' · '),
-    b.objective
-      ? 'Owner goal — ' + b.objective
-      : 'Assumed goal — Help a visitor describe a project and save a request for later use.',
-    'Source record — ' + (b.provenance?.join(', ') || 'Provided business brief'),
-    '## Creative direction',
-    directions[direction],
-    (compact ? 'Compact rhythm, 22–48 px section spacing.' : 'Open rhythm, 26–90 px section spacing.') +
-      (flat ? ' Use plain ruled rows with square controls.' : ' Emphasize the service choices on a tinted band.'),
-    'Other directions for owner review',
-    ...Object.entries(directions)
-      .filter(([key]) => key !== direction)
-      .map(([, description]) => '- ' + description),
-    '## Visitor journey',
-    (b.services.length === 1
-      ? 'Explain how to save a local request and prefill the confirmed service. '
-      : 'Use the primary link to start a request immediately or select a service to fill the form. ') +
-      'Describe the project in 4–2,500 characters. An empty or short response shows a validation error. Save a text file locally. Subsequent changes clear the draft preview.',
-    'Use a single page with a descriptive title and search description, one main heading, a service or process section and a request section. At 740 px and below use one column and a collapsible keyboard-accessible menu.',
-    '## Acceptance and release',
-    'Require working section links, labeled fields, visible focus, readable contrast, reduced motion support, a working local draft and no horizontal overflow. Keep the self-contained page under 100 KiB with no third-party requests or loading dependencies.',
-    'Before a public launch, confirm factual claims, brand rights, positioning, competitors and public contacts. Agree on delivery, consent, hosting, analytics and ongoing maintenance. This local page includes no server or tracking.',
-    ...(b.questionsToConfirm ?? []).map((q) => '- ' + q),
-  ].join('\n\n')
-}
-function assetPrompts(b: SiteBrief) {
-  const { direction } = design(b)
-  const mood = directions[direction].split('.')[1].trim()
-  return [
-    'For ' +
-      b.name +
-      ' and its ' +
-      b.services.join(', ') +
-      ' offering. Draw the main illustration at 30:23. ' +
-      artDirection[direction] +
-      '. ' +
-      mood +
-      '. Use precise ink edges, a matte paper surface and diffuse daylight for a calm, confident tone. Keep the focal point in the central 70% for narrow crops. Place text in a separate column. No words, stock imagery, project claims or third-party marks.',
-    'For the ' +
-      b.name +
-      ' header, draw a distinctive 1:1 geometric symbol readable at 36 px. Echo the angle and negative space of the main illustration. ' +
-      mood +
-      '. Front view, solid flat ink, even light, no shadows. Leave a clear margin around the silhouette and space on the right for live text. Avoid lettering, seals, existing logos and certification symbols.',
-  ]
-}
 function deliver(
   source: SiteSource,
   evidence: Inspection,
@@ -105,8 +55,7 @@ function deliver(
     digest: digest(text),
     previousDigest,
     source,
-    specification: specification(source),
-    assetPrompts: assetPrompts(source.brief),
+    ...creativePlan(source, evidence),
     checks: [
       'Self-contained HTML · ' + size + ' bytes. Inline script and style restricted by content hashes.',
       ...checks,

@@ -32,7 +32,7 @@ try {
     outfile,
   })
   const { deriveBrief, createSite, editButton } = createRequire(import.meta.url)(outfile)
-  const signal = AbortSignal.timeout(65000)
+  const signal = AbortSignal.timeout(100000)
   const brief = deriveBrief(
     'Build a professional website for my roofing business.',
     'Northline Roofing',
@@ -66,6 +66,28 @@ try {
   assert.equal(changed.version, 2)
   assert.equal(changed.previousDigest, original.digest)
   assert.equal(changed.text, original.text.replace('<span>Submit</span>', '<span>Get a quote</span>'))
+  const feedback =
+    'I hate how generic these websites look. Stop using giant headings, gradients and unnecessary cards.'
+  const approvedFeedback = { ...changed.source.brief, preferences: [feedback] }
+  const restyled = await createSite(approvedFeedback, JSON.stringify(changed.source.copy), signal)
+  await evidence('preference-', restyled)
+  assert.equal(restyled.status, 'verified')
+  assert.match(restyled.text, /class="architectural compact flat"/)
+  assert.match(restyled.text, /<span>Get a quote<\/span>/)
+  assert.equal(restyled.source.compact, true)
+  const future = await createSite(
+    { ...approvedFeedback, button: undefined },
+    JSON.stringify(original.source.copy),
+    signal,
+  )
+  await evidence('future-', future)
+  assert.match(future.text, /class="architectural compact flat"/)
+  assert.equal(future.status, 'verified')
+  assert.deepEqual(future.creativeReview.applied, restyled.creativeReview.applied)
+  assert.equal(original.source.compact, false)
+  const size = (site) => Number(site.creativeReview.observations[0].match(/Heading (\d+)/)[1])
+  assert.ok(size(restyled) < size(original) && size(restyled) <= 46)
+  assert.match(future.creativeReview.observations.join(' '), /0 gradients, 0 rounded panels/)
   const variants = [
     {
       prefix: 'single-',
@@ -85,6 +107,29 @@ try {
       introduction:
         'Choose an arrangement and tell us about the space, the occasion and the colors you have in mind.',
       question: 'Which colors would you like to include?',
+    },
+    {
+      prefix: 'advisory-',
+      fields: { name: 'Ellis & Lark', services: ['Tax planning', 'Accounting'], audience: 'Business owners' },
+      headline: 'What changed in your business?',
+      introduction:
+        'Tell us which part of your books or planning you’d like to discuss. Keep financial records and account numbers out of your initial note.',
+      question: 'Which business decision are you preparing for?',
+    },
+    {
+      prefix: 'workshop-',
+      fields: { name: 'Unit Garage', services: ['Automotive repair', 'Brake service', 'Engine diagnostics'] },
+      headline: 'What did you notice on the road?',
+      introduction: 'Choose the service that comes closest. Describe what changed and when you first noticed it.',
+      question: 'What do you hear or feel when the issue happens?',
+    },
+    {
+      prefix: 'studio-',
+      fields: { name: 'Ink River', services: ['Print design', 'Brand identity'] },
+      headline: 'Where will your design appear?',
+      introduction:
+        'Choose a starting point and tell us what the design needs to do, where it will appear and who should notice it.',
+      question: 'Which formats do you need?',
     },
     {
       prefix: 'technical-',
@@ -122,6 +167,10 @@ try {
     )
     await evidence(prefix, result)
     assert.equal(result.status, 'verified')
+    assert.equal(result.creativeReview.alternatives.length, 2)
+    assert.equal(result.creativeReview.observations.length, 4)
+    if (['advisory-', 'workshop-', 'studio-'].includes(prefix))
+      assert.ok(result.text.includes('class="' + prefix.slice(0, -1) + '"'))
     if (prefix === 'single-') {
       assert.equal(result.source.copy.headline, question)
       assert.doesNotMatch(result.text, /Hi there|Trusted roofing|<select /)

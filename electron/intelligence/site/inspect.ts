@@ -10,6 +10,7 @@ export type Inspection = {
   failures: string[]
   screenshots: { name: string; content: string }[]
   compactSuggested?: boolean
+  observations?: string[]
 }
 
 // Runs only against a document built by renderSite. Never interpolate site data
@@ -28,11 +29,33 @@ const measure = `(async()=>{
  const root=document.documentElement, action=get('action');
  const ratio=Math.min(contrast(get('headline'),root),contrast(document.querySelector('.intro'),root),contrast(get('privacy'),root),contrast(action,action),contrast(document.querySelector('.service,.steps li'),get('services')));
  const art=document.querySelector('figure svg');
+ const badge=document.querySelector('.brand svg');
+ const all=[...document.querySelectorAll('main *:not(svg *)')];
+ const lead=get('headline'), primary=rect('primary'), intro=document.querySelector('.intro');
+ const heading=parseFloat(getComputedStyle(lead).fontSize);
+ const subhead=parseFloat(getComputedStyle(get('request-title')).fontSize);
+ const visual=art.getBoundingClientRect();
+ const copy=document.querySelector('.copy').getBoundingClientRect();
+ const stacked=visual.top>=copy.bottom||visual.bottom<=copy.top;
+ const separation=stacked?Math.max(visual.top-copy.bottom,copy.top-visual.bottom):Math.max(copy.left-visual.right,visual.left-copy.right);
+ const gradients=all.filter(el=>getComputedStyle(el).backgroundImage.includes('gradient(')).length;
+ const cards=all.filter(el=>el.tagName==='DIV'&&parseFloat(getComputedStyle(el).borderRadius)>6&&el.clientWidth>60).length;
+ const animations=all.filter(el=>getComputedStyle(el).animationName!=='none').length;
+ const icons=[...document.querySelectorAll('svg')].filter(el=>!el.closest('button, a, figure')).length;
+ const compact=root.classList.contains('compact'),flat=root.classList.contains('flat');
+ const still=!root.hasAttribute('data-still')||getComputedStyle(get('primary')).transitionDuration==='0s';
  const links=[...document.links];
  return {
+  heading,subhead,gradients,cards,animations,icons,still,flat,
+  lineHeight:parseFloat(getComputedStyle(intro).lineHeight)/parseFloat(getComputedStyle(intro).fontSize),
+  alignment:Math.abs(primary.left-intro.getBoundingClientRect().left)<2&&Math.abs(primary.left-rect('headline').left)<2,
+  separation,artWidth:visual.width,artHeight:visual.height,
+  ctaBottom:primary.bottom, opening:copy.height/innerHeight,
+  oversized:compact&&(heading>46.1||subhead>35.1),
+  touchControls:[...document.querySelectorAll('main a,main button,nav a,#menu')].every(el=>!visible(el)||el.getBoundingClientRect().height>=44),
   height:root.scrollHeight, overflow:root.scrollWidth>innerWidth+1,
   aboveFold:rect('primary').bottom<=innerHeight,
-  ratio, art:art.getBoundingClientRect().height>100&&art.getBBox().width>100&&!!art.getAttribute('aria-label'),
+  ratio, art:visual.height>100&&art.getBBox().width>100&&!!art.getAttribute('aria-label')&&Math.abs(visual.width/visual.height-600/460)<.025&&badge.getBBox().width>20,
   label:action.querySelector('span').textContent,
   names:document.querySelectorAll('h1').length===1&&!!document.title&&get('service').labels.length>0&&get('notes').labels.length>0,
   action:rect('action').height>=44&&rect('action').right<=innerWidth+1&&rect('action').left>=0,
@@ -79,6 +102,23 @@ const interact = `(()=>{
 })()`
 
 type Metrics = {
+  heading: number
+  subhead: number
+  gradients: number
+  cards: number
+  animations: number
+  icons: number
+  still: boolean
+  flat: boolean
+  lineHeight: number
+  alignment: boolean
+  separation: number
+  artWidth: number
+  artHeight: number
+  ctaBottom: number
+  opening: number
+  oversized: boolean
+  touchControls: boolean
   height: number
   overflow: boolean
   aboveFold: boolean
@@ -109,6 +149,16 @@ const sizes = [
 function record(report: Inspection, width: number, metrics: Metrics, result: Results, label: string) {
   const collapsed = width <= 740
   const misses = [
+    metrics.oversized && 'heading exceeds compact scale',
+    !metrics.touchControls && 'visible control under 44 px',
+    !metrics.alignment && 'opening text and action misaligned',
+    metrics.separation < 12 && 'artwork crowds the lead',
+    metrics.lineHeight < 1.4 && 'dense introduction line height',
+    metrics.icons > 0 && 'unattached decorative icons',
+    (metrics.animations > 0 || !metrics.still) && 'unexpected motion',
+    metrics.opening > 1.1 && 'opening text exceeds the available viewport',
+    (metrics.flat ? metrics.cards + metrics.gradients > 0 : metrics.gradients > 2 || metrics.cards > 4) &&
+      'excessive decorative treatment for this direction',
     metrics.overflow && 'horizontal overflow',
     !metrics.aboveFold && 'primary link below the fold',
     !(metrics.ratio >= 4.5) && 'sampled text contrast below 4.5',
@@ -127,7 +177,35 @@ function record(report: Inspection, width: number, metrics: Metrics, result: Res
     !result.cleared && 'stale draft after editing',
   ].filter(Boolean)
   report.failures.push(...misses.map((reason) => width + ' px · ' + reason + '.'))
-  report.compactSuggested ||= metrics.overflow || !metrics.aboveFold
+  report.compactSuggested ||=
+    metrics.overflow || !metrics.aboveFold || metrics.separation < 12 || metrics.opening > 1.1
+  report.observations ??= []
+  report.observations.push(
+    width +
+      ' px · Heading ' +
+      Math.round(metrics.heading) +
+      ' px, section title ' +
+      Math.round(metrics.subhead) +
+      ' px. Primary action ends ' +
+      Math.round(metrics.ctaBottom) +
+      ' px from the top. Artwork ' +
+      Math.round(metrics.artWidth) +
+      ' × ' +
+      Math.round(metrics.artHeight) +
+      ' px, ' +
+      Math.round(metrics.separation) +
+      ' px from the copy.',
+  )
+  if (width === 1440)
+    report.observations.push(
+      'Desktop · ' +
+        metrics.gradients +
+        ' gradients, ' +
+        metrics.cards +
+        ' rounded panels and ' +
+        metrics.animations +
+        ' running animations detected in the main content.',
+    )
   report.checks.push(
     width +
       ' px · Lowest sampled contrast ' +
@@ -282,6 +360,12 @@ async function audit(
       if (metrics.height > clip.height)
         report.failures.push(name + ' screenshot cropped after ' + clip.height + ' px.')
       report.screenshots.push({ name: name + '.jpg', content: data })
+      for (const type of ['keyDown', 'keyUp'])
+        await command('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+      const { focused } = await evaluate<{ focused: boolean }>(
+        "({focused:document.activeElement.matches('a.skip:focus-visible') && parseFloat(getComputedStyle(document.activeElement).outlineWidth)>=2})",
+      )
+      if (!focused) report.failures.push(width + ' px · Keyboard focus did not reach a visible skip link.')
       record(report, width, metrics, await evaluate<Results>(interact), label)
       sessionId = undefined
       await command('Target.closeTarget', { targetId })

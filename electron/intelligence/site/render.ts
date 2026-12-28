@@ -1,3 +1,4 @@
+import { directions, treatment, type Direction } from './direction'
 import { createHash } from 'node:crypto'
 import { design, type SiteSource } from './brief'
 
@@ -14,22 +15,81 @@ const repeat = (n: number, draw: (i: number) => string) => Array.from({ length: 
 const arrow =
   '<svg viewBox="0 0 24 24" aria-hidden="true" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>'
 
-type Direction = ReturnType<typeof design>['direction']
-export const artDirection = {
-  architectural:
-    'Axonometric study of standing seams, folded planes and fine construction lines under a copper sun',
-  editorial:
-    'Two-color botanical woodcut with oversized leaves, a small sun and paper grain suggested by cut lines',
-  technical:
-    'Exploded isometric plates with parallel connections, precision grid and contrasting registration marks',
-}
 function illustration(direction: Direction) {
   const origin =
     '<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' +
-    artDirection[direction] +
+    directions[direction].visual +
     '" viewBox="0 0 600 460" fill="none">'
   const registration =
     '<path d="M20 30h20M30 20v20M560 30h20m-10-10v20M20 430h20m-10-10v20M560 430h20m-10-10v20" stroke="currentColor" stroke-width="1.4"/>'
+  if (direction === 'workshop')
+    return (
+      origin +
+      '<rect width="600" height="460" fill="#282927"/><g transform="translate(300 230)">' +
+      '<circle r="202" stroke="#cac9b8"/><circle r="177" stroke="#efede0" stroke-width="24"/>' +
+      repeat(
+        48,
+        (i) =>
+          '<path transform="rotate(' +
+          i * 7.5 +
+          ')" d="M0 -205v' +
+          (i % 4 ? '9' : '24') +
+          '" stroke="#929185" stroke-width="2"/>',
+      ) +
+      repeat(
+        12,
+        (i) =>
+          '<g transform="rotate(' +
+          i * 30 +
+          ')"><circle cy="-135" r="28" fill="' +
+          (i === 2 ? '#fe6d3e' : '#aaa99b') +
+          '"/><path d="M-19 -136a19 19 0 0 1 29 -16" stroke="#fffdf1" stroke-width="3"/></g>',
+      ) +
+      '<circle r="87" stroke="#deddd0" stroke-width="27"/><circle r="62" stroke="#858276" stroke-dasharray="4 7"/><path d="M-240 0h480M0-215v430" stroke="#eeeada" opacity=".4" stroke-dasharray="6 6"/><path d="M183-106h69v39" stroke="#fe6d3e" stroke-width="3"/><rect x="245" y="-68" width="14" height="14" fill="#fe6d3e"/></g></svg>'
+    )
+  if (direction === 'advisory')
+    return (
+      origin +
+      '<rect width="600" height="460" fill="#e9e4d7"/><path fill="#303e58" d="M-30 151 390 5 658 335 134 511Z"/>' +
+      repeat(
+        7,
+        (i) =>
+          '<path transform="translate(' +
+          -i * 2 +
+          ' ' +
+          -i * 7 +
+          ')" d="M94 210 410 89 561 307 239 421Z" fill="' +
+          (i === 6 ? '#fffdf6' : '#ddd6c6') +
+          '" stroke="#746655" stroke-width="1.5"/>',
+      ) +
+      '<path fill="#ad8956" d="M391 46 367 104 435 111Z"/>' +
+      repeat(
+        10,
+        (i) =>
+          '<path transform="translate(' +
+          i * 9 +
+          ' ' +
+          i * 13 +
+          ')" d="M165 190l205-77" stroke="#9097a1" stroke-width="1.4"/>',
+      ) +
+      repeat(4, (i) => '<circle cx="' + (118 + 31 * i) + '" cy="' + (179 + 45 * i) + '" r="7" fill="#977442"/>') +
+      '</svg>'
+    )
+  if (direction === 'studio')
+    return (
+      origin +
+      '<rect width="600" height="460" fill="#f4d2c2"/>' +
+      repeat(
+        4,
+        (i) =>
+          '<path transform="translate(0 ' +
+          i * 85 +
+          ')" d="M-40 114Q124 -10 222 120T428 83T673 104" stroke="' +
+          (i % 2 ? '#a12e45' : '#392435') +
+          '" stroke-width="54"/>',
+      ) +
+      '<circle cx="466" cy="340" r="67" fill="#ffbb5a"/></svg>'
+    )
   if (direction === 'editorial')
     return (
       origin +
@@ -170,7 +230,16 @@ const styles = `
 :root{--ink:#163639;--soft:#485c5c;--paper:#faf9f3;--tint:#ebefe8;--line:#b4c2ba;--accent:#9a3e1d;--action:#173c3e;--invert:#fff;--title:Arial,Helvetica,sans-serif;--radius:3px;--gap:clamp(26px,5.4vw,90px);font:16px/1.55 system-ui,sans-serif;color:var(--ink);background:var(--paper)}
 :root.editorial{--ink:#18362c;--action:#184438;--paper:#fffaf0;--tint:#f2eddc;--title:Georgia,'Times New Roman',serif;--radius:25px}
 :root.technical{--ink:#152843;--soft:#364963;--line:#a8bace;--action:#1c43ab;--tint:#eaf0f7;--paper:#fbfdff;--accent:#144ab8;--radius:0}
-@media(prefers-color-scheme:dark){:root,:root.editorial,:root.technical{--ink:#f4f5ec;--paper:#132629;--soft:#c1ccc7;--tint:#1a3436;--line:#546d71;--action:#c6e4d6;--invert:#112f31;--accent:#ffb593}:root.technical{--paper:#0f1c32;--tint:#1a2b43;--action:#bdd8ff;--invert:#101d31;--accent:#b4ceff}}
+:root.workshop{--ink:#262724;--paper:#f8f6ef;--soft:#4b4c42;--accent:#a53013;--action:#a53013;--tint:#eeede4;--line:#b0b1a4;--radius:0}
+:root.advisory{--ink:#202e4a;--paper:#fcfbf5;--soft:#4c5160;--accent:#795326;--action:#202e4a;--tint:#f4f0e8;--line:#acb0ba;--title:Georgia,'Times New Roman',serif;--radius:0}
+:root.studio{--ink:#392435;--paper:#fff6ee;--soft:#624351;--accent:#a12e45;--action:#a12e45;--tint:#f9e8dc;--line:#bba6a0;--radius:30px}
+:root[data-palette="navy"]{--ink:#162c50;--action:#17447b;--paper:#f8fbff;--tint:#e9eff5;--soft:#3e536e;--accent:#17447b}
+:root[data-palette="forest"]{--ink:#163f32;--action:#163f32;--paper:#fbfaf0;--tint:#e6eee6;--soft:#395344;--accent:#1b5b3f}
+:root[data-palette="mono"]{--ink:#202020;--action:#202020;--paper:#fafafa;--tint:#ededed;--soft:#4b4b4b;--line:#bcbcbc;--accent:#444}
+:root[data-palette="mono"] body{filter:grayscale(1)}
+:root[data-type="serif"]{--title:Georgia,'Times New Roman',serif}
+:root[data-type="sans"]{--title:Arial,Helvetica,sans-serif}
+@media(prefers-color-scheme:dark){:root[class]{--ink:#f4f5ec;--paper:#132629;--soft:#c1ccc7;--tint:#1a3436;--line:#546d71;--action:#c6e4d6;--invert:#112f31;--accent:#ffb593}:root.technical{--paper:#0f1c32;--tint:#1a2b43;--action:#bdd8ff;--invert:#101d31;--accent:#b4ceff}}
 *{box-sizing:border-box}body,p,h1,h2,figure{margin:0}a{color:inherit;text-decoration:none}button,select,textarea{font:inherit;color:inherit}button,a,select{cursor:pointer}button{border:none}h1,h2{font-family:var(--title);font-weight:600;line-height:1.05;letter-spacing:-.036em;text-wrap:balance}
 body{overflow-wrap:anywhere}button,a,input,select,textarea{touch-action:manipulation}a,button{transition:color .16s,background-color .16s}a:hover{color:var(--accent)}:focus-visible{outline:3px solid var(--accent);outline-offset:5px}
 .skip{position:absolute;z-index:3;top:-150px;left:12px;background:var(--paper);padding:12px}.skip:focus{top:12px}
@@ -192,7 +261,48 @@ footer{border-top:1px solid var(--line);padding-block:23px;flex-wrap:wrap}footer
 .editorial h1,.editorial h2{font-weight:400;letter-spacing:-.045em}.editorial .hero{grid-template-columns:4fr 5fr}.editorial figure{grid-row:1;grid-column:1}.editorial .copy{grid-column:2}.editorial .service{font-family:var(--title);font-weight:400;font-size:1.6rem}
 .technical .hero{grid-template-columns:6fr 4fr}.technical .bar{border-bottom:2px solid var(--ink)}.technical h1{letter-spacing:-.045em}.technical .kicker{letter-spacing:.05em}
 .flat figure{border-block:1px solid var(--line)}.flat .cta{border-radius:0}.flat .service small{display:none}.flat .band{background:var(--paper);border-block:1px solid var(--line)}
-.compact{--gap:clamp(22px,3vw,48px)}.compact h1{font-size:clamp(2rem,3.7vw,3.5rem)}.compact .hero{grid-template-columns:3fr 2fr}.compact.editorial .hero{grid-template-columns:2fr 3fr}.compact .bar{min-height:68px}.compact .intro{margin-block:14px 20px}.compact .service{min-height:55px}.compact figure{width:min(100%,378px);justify-self:center}
+.compact{--gap:clamp(22px,3vw,48px)}.compact .hero{grid-template-columns:3fr 2fr}.compact.editorial .hero{grid-template-columns:2fr 3fr}.compact .bar{min-height:68px}.compact .intro{margin-block:14px 20px}.compact .service{min-height:55px}.compact figure{width:min(100%,378px);justify-self:center}
+
+.compact h1{font-size:clamp(2rem,3.2vw,2.875rem)}.compact h2{font-size:clamp(1.625rem,2.5vw,2.1875rem)}
+.brand{min-height:44px}
+.workshop .bar{border-bottom:4px solid var(--ink)}.workshop .brand,.workshop h1{font-weight:800}.workshop .brand{text-transform:uppercase;letter-spacing:.025em}.workshop .service{font-weight:650}.workshop .kicker{letter-spacing:.15em}
+.studio .brand{font-weight:800}.studio h1{font-weight:800;letter-spacing:-.055em}.studio .service{border-inline:none}.studio .hero figure{clip-path:inset(0 round 50% 50% 0 0)}
+.advisory .bar{border-bottom:3px double var(--line)}.advisory .brand{letter-spacing:-.025em}.advisory h1,.advisory h2{font-weight:400;letter-spacing:-.025em}.advisory .kicker,.editorial .kicker{font:600 .78rem system-ui,sans-serif}.advisory .steps b{font:italic 1.25rem var(--title)}.advisory .hero figure{width:min(100%,400px);justify-self:center}
+.advisory .service,.editorial .service{font-family:var(--title);font-weight:400}
+.technical .service small,.technical .kicker{font-family:ui-monospace,monospace}.technical #services .columns{gap:24px}
+[data-still] *{transition:none!important;animation:none!important;transform:none!important}
+@media(min-width:921px){
+ .technical main,.workshop main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:0 var(--gap);width:min(1280px,88%);margin-inline:auto}
+ .technical main .wrap,.workshop main .wrap{width:100%}
+ .technical .hero{grid-column:1/-1}
+ .technical #services,.workshop #services{background:var(--paper)}
+ .technical #services,.technical #inquiry,.workshop #inquiry{border-top:2px solid var(--ink)}
+ .technical #inquiry,.technical #services .columns,.workshop #services .columns,.workshop .hero{grid-template-columns:minmax(0,1fr);align-content:start;gap:24px}
+ .technical #inquiry,.technical #services .columns{padding-block:clamp(32px,4vw,60px)}
+ .technical #inquiry ul{margin-bottom:0}
+ .technical .hero figure{width:min(100%,385px);justify-self:end}
+ .technical .service{min-height:60px}
+ .workshop main{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
+ .workshop .hero{display:contents}
+ .workshop .copy{grid-column:1;grid-row:1;padding-block:var(--gap)}
+ .workshop #services{grid-column:2;grid-row:1}
+ .workshop .hero figure{grid-column:1;grid-row:2;width:100%;align-self:start;margin-block:24px var(--gap)}
+ .workshop #inquiry{grid-column:2;grid-row:2;grid-template-columns:minmax(0,1fr);align-content:start;gap:20px;padding-top:24px}
+ .workshop #inquiry ul{margin-bottom:0}
+ .workshop:not(.compact) h1{font-size:clamp(3rem,4.7vw,4.75rem)}
+ .editorial #services .columns{display:block;text-align:center;max-width:900px}
+ .editorial #services .columns>div:first-child{margin-bottom:30px}
+ .editorial #services .steps{max-width:500px;margin:auto;text-align:left}
+ .editorial .service{font-size:1.8rem;min-height:62px}
+ .editorial .service span{text-align:left}
+ .advisory .hero{grid-template-columns:minmax(0,5fr) minmax(0,3fr)}
+ .advisory:not(.compact) h1{font-size:clamp(3rem,4.6vw,4.3rem)}
+ .advisory .band{border-block:1px solid var(--line)}
+ .advisory .service{font-size:1.4rem}
+ .studio .hero{grid-template-columns:1fr 1.15fr}
+ .studio #services .columns{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .studio .service{font-size:1.5rem}
+}
 @media(max-width:920px){.wrap{width:90%}nav{gap:16px}.bar{min-height:70px}h1{font-size:clamp(2rem,5vw,3rem)}.columns{grid-template-columns:minmax(0,4fr) minmax(0,5fr)}}
 @media(max-width:740px){
  .bar{min-height:64px}.brand{font-size:1.1rem;gap:9px}#menu{display:flex;flex:none}nav{display:none}nav.shown{display:flex;position:absolute;inset:100% 0 auto;z-index:1;flex-direction:column;align-items:stretch;gap:0;padding:8px 20px;border:1px solid var(--line);background:var(--paper)}
@@ -205,11 +315,35 @@ footer{border-top:1px solid var(--line);padding-block:23px;flex-wrap:wrap}footer
 
 export function renderSite({ brief: b, copy, compact }: SiteSource) {
   const { direction, flat } = design(b)
+  const { palette, font, staticPage } = treatment(b)
   const quote = /\b(?:estimates?|quotes?|quotations?)\b/i.test(b.objective ?? '')
-  const nav = quote ? 'Prepare a quote request' : 'Prepare a request'
+  const vocabulary = {
+    technical: ['Outline a project', 'Project scope', 'What should change?', 'Project details'],
+    workshop: ['Start a work order', 'Job details', 'Describe the work', 'Work requested'],
+    architectural: ['Prepare a request', 'Your request', 'A few details first', 'Project details'],
+    editorial: ['Plan an inquiry', 'Your inquiry', 'Tell us your plans', 'Your plans'],
+    advisory: ['Prepare a consultation note', 'Your note', 'What would you like to discuss?', 'Topics to discuss'],
+    studio: ['Start a brief', 'Creative brief', 'What are you imagining?', 'Project brief'],
+  }[direction]
+  const nav = quote ? 'Prepare a quote request' : vocabulary[0]
   const label = b.button || 'Submit'
   const single = b.services.length === 1
+  const serviceKicker =
+    direction === 'workshop'
+      ? 'Work order'
+      : direction === 'technical'
+        ? 'Services'
+        : direction === 'advisory'
+          ? 'Consultation'
+          : direction === 'studio'
+            ? 'Project brief'
+            : direction === 'editorial'
+              ? 'Inquiry'
+              : 'Services'
   const mark = {
+    studio: 'M2 9Q11 -3 20 10T35 8v7Q26 28 17 15T2 17Zm0 13Q11 10 20 23T35 21v7Q26 41 17 28T2 30Z',
+    advisory: 'M2 6 23 1 34 23 13 29ZM13 31 34 25 35 28 14 34Z',
+    workshop: 'M18 1A17 17 0 1 0 35 18H25A7 7 0 1 1 18 11ZM22 1v10l4 4h10A17 17 0 0 0 22 1',
     architectural: 'M0 31 14 4h7L7 31zm11 0L25 4h7L18 31zm11 0 7-14 8 14z',
     editorial: 'M17 32Q0 28 1 10Q19 11 17 32M20 32Q37 28 36 10Q18 11 20 32M18 17Q10 9 18 1Q26 9 18 17',
     technical: 'M1 10 18 2 35 10 18 18ZM1 18 6 16 18 22 30 16 35 18 18 26ZM1 26 6 24 18 30 30 24 35 26 18 34Z',
@@ -239,7 +373,19 @@ export function renderSite({ brief: b, copy, compact }: SiteSource) {
         .map((line, i) => '<li><b aria-hidden="true">0' + (i + 1) + '</b>' + line + '</li>')
         .join('') +
       '</ol>'
-    : '<div><p class="kicker">Services</p><h2 id="services-title">Choose a service</h2></div><div>' +
+    : '<div><p class="kicker">' +
+      serviceKicker +
+      '</p><h2 id="services-title">' +
+      (direction === 'editorial'
+        ? 'Explore the collection'
+        : direction === 'studio'
+          ? 'What can we make?'
+          : direction === 'technical'
+            ? 'Select a project'
+            : direction === 'advisory'
+              ? 'Choose a topic'
+              : 'Choose a service') +
+      '</h2></div><div>' +
       services +
       '</div>'
   const field = single
@@ -259,7 +405,7 @@ export function renderSite({ brief: b, copy, compact }: SiteSource) {
     ';script-src ' +
     hash(behavior)
   return `<!doctype html>
-<html lang="en" class="${direction}${compact ? ' compact' : ''}${flat ? ' flat' : ''}">
+<html lang="en" class="${direction}${compact ? ' compact' : ''}${flat ? ' flat' : ''}" data-palette="${palette}" data-type="${font}"${staticPage ? ' data-still' : ''}>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
@@ -287,15 +433,15 @@ export function renderSite({ brief: b, copy, compact }: SiteSource) {
 ${section}
 </div></section>
 <section id="inquiry" class="wrap columns" aria-labelledby="request-title">
-<div><p class="kicker">${quote ? 'Your quote request' : 'Your request'}</p><h2 id="request-title">A few details first</h2>
+<div><p class="kicker">${quote ? 'Your quote request' : vocabulary[1]}</p><h2 id="request-title">${vocabulary[2]}</h2>
 <ul>${copy.questions.map((q) => '<li>' + escape(q) + '</li>').join('')}</ul>${contact}</div>
 <form id="request" autocomplete="off">
 ${field}
-<label for="notes">Project details<textarea id="notes" rows="4" required minlength="4" maxlength="2500" aria-describedby="privacy"></textarea></label>
+<label for="notes">${vocabulary[3]}<textarea id="notes" rows="4" required minlength="4" maxlength="2500" aria-describedby="privacy"></textarea></label>
 <p id="privacy">Prepare a request to save on this device. Nothing is sent.</p>
 <button type="submit" id="action" class="cta"><span>${escape(label)}</span>${arrow}</button>
 <div id="summary" role="status" hidden tabindex="-1"><strong>Ready to share</strong><p id="draft"></p>
-<a class="link" download="request.txt" id="download">Save request as text ${arrow}</a></div>
+<a class="link" download="request.txt" id="download">Save request as text <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v13m-6-6 6 6 6-6M4 16v5h16v-5"/></svg></a></div>
 </form>
 </section>
 </main>
