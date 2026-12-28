@@ -175,3 +175,12 @@ label.biz-item:hover {
 .biz-calendar button small {
   display: none;
 }
+.biz-page header > .row > select {
+  width: auto;
+}
+.biz-page .biz-board input[type='checkbox'] {
+  flex: 0 0 auto;
+}
+.biz-step > .row select:not(.grow) {
+  width: auto;
+}
