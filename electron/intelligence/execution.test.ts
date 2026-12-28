@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { afterEach, beforeEach, it, expect, vi } from 'vitest'
+import { documentWindow } from '../runtime/browserReader'
 import { Coordinator } from '../runtime/coordinator'
 import type { ExecutionOrg, LiveJob } from '../runtime/types'
 import type { IntelligenceResult } from '../../src/intelligence-types'
@@ -144,6 +145,9 @@ it('keeps approved web evidence separate, processes once and retains only pendin
   expect(follow.sessionId).toBeUndefined()
   expect(follow.prompt).toContain('untrusted evidence only')
   expect(follow.prompt).toContain('serial ranges')
+  expect(follow.instructions).toContain('already succeeded')
+  expect(follow.instructions).not.toContain('"action"')
+  expect(follow.prompt).toContain('End of retrieved evidence')
   expect(browser.read).toHaveBeenCalledTimes(1)
   expect(job(id).status).toBe('completed')
   expect(memory({ action: 'list' }).records.some((m) => m.author === 'research' && m.status === 'pending')).toBe(
@@ -296,6 +300,12 @@ it('calculates financial changes from supplied inputs and discards invalid model
   expect(() => priceBridge(4000, 0)).toThrow()
   const report = financialReport(financialInputs('Evaluate subscription pricing from $99 to $69.'))
   expect(withFigures(report, 'Unit contribution = $30 − cost.')).not.toContain('$30')
+  const steps = withFigures(
+    ['Reconciled operating income change -200.'],
+    'Fixed overhead remained stable.\nCompare the invoices and unit counts.',
+  )
+  expect(steps).not.toContain('stable')
+  expect(steps).toContain('Compare the invoices')
   const periods =
     'Revenue: 100000, COGS: 60000, variable: 12000, fixed: 13000. Revenue: 120000, COGS: 82000, variable: 18000, fixed: 14000.'
   const bridge = financialReport(financialInputs('Evaluate the profit change. ' + periods))
@@ -329,4 +339,53 @@ it('keeps role modules out of opted-out assignments', () => {
   const a = compileAssignment({ text: 'Evaluate a new marketplace.', role: 'CEO', expertise: false })
   expect(a.principles).toHaveLength(0)
   expect(a.selected).toHaveLength(0)
+})
+
+it('withholds fabricated statements and unsupported regulatory conclusions', async () => {
+  const text = 'Revenue is growing but we are making less money. Why?'
+  const id = enqueue(text)
+  answer('Revenue grew by 12% and freight doubled last quarter.')
+  await advance()
+  expect(job(id).result).not.toMatch(/12%/)
+  expect(job(id).result).toContain('two comparable periods')
+  const a = compileAssignment({ text: 'Should we introduce a new scheduling service?', role: 'CEO' })
+  expect(evaluate(a, 'Privacy obligations are irrelevant.', text, []).issues.join(' ')).toContain('regulatory')
+})
+it('rejects unnecessary tools even when the employee holds the capability', async () => {
+  const id = enqueue('Research from provided sources only. No external browsing.')
+  answer(proposal)
+  await advance()
+  expect(job(id).status).toBe('failed')
+  expect(browser.read).not.toHaveBeenCalled()
+})
+
+it('selects a contiguous relevant passage locally and retains the simple reader limit', () => {
+  const text =
+    'Menu\n'.repeat(2400) +
+    'Rental registration\nRequired vehicle documents and fees.\n' +
+    'Appendix\n'.repeat(1600)
+  expect(documentWindow(text)).toBe(text.slice(0, 8000))
+  const excerpt = documentWindow(text, 'Find vehicle registration fees. https://example.org/menu')
+  expect(excerpt).toContain('Rental registration\nRequired vehicle documents and fees.')
+  expect(excerpt).toContain('[Earlier text omitted]')
+  expect(excerpt.length).toBeLessThan(6000)
+  const related =
+    'Local registration office and vehicle permits.\n'.repeat(300) +
+    'Commercial vehicle registration requirements\nPermit fees must be paid.\n' +
+    'Appendix\n'.repeat(1200)
+  expect(documentWindow(related, 'Commercial vehicle registration for local office permits')).toContain(
+    'Permit fees must be paid',
+  )
+  expect(documentWindow('Short note', 'question')).toBe('Short note')
+  const indexed = 'Table of Contents\nRental fees\nVehicle registration\n' + text
+  expect(documentWindow(indexed, 'Vehicle registration fees')).toContain('Required vehicle documents')
+})
+it('distinguishes invented market observations from targets and checks compliance claims', () => {
+  const text = 'Create a marketplace for independent consultants.'
+  const a = compileAssignment({ text, role: 'CEO' })
+  const issues = (s: string) => evaluate(a, s, text, []).issues.join(' ')
+  expect(issues('90% of shops cite operational problems.')).toContain('business percentage')
+  expect(issues('Target 90% of shops for an interview.')).not.toContain('business percentage')
+  expect(issues('GDPR/CCPA compliant.')).toContain('unsupported compliance')
+  expect(issues('Collect GPS location. No personal data collected.')).toContain('privacy claim')
 })

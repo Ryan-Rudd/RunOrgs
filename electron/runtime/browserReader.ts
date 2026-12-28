@@ -93,7 +93,60 @@ async function addressesFor(host: string, signal: AbortSignal): Promise<string[]
   }
 }
 
-export async function fetchDocument(url: URL, signal: AbortSignal, fixtureOrigin?: string) {
+// The query stays on this host. Preserve one contiguous window so a table of
+// contents and unrelated examples cannot be spliced together as one quotation.
+export function documentWindow(text: string, question = '') {
+  if (!question || text.length <= 5600) return text.slice(0, 8000)
+  const terms = (value: string) => (value.toLowerCase().match(/[a-z]{4,}/g) ?? []).map((word) => word.slice(0, 5))
+  const query = new Set(
+    terms(question.replace(/https?:\/\/\S+/gi, '').slice(0, 1500)).filter(
+      (word) =>
+        !/^(?:this|that|from|what|with|which|first|page|would|about|actua|publi|resea|befor|only|other|need|evide|curre|sourc|reque|autho|using|exact|ident|actio)$/.test(
+          word,
+        ),
+    ),
+  )
+  // A leading noun phrase tends to name the subject. Later terms often
+  // describe a related use case in a different section of the same manual.
+  const subject = [...query].slice(0, 3)
+  const windows: { at: number; matches: Set<string> }[] = []
+  const freq = new Map<string, number>()
+  for (let at = 0; at < text.length; at += 480) {
+    const matches = new Set(terms(text.slice(at, at + 980)).filter((t) => query.has(t)))
+    for (const word of matches) freq.set(word, (freq.get(word) ?? 0) + 1)
+    windows.push({ at, matches })
+  }
+  let best = 0,
+    start = 0
+  for (const { at, matches } of windows) {
+    // Indexes repeat section headings but usually have no substantive details.
+    const index = /\b(table of contents|on this page)\b/i.test(text.slice(Math.max(0, at - 480), at + 980))
+    const passage = terms(text.slice(at, at + 980))
+    const phrase =
+      subject.length > 1 &&
+      passage.some((t, i) => t === subject[0] && passage.slice(i + 1, i + 4).includes(subject[1]))
+    const score =
+      (index ? 0.15 : 1) *
+      (Number(phrase) * 6 +
+        [...matches].reduce(
+          (sum, word) => sum + Math.log(1 + windows.length / freq.get(word)!) * (subject.includes(word) ? 2 : 1),
+          0,
+        ))
+    if (score > best) {
+      best = score
+      start = Math.max(0, Math.min(at - 900, text.length - 5500))
+    }
+  }
+  const boundary = text.lastIndexOf('\n', start)
+  if (boundary >= 0 && start - boundary < 160) start = boundary + 1
+  return (
+    (start ? '[Earlier text omitted]\n' : '') +
+    text.slice(start, start + 5500) +
+    (start + 5500 < text.length ? '\n[Later text omitted]' : '')
+  )
+}
+
+export async function fetchDocument(url: URL, signal: AbortSignal, fixtureOrigin?: string, question?: string) {
   signal.throwIfAborted()
   const fixture = fixtureOrigin === url.origin && url.protocol === 'http:' && url.hostname === '127.0.0.1'
   const addresses = fixture ? ['127.0.0.1'] : await addressesFor(url.hostname, signal)
@@ -152,7 +205,7 @@ export async function fetchDocument(url: URL, signal: AbortSignal, fixtureOrigin
             )
           )
             return reject(new Error('Sign-in or verification required. Ask the owner to inspect the browser.'))
-          const text = (type === 'text/html' ? readable(source) : source.trim()).slice(0, 8000)
+          const text = documentWindow(type === 'text/html' ? readable(source) : source.trim(), question)
           if (!text) return reject(new Error('No readable public text. The owner can inspect this page directly.'))
           resolve(text)
         })

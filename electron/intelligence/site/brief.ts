@@ -245,21 +245,28 @@ export function siteInstructions(input: SiteBrief) {
 }
 
 export function reviewCopy(brief: SiteBrief, raw: string) {
+  const revisions: string[] = []
+  const source = raw
+    .trim()
+    .replace(/^\x60\x60\x60(?:json)?\s*/i, '')
+    .replace(/\s*\x60\x60\x60$/, '')
   let parsed: unknown
   try {
-    parsed = JSON.parse(
-      raw
-        .trim()
-        .replace(/^\x60\x60\x60(?:json)?\s*/i, '')
-        .replace(/\s*\x60\x60\x60$/, ''),
-    )
+    parsed = JSON.parse(source)
   } catch {
-    throw Error('The website copy was not valid JSON. No site was created.')
+    // The inert copy channel has no tools. A trailing quote after a closed
+    // array or a trailing comma is unambiguous. Still require the full schema.
+    const fixed = source.replace(/\]\s*["']\s*\}$/, ']}').replace(/,\s*\}$/, '}')
+    try {
+      parsed = JSON.parse(fixed)
+      revisions.push('Corrected trailing punctuation in the copy and revalidated every field.')
+    } catch {
+      throw Error('The website copy was not valid JSON. No site was created.')
+    }
   }
   const draft = siteAction.safeParse(parsed)
   if (!draft.success)
     throw Error('The website copy is incomplete. Provide a headline, introduction and visitor questions.')
-  const revisions: string[] = []
   const allowed = (s: string, limit: number) =>
     plain(limit).safeParse(s).success &&
     !badInstruction.test(s) &&
@@ -274,7 +281,16 @@ export function reviewCopy(brief: SiteBrief, raw: string) {
   const removed = questions.length < copy.questions.length
   const emptyHeading = [brief.name, ...brief.services].some((s) => s.toLowerCase() === copy.headline.toLowerCase())
   if (!allowed(copy.headline, 90) || visitorVoice.test(copy.headline) || emptyHeading) {
-    const question = questions.find((q) => q.length <= 70)
+    // Lead with the visitor's problem. Dimensions and contact details belong
+    // in the project notes, never in the opening pitch.
+    const candidates = questions.filter(
+      (q) =>
+        q.length <= 70 &&
+        !/\b(size|dimensions?|feet|meters?|square|budget|address|location|phone|deadline|zip|email)\b/i.test(q),
+    )
+    const question =
+      candidates.find((q) => /\b(issue|problem|concern|need|damage|goal|challenge|help)\b/i.test(q)) ??
+      candidates[0]
     if (question && questions.length > 1) {
       revisions.push('Moved a visitor question into the headline to replace a repetitive or unsupported opening.')
       copy.headline = question

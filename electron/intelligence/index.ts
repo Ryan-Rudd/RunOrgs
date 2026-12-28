@@ -293,7 +293,38 @@ export function compileAssignment(raw: AssignmentInput) {
   ]
   const guard =
     'Never invent facts, policies, guarantees, quantitative claims or completed actions. Use only supported details.'
-  const body = exact || short ? concise : lines
+  // An advisory turn can deliver a technical brief or operating plan in writing.
+  // Remove implementation/verification demands that require absent tools.
+  const proposal =
+    depth >= 3 && !tools.length && !site && (business || (domain === 'software' && (decided || depth === 4)))
+  const order = [
+    'RunOrgs Intelligence · Write the requested proposal directly. Use present tense for evidence and future tense for proposed work. You can specify concrete future actions and success targets without executing them.',
+    ...(intent.plainLanguage
+      ? ['Write for a first-time founder. Explain technical choices in ordinary language.']
+      : []),
+    ...(ownerChose
+      ? [
+          'Accept the chosen full scope. Map the full release to implementation milestones. Keep the decision closed.',
+        ]
+      : []),
+    ...(business
+      ? [
+          'Open with one distinctive first offer for a reachable buyer. Describe the buyer’s current workaround and why they might switch.',
+          'Give a sequenced operating plan with a responsible role, deadline, deliverable and dependency at each step. Design a low-cost demand test with a proposed threshold, cost ceiling, stop rule and next decision.',
+          'Describe distribution and contribution economics. Separate customer hypotheses from inspected observations.',
+        ]
+      : []),
+    ...(domain === 'software' || intent.domains.includes('software')
+      ? [
+          'Write a product specification for a real implementation team. Include a user story, workflow, required fields and data rights. Specify components, interfaces, failure handling and acceptance tests. Propose a way to validate commercial value.',
+        ]
+      : []),
+    ...special,
+    ...selected.slice(0, 3).map((p) => p.name + ' — ' + p.procedure[0]),
+    ...checks.slice(0, 2),
+    'Use information gaps to design tests. Ask one question that changes the decision. Leave research, testing and customer commitments explicitly pending unless evidenced.',
+  ]
+  const body = exact || short ? concise : proposal ? order : lines
   const allowance = Math.min(budget, exact ? 85 : short ? 178 : small && depth === 2 ? 250 : budget)
   const tail = brief([contract, ...(depth === 1 ? [] : [guard])], allowance)
   const prompt = [brief(body, allowance - Math.ceil((Buffer.byteLength(tail) + 1) / 3)), tail]

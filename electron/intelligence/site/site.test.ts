@@ -111,6 +111,23 @@ describe('Website generation and revision', () => {
     expect(result.copy.introduction).not.toContain('Seattle')
     expect(result.revisions.length).toEqual(3)
   })
+  it('corrects stray final punctuation only in inert site fields', () => {
+    expect(reviewCopy(approved, raw.slice(0, -1) + '"}').revisions.join(' ')).toContain('punctuation')
+    expect(() => reviewCopy(approved, '{"action":"research","url":"https://example.org/",}')).toThrow()
+    expect(() => reviewCopy(approved, raw.slice(0, -8))).toThrow()
+  })
+  it('replaces an unsupported offer with a relevant visitor problem', () => {
+    const { copy } = reviewCopy(
+      approved,
+      JSON.stringify({
+        ...story,
+        headline: 'Get a free estimate',
+        questions: ['What size is the property?', 'Do you see signs of damage?'],
+      }),
+    )
+    expect(copy.headline).toBe('Do you see signs of damage?')
+    expect(copy.questions).toEqual(['What size is the property?'])
+  })
   it('reports absent Chrome honestly, packages CSP-bound scripts and escapes names', async () => {
     const site = await createSite(approved, raw, signal)
     expect(site.status).toBe('unverified')

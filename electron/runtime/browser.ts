@@ -26,7 +26,13 @@ interface BrowserEntry {
 
 export interface BrowserProvider {
   request(input: unknown): Promise<BrowserState>
-  read(orgId: string, employeeId: string, approvedUrl: string, signal: AbortSignal): Promise<string>
+  read(
+    orgId: string,
+    employeeId: string,
+    approvedUrl: string,
+    signal: AbortSignal,
+    question?: string,
+  ): Promise<string>
   close(orgId?: string, employeeId?: string): Promise<void>
 }
 
@@ -253,7 +259,13 @@ export class BrowserManager implements BrowserProvider {
   }
 
   /** One anonymous public document per explicit owner grant. No input, cookies or raw CDP. */
-  async read(orgId: string, employeeId: string, approvedUrl: string, signal: AbortSignal): Promise<string> {
+  async read(
+    orgId: string,
+    employeeId: string,
+    approvedUrl: string,
+    signal: AbortSignal,
+    question?: string,
+  ): Promise<string> {
     signal.throwIfAborted()
     const url = browserUrl(approvedUrl, this.options.fixtureOrigin, true)
     const entry = this.create(orgId, employeeId)
@@ -269,7 +281,7 @@ export class BrowserManager implements BrowserProvider {
         if (entry.viewer || entry.paused || stop.aborted) throw Error('Browser read interrupted.')
         entry.previousRead = url.href
         entry.previousTime = entry.used = Date.now()
-        const text = await fetchDocument(url, stop, this.options.fixtureOrigin)
+        const text = await fetchDocument(url, stop, this.options.fixtureOrigin, question)
         if (entry.viewer || entry.paused || stop.aborted) throw Error('Browser read interrupted.')
         await entry.page.reader('Reader view · ' + url.hostname, text)
         if (stop.aborted) throw Error('Browser read interrupted.')

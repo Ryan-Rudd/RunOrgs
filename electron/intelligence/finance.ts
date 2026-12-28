@@ -134,12 +134,22 @@ export function financialReport(lines: string[]) {
 }
 export function withFigures(report: string[], draft: string) {
   if (!report.length) return draft
+  // An income bridge establishes movements, not causes. Keep proposed
+  // investigations out of the statement itself and discard narrative restatements.
+  const bridge = report.some((line) => line.startsWith('Reconciled operating'))
   const prose = draft
     .split(/\n+/)
     .map((s) => s.trim().replace(/^[*#\- ]*(?:\d+[.)]\s+)?/, ''))
     .filter(
       (s) =>
         s.length > 20 &&
+        (!bridge ||
+          (/^(?:compare|inspect|review|test|verify|check|ask|break down|reconcile|collect|validate|request|measure|segment)\b/i.test(
+            s,
+          ) &&
+            !/\b(?:rose|fell|grew|remained|stable|changed|increased|decreased|caused|driven|was|were)\b/i.test(
+              s,
+            ))) &&
         !/[\d$%=×÷]|(?:parity|break.even|unit contribution|formula|margin (?:is|equals)|operating income (?:is|equals))\b/i.test(
           s,
         ),
@@ -151,3 +161,19 @@ export function withFigures(report: string[], draft: string) {
       : 'Compare changes in item mix, supplier invoices and acquisition costs before attributing the change to a particular cause.'
   return ['**Calculated from supplied inputs**', ...report, '**Next steps**', next].join('\n\n')
 }
+
+export function missingStatements(text: string, context: string, calculations: string[]) {
+  return (
+    calculations.length === 1 &&
+    calculations[0].startsWith('Compare matched periods') &&
+    !/[$€£]\s*\d|\d+\s*%|\d{3,}\s*(?:units|dollars)|\b(?:cogs|revenue|profit|costs?|expenses?)\s*(?:[:=]|of|was|is)\s*[\d,.]+/i.test(
+      text + ' ' + context,
+    )
+  )
+}
+
+export const diagnostic = [
+  'I need the figures for two comparable periods to explain the change. Can you share sales, units, discounts, returns, direct costs, other variable expenses and overhead by product or customer segment?',
+  'I would reconcile the change in operating profit to revenue less the changes in direct costs, other variable costs and overhead. I’d check whether a shift to lower-margin sales, higher fulfillment costs, acquisition costs or staffing accounts for the gap.',
+  'Until those figures reconcile, these are possible explanations. No cause has been verified.',
+].join('\n\n')

@@ -167,21 +167,60 @@ export function evaluate(
     issues.push('Remove unobserved external actions. No execution receipt supports the claim.')
   if (
     a.depth >= 3 &&
-    /(?:no (?:actionable steps|output can be delivered|action or response is possible)|no further action|non-actionable|no available tools or records|cannot proceed without access|cannot (?:build|develop) .{0,60} without access)/i.test(
-      output,
-    )
+    ((output.match(/\b(?:no|none|nothing|cannot|unavailable|unknown)\b/gi)?.length ?? 0) > 9 ||
+      /(?:no (?:actionable steps|output can be delivered|action or response is possible)|no further action|non-actionable|no available tools or records|cannot proceed without access|cannot (?:build|develop) .{0,60} without access)/i.test(
+        output,
+      ))
   )
     issues.push(
       'Continue the independent work. Deliver a specific provisional plan, acceptance tests and a focused data request without claiming execution.',
     )
   if (
-    /\b(?:\w+-compliant|fully compliant|aligns with (?:COPPA|HIPAA|GDPR)|we are certified|tested against|tests passed|no refunds?|non-refundable|money.back guarantee)\b/i.test(
+    /\b(?:\w+-compliant|(?:CCPA|GDPR|HIPAA|COPPA|PCI|fully) compliant|aligns with (?:COPPA|HIPAA|GDPR)|we are certified|tested against|tests passed|no refunds?|non-refundable|money.back guarantee)\b/i.test(
       output,
     ) &&
     !/\b(?:compliant|certified|tested against|tests passed|refund|guarantee)\b/i.test(original)
   )
     issues.push(
       'Remove unsupported compliance, test, guarantee or refund claims. Describe the required verification as pending.',
+    )
+  if (
+    /\b(?:HIPAA|COPPA|GDPR|privacy|health data|personal data|data protection|safeguards?|compliance|HHS)\b/i.test(
+      output,
+    ) &&
+    /\b(?:irrelevant|no compliance hurdles?|exempt|does(?:n.t| not) apply|no legal (?:concerns|requirements)|automatically compliant|not applicable|compliance (?:confirmed|verified))\b/i.test(
+      output,
+    )
+  )
+    issues.push(
+      'Remove the unsupported regulatory conclusion. Identify jurisdiction, sensitive data, vendor obligations and qualified review before handling real records.',
+    )
+  if (
+    a.business &&
+    output
+      .split('\n')
+      .some(
+        (line) =>
+          /\d(?:\.\d+)?\s*%/.test(line) &&
+          /\b(?:observ\w*|cit(?:e|ed)|of (?:all |small )?\w+|survey\w*|saves?|reduces?|increases?|improves?|success rate)\b/i.test(
+            line,
+          ) &&
+          !/\b(?:target|hypothes\w+|propos\w*|assum\w*|estimate|scenario|pilot|test|threshold|if|goal|example)\b/i.test(
+            line,
+          ) &&
+          !sources.some((url) => line.includes(url)) &&
+          !original.includes(line.match(/\d+(?:\.\d+)?\s*%/)![0]),
+      )
+  )
+    issues.push(
+      'Verify the claimed business percentage against a cited source. Remove invented observations and label untested expectations as hypotheses.',
+    )
+  if (
+    /\b(no personal data|no[- ]data|avoids? (?:all )?(?:privacy|data) risks?)\b/i.test(output) &&
+    /\b(?:GPS|location|contacts?|calendar|birth date|email|phone|health|personal information)\b/i.test(output)
+  )
+    issues.push(
+      'Reconcile the privacy claim with the proposed data flows. Identify what is accessed, retained and shared and what still needs review.',
     )
   if (a.maxWords && output.trim().split(/\s+/).length > a.maxWords && !a.calculations.length)
     issues.push('Reduce to at most ' + a.maxWords + ' words without losing the requested work.')
@@ -216,9 +255,11 @@ export function evaluate(
     issues.push('Keep conflicting observations separate and explain what would resolve them.')
   if (
     a.decided &&
-    /(?:i recommend|recommendation:?|you should|let.s|we should) (?:begin|start|build|try|use|test).{0,40}(?:prototype|mvp)/i.test(
-      output,
-    )
+    ((/\b(?:MVP|prototype|pilot)\s+(?:in |within )?\d+ (?:days?|weeks?|months?)\b/i.test(output) &&
+      !/\b(?:complete version|full (?:product|release|version|delivery)|production release)\b/i.test(output)) ||
+      /(?:i recommend|recommendation:?|you should|let.s|we should) (?:begin|start|build|try|use|test).{0,40}(?:prototype|mvp)/i.test(
+        output,
+      ))
   )
     issues.push('Respect the owner’s settled scope and revise the implementation plan.')
   const key = rubricFor(a.domain, original)

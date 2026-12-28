@@ -764,7 +764,7 @@ export class Coordinator {
       const { job: j, url, signal, analyze: permitted } = read
       this.active.set(j.id, signal)
       const finish = this.browser
-        .read(j.orgId, j.employeeId, url, signal.signal)
+        .read(j.orgId, j.employeeId, url, signal.signal, ...(permitted ? [j.text] : []))
         .then((content) => {
           signal.signal.throwIfAborted()
           const { o, e } = this.authorize(j.orgId, j.employeeId)

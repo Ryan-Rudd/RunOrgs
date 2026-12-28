@@ -35,21 +35,21 @@ export type AssignmentInput = z.input<typeof inputSchema>
 export const levels = ['Auto', 'Direct', 'Professional', 'Advanced', 'Strategic'] as const
 const nouns = {
   design:
-    /\b(?:website|web site|webpage|landing page|homepage|logo|typography|redesign|brand identity|designs?|mobile layout|color palette|visual|illustration|poster|creative direction|graphics?|mockup|ui|ux)\b/i,
+    /\b(?:website|web site|webpage|landing page|homepage|logo|typography|palette|layout|typeface|mockup|wireframe|hero image|photography|illustration|usability|color contrast|accessibility|visual hierarchy|redesign|brand identity|designs?|mobile layout|color palette|visual|illustration|poster|creative direction|graphics?|mockup|ui|ux)\b/i,
   finance:
-    /\b(?:profit\w*|margin\w*|break[ -]?even|runway|costs?|financial\w*|cash flow|pricing|budget\w*|cac|ltv|revenue|churn|forecast|balance sheet|income statement|valuation|invoice|ebitda|p&l)\b|\$\s*\d+.{0,35}\$\s*\d/i,
+    /\b(?:profit\w*|margin\w*|earnings|payout|monthly fee|working capital|receivables?|expenses?|depreciation|fixed overhead|unit economics|markup|discount rate|yield|cash balance|income|refunds?|gross sales|net sales|contribution|break[ -]?even|runway|costs?|financial\w*|cash flow|pricing|budget\w*|cac|ltv|revenue|churn|forecast|balance sheet|income statement|valuation|invoice|ebitda|p&l)\b|\$\s*\d+.{0,35}\$\s*\d/i,
   software:
-    /\b(?:software|code|database|implement|app|application|api|repository|bug|debug|module|program|backend|frontend|infrastructure|server|developer|function|script|unit tests?|architecture|migration|android|ios)\b/i,
+    /\b(?:software|code|database|json|html|css|javascript|python|schema|sql|query|endpoint|regex|algorithm|authentication|validation logic|backend|frontend|deploy|webhook|implement|app|application|api|repository|bug|debug|module|program|backend|frontend|infrastructure|server|developer|function|script|unit tests?|architecture|migration|android|ios)\b/i,
   research:
-    /\b(?:research|investigate|verify|sources?|market size|study|compare|benchmark|literature|papers|survey|interviews?|competitors?|evidence|find out|latest|citations?|analysis)\b/i,
+    /\b(?:research|investigate|verify|sources?|references?|findings|corroborate|discrepanc\w*|contradic\w*|fact.check|attribution|methodology|sample size|studies|sampling|respondents?|hypotheses|statistics|published|infer|market size|study|compare|benchmark|literature|papers|survey|interviews?|competitors?|evidence|find out|latest|citations?|analysis)\b/i,
   marketing:
     /\b(?:marketing|advertis\w*|campaigns?|social media|launch|seo|ads?|acquisition|copywriting|positioning|newsletter|retention|conversion|brand|distribution|audience|messaging|tagline)\b/i,
   sales:
-    /\b(?:sales|lead[s]?|pitch|prospect\w*|outreach|proposal|pipeline|deal|negotiate|close rate|crm|objections?|qualify|cold (?:call|email)|quotation)\b/i,
+    /\b(?:sales|lead[s]?|pitch|purchas\w*|discovery call|objection|follow.up|quote|buyer|bid|qualification|client meeting|pipeline|prospect\w*|outreach|proposal|pipeline|deal|negotiate|close rate|crm|objections?|qualify|cold (?:call|email)|quotation)\b/i,
   operations:
-    /\b(?:operations?|capacity|workflow|process|procedure|sop|inventory|scheduling|shift|warehouse|delivery|staffing|onboard\w*|manufactur\w*|supplier|procurement|bottleneck|support|incident|hiring|hire|fulfillment)\b/i,
+    /\b(?:operations?|capacity|workflow|suppl(?:y|ies)|staff|stock|units per|queue|lead times?|routing|batch|dispatch|safety stock|utilization|turnaround|vendor|reorder|throughput|output per|shifts?|stations?|downtime|process|procedure|sop|inventory|scheduling|shift|warehouse|delivery|staffing|onboard\w*|manufactur\w*|supplier|procurement|bottleneck|support|incident|hiring|hire|fulfillment)\b/i,
   documents:
-    /\b(?:brief|memo|deck|presentation|slides?|report|white paper|email|document|pdf|spreadsheet|letter|write|draft|summari[sz]e|handbook|policy|checklist|manual|article|outline)\b/i,
+    /\b(?:brief|memo|deck|presentation|rewrite|translate|proofread|edit|paraphrase|format|extract|paragraph|sentence|minutes|notice|bulletin|plain language|slides?|report|white paper|email|document|pdf|spreadsheet|letter|write|draft|summari[sz]e|handbook|policy|checklist|manual|article|outline)\b/i,
   business:
     /\b(?:startups?|business|strategy|strategic|business model|commercial|funding|investment|company|venture|product.market fit|franchise|business plan|product idea|opportunity|business idea)\b/i,
 }
@@ -88,6 +88,11 @@ export function interpret({ text, role, context = '', depth, conflicts = [] }: A
     /\b(?:i understand|i accept|aware of|despite|already decided|we decided|i have decided|i've decided)\b.{0,140}\b(?:but|proceed|go ahead|want|decided|prefer|anyway|continue|full|complete)\b/i.test(
       phrase,
     )
+  // Use weak context only to break a tie when the instruction itself has no
+  // domain cues. A stored record cannot by itself trigger research or a tool.
+  const fallback = Object.entries(nouns).filter(([, matcher]) => matcher.test(context.slice(0, 2400)))
+  const hint =
+    fallback.length === 1 ? fallback[0][0] : Object.entries(nouns).find(([, matcher]) => matcher.test(role))?.[0]
   const domain = site
     ? 'design'
     : business
@@ -98,7 +103,7 @@ export function interpret({ text, role, context = '', depth, conflicts = [] }: A
           ? 'research'
           : /onboarding (?:email|message)|^draft (?:an? )?(?:email|memo|document|letter)/i.test(phrase)
             ? 'documents'
-            : (domains[0] ?? 'general')
+            : (domains[0] ?? hint ?? 'general')
   const narrow =
     phrase.length < 220 &&
     direct.test(phrase) &&
