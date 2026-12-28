@@ -40,13 +40,37 @@ npm run dev
 
 ## Give an employee a Linux computer
 
-For an optional persistent desktop, start Docker Desktop on Apple silicon or Docker Engine on the execution host. From the repository, run `npm run computer:build` and `npm run computer:proof`. In a live company open **Computers → Linux desktops** and enable desktop actions. Choose **Wake computer** or check **Use desktop** on a suitable assignment.
+Describe the work when you hire someone. **Automatic** considers the applications, file types and computing capacity they need. You can review the recommendation, change the configuration or save a reusable company template. A computer starts when the employee needs it. Saved files, application settings and browser profiles stay in a private home between sessions.
 
-The employee keeps a private home, application preferences and saved documents between boots. You can take over Calc, change a cell, then return control for a fresh review before the employee shares the file. **Files** opens real documents and manages Company Drive permissions and versions.
+[![Computers dashboard with four employees, a live desktop and host capacity](docs/media/workstation-dashboard.png)](docs/computers.md)
 
-[![A live RunOrgs owner session editing a researcher’s LibreOffice Calc spreadsheet](docs/media/computer-control.webp)](docs/computers.md)
+On the execution host, start Docker Desktop or Docker Engine with Linux containers. Build the images you want to offer. For example, this builds the business desktop, the TypeScript development variant and a small headless computer for structured data.
 
-This preview uses shared-kernel containers for trusted work. The guest has no direct internet access. Its Firefox reader displays approved public text retrieved by RunOrgs. No screen or credentials are supplied to the model. [Setup, security and evidence](docs/computers.md) · [Linux service](docs/computer-host.md) · [Measured capacity](docs/computer-benchmarks.md) · [Recovery](docs/computer-storage.md)
+```sh
+npm run workstation:build -- runorgs runorgs-development alpine
+npm run workstation:verify -- runorgs runorgs-development alpine
+```
+
+In a live company, open **Computers → Linux desktops** and enable **Allow Hermes desktop actions**. Choose **Wake computer** or select **Use desktop** on an assignment. Take control to sign in privately, edit a document or review a handoff. Return control when the employee can continue.
+
+<details>
+<summary>See hiring, desktop control, applications and resource management in the native app</summary>
+
+| Choose a computer | Review the recommendation |
+| --- | --- |
+| [![Computer selection during appointment](docs/media/workstation-hiring.png)](docs/media/workstation-hiring.png) | [![Automatic recommendation for a marketing employee](docs/media/workstation-recommendation.png)](docs/media/workstation-recommendation.png) |
+| **Advanced settings** | **Running desktop** |
+| [![Advanced configuration](docs/media/workstation-advanced.png)](docs/media/workstation-advanced.png) | [![Live Linux guest](docs/media/workstation-running.png)](docs/media/workstation-running.png) |
+| **Owner takeover** | **Applications** |
+| [![Owner controlling a live desktop](docs/media/workstation-takeover.png)](docs/media/workstation-takeover.png) | [![Application inventory and controls](docs/media/workstation-applications.png)](docs/media/workstation-applications.png) |
+| **Resource usage** | **Computer lifecycle** |
+| [![Measured resource usage](docs/media/workstation-resources.png)](docs/media/workstation-resources.png) | [![Lifecycle and recent operations](docs/media/workstation-lifecycle.png)](docs/media/workstation-lifecycle.png) |
+
+</details>
+
+This preview uses shared-kernel Linux containers for trusted work. Network access starts offline. The owner can enable restricted public HTTPS on supported desktops. The model receives scoped task data. Screen pixels and private sign-in input stay out of model prompts. Existing Debian 12 homes retain their environment until you apply a migration.
+
+[Setup and security](docs/computers.md) · [Supported images](docs/workstation-images.md) · [Resource management](docs/workstation-resources.md) · [Network controls](docs/workstation-network.md) · [Recovery](docs/workstation-recovery.md) · [Tests and measurements](docs/implementation/WORKSTATIONS.md)
 
 ## Customize your team
 

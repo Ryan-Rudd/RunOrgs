@@ -4,7 +4,24 @@
 
 This is a single-owner preview for trusted work. An employee keeps their Linux home directory between assignments. Starting a computer attaches that directory to a fresh Linux desktop. Stopping it removes the running container. A stopped employee has no dedicated desktop process, CPU reservation or allocated guest RAM. The Docker engine, its shared VM on macOS, the execution service and any separately loaded model can still use host resources.
 
-**Trust boundary.** The default desktop shares a kernel with other Docker workloads. A malicious application or privileged host operator is outside the protection offered by this setup. Use synthetic data until you have verified the isolation, encryption, backup and account policies for your deployment. Guest networking is disabled. The public reader runs on the execution host.
+**Trust boundary.** The default desktop shares a kernel with other Docker workloads. A malicious application or privileged host operator is outside the protection offered by this setup. Use synthetic data until you have verified the isolation, encryption, backup and account policies for your deployment. Guest networking starts offline. Compatible graphical images can use an owner-approved HTTPS relay. The public reader runs independently on the execution host.
+
+## Choose equipment by task
+
+1. Enable **Computers → Linux desktops → Allow Hermes desktop actions** in a live company. Review employee permissions. In **People** describe the employee’s actual responsibilities, required software and formats. Leave their profile on **Automatic** to compare compatible installed images or select **Fast**, **Balanced**, **Powerful**, **Specialized** or **Custom**. Review any missing capabilities before asking for computer work.
+2. Under **Computers**, open the employee’s settings. Compare requested and installed software, capacity, and startup policy. Set company network policy separately. A profile cannot authorize website access.
+3. Choose **Wake computer** to start it now or assign work using **Use desktop**. Observe the live desktop or take control. Save changes in the guest before shutdown. A headless worker has files and status without a graphical viewer.
+
+| Topic | Details |
+| --- | --- |
+| [Hiring and templates](workstation-hiring.md) | Reusable company configurations, customization and validation |
+| [Planning](workstation-planning.md) | Evidence from responsibilities, optional hints, constraints, alternatives and blocked requests |
+| [Environment matrix](workstation-images.md) | Debian 12, RunOrgs OS, Ubuntu, Alpine and app bundles |
+| [Application requests](workstation-requests.md) | Employee proposals, approval, verification and resumption |
+| [Scheduling](workstation-resources.md) | CPU and memory changes, capacity, queues, pressure evidence and limits |
+| [Accounts and networking](workstation-network.md) | Public HTTPS, policy changes, private sign-in and restrictions |
+| [Safe changes](workstation-recovery.md) | Verified migration, interrupted operations, recovery and temporary work |
+| [Test record](implementation/WORKSTATIONS.md) | Measurements, acceptance scenarios and remaining limits |
 
 ## Start on Apple silicon
 
@@ -15,11 +32,13 @@ npm ci
 docker info
 npm run computer:build
 npm run computer:proof
+npm run workstation:build -- runorgs alpine runorgs-development
+npm run workstation:verify -- runorgs alpine runorgs-development
 npm run build
 npm start
 ```
 
-Building uses the Debian repository and pulls a base image. The desktop proof creates a disposable volume and guest, sends real X11 text to Mousepad, saves it, removes the container and reopens the document with a new container. Its screenshots stay under the ignored `qa/` directory. Subsequent desktop launches use the local image with pulls disabled. If startup fails, check the execution host's Docker socket, image tag and VM resource limits. Run the build on the machine operating the service. An Electron-only installation still needs that image.
+The first two computer commands exercise the original Debian 12 environment. Skip them on a fresh host that only needs newer images. Builds download distribution packages. Use the image guide for additional variants. The desktop proof creates a disposable volume and guest, sends real X11 text to Mousepad, saves it, removes the container and reopens the document with a new container. Its screenshots stay under the ignored `qa/` directory. Subsequent desktop launches use the local image with pulls disabled. If startup fails, check the execution host's Docker socket, image tag and VM resource limits. Run the build on the machine operating the service. An Electron-only installation still needs that image.
 
 1. [Configure Hermes and a model](execution-report.md#run-it-locally). Live assignments require an available model and approved provider. The existing demo remains simulated. Use a live company.
 2. Under **Computers**, choose **Linux desktops**. Enable desktop actions for this company. Review each employee’s computer and file permissions. Choose **Automatic** for an on-demand computer, **Always running** to request a slot on company synchronization, or **No desktop** to keep the employee on text and permitted integrations.
@@ -28,7 +47,17 @@ Building uses the Debian repository and pulls a base image. The desktop proof cr
 5. When the sheet is ready, take control of the researcher’s computer. Change a cell, commit the edit with Enter and save. **Return control** requests a new assessment. Review the recipient, table and employee note before approving sharing. The second employee receives access only after the grant succeeds. Inspect the resulting Writer file in **Files → My Computer → Documents**. No email or publishing capability is enabled by this workflow.
 6. Save open documents before shutdown. Wake the desktop again and reopen the files in the associated applications. Window arrangement, unsaved work and running processes are not restored. The system does not hibernate memory.
 
-## Recorded native run
+## Live workstation handoff
+
+A three-person test company ran on the local Hermes 0.17.0 checkout at `9259d1e5` with `qwen3:4b-instruct` through loopback Ollama. A Playwright operator assigned work, approved the reader and edited a cell with real keyboard input. The model chose the delegation, requested the source, proposed the spreadsheet, identified the random edit in the handoff and used it in a Writer document. The operator approved sharing. The service verified the saved cells and file contents before and after an Electron restart. Both employees used fresh containers on their original private volumes. The test verified that neither employee could list the other's private document.
+
+| Owner review of the saved edit | Recipient’s Writer file after restart |
+| --- | --- |
+| [![Approval before granting access](media/workstation-hermes-handoff.png)](media/workstation-hermes-handoff.png) | [![Reopened Writer document in a new guest](media/workstation-hermes-writer.png)](media/workstation-hermes-writer.png) |
+
+This run took 98.1 seconds through cleanup, using five worker calls. The first attempt correctly rejected an underprivileged test manager. Two subsequent attempts caught missing information in model output, once the exact edited value in a handoff note and once the URL in a source column. After clarifying the instructions the unchanged output checks passed for a new random edit. The successful result retained redundant source text in a header and the short draft still needed editorial review. Treat this as evidence of one end-to-end handoff, with no guarantee of reliable autonomous writing.
+
+## Earlier recorded native run
 
 The successful run took **93.9 seconds** including test setup and cleanup on the Apple M3. It used pinned Hermes 0.17.0 at `9259d1e5`, local Ollama with `qwen3:4b-instruct`, a 65,536-token context and a `q4_0` key/value cache. Two Standard desktops had 2 vCPUs and 2 GiB each. The CEO did not need a desktop. The owner role was driven by Playwright against Electron. All employee proposals and text came from the model. This is one measured run, not a reliability estimate.
 
@@ -81,24 +110,19 @@ runorgsd  ─  SQLite coordinator, approvals, drive, resource scheduler
 
 [Computers](../electron/runtime/computers.ts) resolves an employee from the authenticated service’s enabled company projection. A random ledger namespace and both IDs identify the [provider](../electron/runtime/dockerComputer.ts) volume independently of an employee's name. Computers provision lazily. A user may provision storage before first use. Renaming an employee keeps the home. Creating another employee with the same display name creates a different identity. Preserve the execution ledger and namespace during migration.
 
-The Debian image uses Openbox, Xfce panel and desktop, Thunar, Mousepad, Firefox ESR, LibreOffice Writer, Calc and Impress, a PDF viewer, calculator, archive manager and screenshot utility. Optional [Image Tools and Text Diff](computer-apps.md) install from the image into the employee's home. The recipe is reproducible from source but Debian package revisions can change. Rebuild and retest periodically, then stop and restart employees to adopt the new base. Existing profile data may require an application-specific migration. See [image and dependency decisions](computer-options.md).
+The Debian image uses Openbox, Xfce panel and desktop, Thunar, Mousepad, Firefox ESR, LibreOffice Writer, Calc and Impress, a PDF viewer, calculator, archive manager and screenshot utility. Optional [Image Tools and Text Diff](computer-apps.md) install from the image into the employee's home. The recipe is reproducible from source but Debian package revisions can change. Rebuild and retest periodically. Stop the computer and review the configuration change before adopting a replacement image. Preserve the previous image and encrypted home backup for rollback. Existing profile data may require an application-specific migration. See [image and dependency decisions](computer-options.md).
 
 ### Compute and scheduling
 
 The coordinator caps active Hermes workers separately from desktop reservations. An ordinary text turn does not start an automatic computer. Desktop actions request a slot only when a guest operation is due. Requests are ordered by configured computer priority and waiting time. The scheduler checks company CPU, memory and count limits plus the selected engine's reported capacity, retaining a memory margin. It does not reserve RAM for arbitrary third-party workloads or guarantee an unconstrained host will remain responsive.
 
-| Preset | vCPU | Memory |
-| --- | ---: | ---: |
-| Micro | 1 | 1 GiB |
-| Standard | 2 | 2 GiB |
-| Professional | 2 | 4 GiB |
-| Developer | 4 | 8 GiB |
+Company defaults allow two running computers, four vCPUs, 4 GiB of allocated RAM and 100 GiB of monitored home storage. Legacy profiles keep their previous hardware. New plans define minimum, preferred and maximum allocations. Docker enforces CPU and memory limits. Only verified increases are allowed for live memory. Review [Docker’s resource constraints](https://docs.docker.com/engine/containers/resource_constraints/) and [live update behavior](https://docs.docker.com/reference/cli/docker/container/update/) when preparing a new execution host.
 
-Defaults are two active computers, four total vCPUs, 4 GiB total allocated RAM, a 100 GiB company home budget, 10 GiB per home and ten idle minutes. Raise the company limit and host capacity before requesting a larger preset. The default Docker VM on the tested Mac could not admit Developer. The desktop scheduler reserves integer CPU counts. The benchmark also exercised fractional CPU limits through the lower-level provider.
+Under contention an idle computer can release its slot after 30 seconds. Recent viewing, human control, private input, paused automation, transfers, held work, active guest applications, background operations and always-on mode prevent ordinary idle eviction. Automatic sleep ends guest processes after a safety check. It preserves the saved filesystem. A disconnected paused session may need an explicit shutdown. Pausing automation leaves the guest running and consuming resources.
 
-An idle candidate can be reclaimed early after 30 seconds under contention. Automation holds, active jobs, owner control, paused sessions and always-running computers prevent ordinary idle eviction. A private or disconnected paused session may need a manual shutdown. The scheduler polls health and home usage every five seconds. A quota breach stops the guest. This is a sampled budget with possible overshoot. It is not a kernel-enforced filesystem limit. Snapshots, backups, the image cache and the separate 256 MiB per-company drive budget require additional space. Running a model alongside several desktops can exhaust host memory.
+Home usage is sampled every five seconds with possible overshoot. Above the budget the scheduler can stop an idle, safe guest and blocks new starts. Save active work and free space or raise the budget. Snapshots, backups, the image cache and the separate 256 MiB per-company Drive budget require additional space.
 
-Status tracks boot, resource waits, work, idle, pause, owner control, maintenance, restoration, shutdown and failures. A failed health check stops the affected instance. An unclean daemon restart reconciles previously active registered homes by stopping their old computer and pausing automation. Review interrupted work before restarting. There is no automatic replay of arbitrary actions. An organization emergency stop blocks new dispatch, cancels active tasks and requests forced computer shutdown independently of the viewer. Shutdown can lose unsaved work. Confirm it completed on the execution host.
+Status tracks boot, resource waits, work, idle, pause, owner control, maintenance, restoration, shutdown and failures. A missed reading preserves the allocation and retries. After a daemon interruption, a verified running container can reconnect with automation paused. A stopped guest releases its reservation after reconciliation. Review interrupted work before restarting. There is no automatic replay of arbitrary actions. An organization emergency stop blocks new dispatch, cancels active tasks and requests forced computer shutdown independently of the viewer. Shutdown can lose unsaved work. Confirm it completed on the execution host.
 
 ### Screen and controls
 
@@ -112,7 +136,7 @@ The guest surface has no unrestricted host terminal, host clipboard, mounted per
 
 The inspected [pinned adapter](hermes.md) runs on the execution host. RunOrgs passes typed proposals through the [coordinator](../electron/runtime/coordinator.ts) and the [policy checks](../electron/runtime/actions.ts). The model receives authorized bounded text and cells. It does not receive desktop screenshots, authentication fields, browser profiles or raw X11 access. No host desktop driver is enabled. Setup checks [Ollama model metadata](https://docs.ollama.com/api-reference/show-model-details) for reported image support. The tested Qwen model reported no vision support. Other providers or missing capabilities display as unverified. Even a vision model gets no screen pixels in this implementation. The model chooses the actions and content. Invalid proposals fail closed and model output still needs human review.
 
-- **Research** uses the existing public reader. The service requires approval and checks the optional exact HTTPS domain list. It refuses private addresses and redirects. The guest opens a locally saved, escaped copy of the approved text in Firefox. This is a visible offline reader. Firefox cannot browse the public Internet or sign in to external sites in this configuration.
+- **Research** uses the existing public reader. The service requires approval and checks the optional exact HTTPS domain list. It refuses private addresses and redirects. The guest opens a locally saved, escaped copy of the approved text in Firefox. This is a visible offline reader. For an interactive site, use an eligible desktop and review the separate [website policy](workstation-network.md).
 - **Office work** uses [LibreOffice UNO](../infra/computer/office.py) over a guest-local pipe. It opens actual app windows and writes literal spreadsheet values or a Writer document. It limits supported imports, disables macros and prevents silent replacement of an existing file. For desktop tasks the bounded sheet supports 80 rows by 16 cells, with 640 characters per cell.
 - **Owner intervention** invalidates pending input. For a sheet review, returning control rereads the saved table, compares its revision, and gives Hermes the actual changes before another decision. An approved handoff rechecks the rows and grants the named recipient read access. The recipient opens a local copy of the authorized bytes, and the coordinator checks the approved cells. A later grant revocation cannot recall an already copied file. Keep private information out of reviewed sheets. The whole document is transferred, including metadata.
 - **Limitations** include no general-purpose visual agent, cross-provider capability detection, accessibility-tree driver, agent terminal, arbitrary interactive business app integrations or autonomous slide generation. The owner can use installed apps directly. File references in chat identify a location. They do not grant the model general access to a file or its contents.
@@ -136,7 +160,7 @@ Ordinary Docker Desktop uses a shared Linux VM on this Mac. Native Engine uses t
 
 The open-source core keeps its Apache 2.0 license. There is no subscription, cloud account, paid provisioning or billing requirement for local desktop operation. The provider interface separates volume and instance lifecycle, resource measurement and authenticated control. The ledger records approximate cumulative allocation time, CPU-seconds and MiB-seconds for capacity planning. They are allocation estimates, especially across crashes, with no billing authority. An external managed provider would need durable capacity reservations, cost authorization before provisioning, authenticated tenant identities, key management, usage reconciliation and independent network and VM isolation. The [cloud roadmap](cloud.md) describes that separate product.
 
-## Verification matrix
+## Earlier Debian 12 verification matrix
 
 Local proof scripts and the native demonstration are separate. A UI fixture, an installed provider, or a successful health endpoint alone cannot establish that autonomous work completed. [Implementation log](computer-implementation.md) · [Captured screens](media/README.md) · [Resource measurements](computer-benchmarks.md)
 
@@ -154,7 +178,7 @@ Local proof scripts and the native demonstration are separate. A UI fixture, an 
 | Dedicated VM isolation | **Blocked by external dependency** | Explicit Kata runtime selection exists. A configured KVM host is required to validate it. |
 | Managed cloud, Windows and macOS guests, memory hibernation | **Not implemented** | No managed fleet, cloud billing or VM memory images. No paid cloud resources were created. |
 
-### Build and test results
+### Earlier build and test results
 
 - Node 24 on Apple silicon passed TypeScript, ESLint, Vite and the Electron build. Vite warned that the main JavaScript chunk exceeded 1,400 kB. No installer was signed or published.
 - **265 tests passed across 37 files** with the real Chrome and Hermes opt-ins enabled. The production browser suite additionally passed **29 of 29** Playwright tests. The native employee workflow and disposable guest checks ran separately.
