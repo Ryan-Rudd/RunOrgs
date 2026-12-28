@@ -78,7 +78,7 @@ In [queue mode](https://docs.n8n.io/hosting/scaling/queue-mode/), the main proce
 
 [Upstream release v1.1.1](https://github.com/NousResearch/hermes-agent/releases/tag/v1.1.1) · [MIT](https://github.com/NousResearch/hermes-agent/blob/v1.1.1/LICENSE)
 
-The upstream [cron scheduler](https://github.com/NousResearch/hermes-agent/blob/v1.1.1/cron/scheduler.py) describes gateway ticks and a file lock to prevent overlapping schedulers. RunOrgs uses a [separate pinned checkout](../../docs/licensing.md#optional-execution-software). No upgrade was made here. Use one scheduling authority for an assignment, derive stable occurrence IDs and test multiple service starts. An exclusive timer lock alone gives no proof that an external operation committed exactly once.
+The upstream [cron scheduler](https://github.com/NousResearch/hermes-agent/blob/v1.1.1/cron/scheduler.py) describes gateway ticks and a file lock to prevent overlapping schedulers. RunOrgs uses a [separate pinned checkout](../licensing.md#optional-execution-software). No upgrade was made here. Use one scheduling authority for an assignment, derive stable occurrence IDs and test multiple service starts. An exclusive timer lock alone gives no proof that an external operation committed exactly once.
 
 ## Computers and unattended automation
 
