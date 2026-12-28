@@ -16,6 +16,7 @@ const limits = [
 ]
 
 export function Autonomy({ org, onChange }: { org: Org; onChange: (patch: Partial<Org>) => void }) {
+  const live = org.settings.execution === 'hermes'
   const settings = { ...defaultPolicy, ...org.settings }
   function change(key: string, value: number | boolean | string) {
     onChange({ settings: { ...org.settings, [key]: value } })
@@ -41,52 +42,83 @@ export function Autonomy({ org, onChange }: { org: Org; onChange: (patch: Partia
           </div>
         ))}
       </div>
-      <details className="ob-details">
-        <summary>
-          Require approval before · {Object.keys(approvalKeys).filter((key) => org.settings[key] !== false).length}{' '}
-          actions
-        </summary>
-        <div className="ob-fields">
+      {live ? (
+        <div className="stack ob-details">
           <p className="ob-hint">
-            Autonomy and company policies can impose additional restrictions. Advisory and Supervised always
-            require review for these actions.
+            Opening public pages and preparing external drafts always require owner review. Payments and message
+            delivery are unavailable.
           </p>
-          {Object.entries(approvalKeys).map(([key, label]) => (
+          {Object.entries({
+            approveDelegation: 'Review delegated tasks',
+            approveFiles: 'Review new file proposals',
+          }).map(([key, label]) => (
             <label key={key} className="row">
               <input
                 type="checkbox"
-                checked={org.settings[key] !== false}
-                onChange={(event) => change(key, event.target.checked)}
+                checked={org.autonomy === 'Advisory' || org.settings[key] === true}
+                disabled={org.autonomy === 'Advisory'}
+                onChange={(e) => change(key, e.target.checked)}
               />
               {label}
             </label>
           ))}
+          <p className="ob-hint">
+            These settings apply to Hermes proposals. Provider charges follow your account terms. Set billing
+            limits with your provider.
+          </p>
         </div>
-      </details>
-      <div className="ob-pair">
-        {limits.map(([key, label]) => (
-          <label className="field" key={key}>
-            {label}
-            {key !== 'maxEmployees' ? ' (' + (org.currency || 'USD') + ')' : ''}
+      ) : (
+        <>
+          <details className="ob-details">
+            <summary>
+              Require approval before ·{' '}
+              {Object.keys(approvalKeys).filter((key) => org.settings[key] !== false).length} actions
+            </summary>
+            <div className="ob-fields">
+              <p className="ob-hint">
+                Autonomy and company policies can impose additional restrictions. Advisory and Supervised always
+                require review for these actions.
+              </p>
+              {Object.entries(approvalKeys).map(([key, label]) => (
+                <label key={key} className="row">
+                  <input
+                    type="checkbox"
+                    checked={org.settings[key] !== false}
+                    onChange={(event) => change(key, event.target.checked)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </details>
+          <div className="ob-pair">
+            {limits.map(([key, label]) => (
+              <label className="field" key={key}>
+                {label}
+                {key !== 'maxEmployees' ? ' (' + (org.currency || 'USD') + ')' : ''}
+                <input
+                  type="number"
+                  min={key === 'maxEmployees' ? 1 : 0}
+                  step={key === 'maxEmployees' ? 1 : 0.01}
+                  value={String(settings[key as keyof typeof settings])}
+                  onChange={(e) => change(key, e.target.value === '' ? '' : Number(e.target.value))}
+                />
+              </label>
+            ))}
+          </div>
+          <label className="row">
             <input
-              type="number"
-              min={key === 'maxEmployees' ? 1 : 0}
-              step={key === 'maxEmployees' ? 1 : 0.01}
-              value={String(settings[key as keyof typeof settings])}
-              onChange={(e) => change(key, e.target.value === '' ? '' : Number(e.target.value))}
+              type="checkbox"
+              checked={!!settings.spendingEnabled}
+              onChange={(e) => change('spendingEnabled', e.target.checked)}
             />
+            Allow business spending within limits
           </label>
-        ))}
-      </div>
-      <label className="row">
-        <input
-          type="checkbox"
-          checked={!!settings.spendingEnabled}
-          onChange={(e) => change('spendingEnabled', e.target.checked)}
-        />
-        Allow business spending within limits
-      </label>
-      <p className="ob-hint">AI and business budgets are separate. Zero blocks spending. Demo activity is free.</p>
+          <p className="ob-hint">
+            AI and business budgets are separate. Zero blocks spending. Demo activity is free.
+          </p>
+        </>
+      )}
     </div>
   )
 }

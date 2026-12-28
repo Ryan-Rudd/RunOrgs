@@ -1,0 +1,94 @@
+.rt-demo > summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 10px 0;
+}
+.rt-demo[open] > summary,
+.rt-demo > p {
+  margin-bottom: 12px;
+}
+.rt-execution > * + *,
+.rt-resource-links,
+.rt-schedule {
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+}
+.rt-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.rt-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  border-block: 1px solid var(--line);
+  padding: 13px 0;
+  gap: 14px;
+}
+.rt-metrics dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.rt-metrics dd {
+  margin-top: 5px;
+  font-size: 17px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.rt-org-picker,
+.rt-limits {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.rt-limits label {
+  flex: 1 1 125px;
+}
+.rt-org-picker label,
+.rt-schedule > div,
+.rt-resource-links .grow,
+.rt-execution .field {
+  min-width: 0;
+}
+.rt-limits button,
+.rt-org-picker button {
+  margin-bottom: 1px;
+}
+.rt-schedule p,
+.rt-resource-links p,
+.rt-status-line p {
+  overflow-wrap: anywhere;
+}
+.rt-schedule p:first-child {
+  white-space: pre-wrap;
+  max-height: 95px;
+  overflow: auto;
+}
+.rt-resource-links {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.rt-resource-links .ob-hint,
+.rt-schedule .ob-hint {
+  margin-top: 4px;
+}
+.rt-resource-links .btn {
+  flex: none;
+}
+@media (max-width: 820px) {
+  .ro-settings main {
+    padding: 24px;
+  }
+  .ro-settings nav {
+    width: 211px;
+  }
+  .rt-resource-links,
+  .rt-status-line {
+    flex-wrap: wrap;
+  }
+  .rt-execution .ob-pair {
+    grid-template-columns: 1fr;
+  }
+}

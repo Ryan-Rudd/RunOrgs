@@ -1,0 +1,13 @@
+# Allowlist files needed to compile the daemon. Keep profiles and credentials off the builder.
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!LICENSE
+!THIRD_PARTY_NOTICES.txt
+!scripts/desktop.mjs
+!src/**/*.ts
+!src/**/*.tsx
+!electron/**/*.ts
+**/*.test.ts
+**/*.test.tsx

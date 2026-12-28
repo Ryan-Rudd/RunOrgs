@@ -1,3 +1,6 @@
+import { useEffect, useState } from 'react'
+import { runtimeCall } from '../runtime/client'
+import { displayProvider, useRemoteHost, type ActiveConnection, type Probe } from './runtime-types'
 import { OrgIcon } from '../ui'
 import type { Org } from '../model'
 import { approvalKeys, defaultPolicy } from './policy'
@@ -9,13 +12,52 @@ interface Props {
 }
 
 export function Review({ org, provider, edit }: Props) {
+  const live = org.settings.execution === 'hermes'
+  const remote = useRemoteHost(live)
+  const [runtime, setRuntime] = useState('Checking the execution service…')
+  const [model, setModel] = useState('Checking the shared model…')
+  useEffect(() => {
+    if (!live) return
+    let mounted = true
+    void runtimeCall<Probe>('discover').then(
+      (info) => {
+        if (mounted) setRuntime(info.ready ? 'Hermes ' + info.version + ' · Ready' : 'Hermes setup required')
+      },
+      () => {
+        if (mounted) setRuntime('Execution service unavailable')
+      },
+    )
+    void runtimeCall<ActiveConnection>('config').then(
+      (connection) => {
+        if (mounted)
+          setModel(
+            connection.ready
+              ? displayProvider(connection.provider) + ' · ' + connection.model
+              : 'Connect a model before sending messages',
+          )
+      },
+      () => {
+        if (mounted) setModel('Model status unavailable')
+      },
+    )
+    return () => {
+      mounted = false
+    }
+  }, [live])
   const settings = { ...defaultPolicy, ...org.settings }
   const leads = org.employees.filter((e) => !e.managerId).map((e) => e.name + ' · ' + e.role)
   const computers = org.employees.filter((e) => e.profile?.computer !== 'None').length
   const services = org.integrations.filter((item) => item.data?.status === 'Demo').map((item) => item.name)
-  const permissions = Object.entries(approvalKeys)
-    .filter(([key]) => org.settings[key] !== false)
-    .map(([, permission]) => permission)
+  const permissions = live
+    ? [
+        'Reading public pages',
+        'Preparing external drafts',
+        ...(org.settings.approveDelegation || org.autonomy === 'Advisory' ? ['Delegating tasks'] : []),
+        ...(org.settings.approveFiles || org.autonomy === 'Advisory' ? ['Creating files'] : []),
+      ]
+    : Object.entries(approvalKeys)
+        .filter(([key]) => org.settings[key] !== false)
+        .map(([, permission]) => permission)
   const currency = (amount: number) =>
     new Intl.NumberFormat(undefined, {
       style: 'currency',
@@ -30,14 +72,16 @@ export function Review({ org, provider, edit }: Props) {
           <h3 className="section-label">{title}</h3>
           {content}
         </div>
-        <button
-          type="button"
-          className="ob-link"
-          aria-label={'Edit ' + title.toLowerCase()}
-          onClick={() => edit(step)}
-        >
-          Edit
-        </button>
+        {(step !== 2 || live || !window.desktop) && (
+          <button
+            type="button"
+            className="ob-link"
+            aria-label={'Edit ' + title.toLowerCase()}
+            onClick={() => edit(step)}
+          >
+            Edit
+          </button>
+        )}
       </section>
     )
   }
@@ -60,17 +104,30 @@ export function Review({ org, provider, edit }: Props) {
         <>
           <div>{leads.join(', ') || 'No employees yet'}</div>
           <p>
-            {org.employees.length} {org.employees.length === 1 ? 'employee' : 'employees'} · {computers}{' '}
-            {computers === 1 ? 'computer' : 'computers'}
+            {org.employees.length} {org.employees.length === 1 ? 'employee' : 'employees'} ·{' '}
+            {live ? 'Browsers on demand' : computers + ' ' + (computers === 1 ? 'computer' : 'computers')}
           </p>
         </>,
       )}
+      {live && row(10, 'Runtime', <div>{runtime}</div>)}
+      {live &&
+        row(
+          3,
+          'Execution',
+          <div>
+            {remote === undefined ? 'Host unverified' : remote ? 'Self-hosted service · Remote' : 'This computer'}
+          </div>,
+        )}
       {row(
         2,
         'AI provider',
         <>
-          <div>{provider}</div>
-          <p>Employee responses and computer sessions are simulated.</p>
+          <div>{live ? model : provider}</div>
+          <p>
+            {live
+              ? 'All employees in this organization use the shared model. Requests can consume provider quota.'
+              : 'Employee responses and computer sessions are simulated.'}
+          </p>
         </>,
       )}
       {row(
@@ -78,10 +135,19 @@ export function Review({ org, provider, edit }: Props) {
         'Operating rules',
         <>
           <div>
-            {org.autonomy} · {currency(settings.aiBudget)} AI · {currency(settings.monthlyBudget)} business per
-            month
+            {org.autonomy}
+            {!live && (
+              <>
+                {' '}
+                · {currency(settings.aiBudget)} AI · {currency(settings.monthlyBudget)} business per month
+              </>
+            )}
           </div>
-          <p>External spending {settings.spendingEnabled ? 'enabled within limits' : 'disabled'}</p>
+          <p>
+            {live
+              ? 'No payment or external delivery service is connected.'
+              : 'External spending ' + (settings.spendingEnabled ? 'enabled within limits' : 'disabled')}
+          </p>
           <details>
             <summary>{permissions.length} explicit approval requirements</summary>
             <ul>
@@ -92,7 +158,17 @@ export function Review({ org, provider, edit }: Props) {
           </details>
         </>,
       )}
-      {row(7, 'Tools', <div>{services.length ? services.join(', ') + ' · Demo' : 'No services connected'}</div>)}
+      {row(
+        7,
+        'Tools',
+        <div>
+          {live
+            ? 'Delegation, browsing and drafting follow employee permissions.'
+            : services.length
+              ? services.join(', ') + ' · Demo'
+              : 'No services connected'}
+        </div>,
+      )}
     </div>
   )
 }

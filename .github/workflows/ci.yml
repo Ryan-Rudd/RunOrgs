@@ -32,5 +32,6 @@ jobs:
       - run: npm run notices -- --check
       - run: npm run lint
       - run: npm test
+      - run: npm run test:daemon
       - name: Typecheck, build and run Playwright
         run: npm run e2e -- --forbid-only --reporter=list

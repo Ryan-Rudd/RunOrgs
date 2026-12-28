@@ -2,7 +2,7 @@
 
 [Project home](../README.md) · [Compare tools](comparison.md) · [Cloud direction](cloud.md) · [Native runtime](../electron/README.md)
 
-RunOrgs is a single-owner desktop workspace for supervising teams across independent organizations. Version 0.1.0 is a local simulation. You can create companies, direct employees in chat, watch them work on shared files, and decide which actions to approve. You can use every local workflow without a subscription or API key.
+RunOrgs is a single-owner workspace. **Hermes** companies use an execution service and a configured model. **Demo** companies run scripted tasks locally without an account. The browser preview is limited to demonstration workflows.
 
 ## Run locally
 
@@ -24,6 +24,12 @@ The development command bundles the main process and isolated preload, starts Vi
 | `npm run dist` | Build the configured host distribution target. macOS uses a ZIP, Windows uses NSIS and Linux uses AppImage. |
 
 The macOS configuration uses an ad hoc signature for local evaluation. On Apple silicon the unpacked app is `release/mac-arm64/RunOrgs.app`. Public distribution requires a Developer ID, entitlement review, notarization and release testing. Windows and Linux targets need native verification. No auto-updater is configured. See [.env.example](../.env.example) for optional development overrides. Pass these to the process environment. Keep secrets out of environment files.
+
+## Start with live employees
+
+Follow [local setup](execution-report.md#run-it-locally). Review the [compatibility matrix](compatibility.md) and [provider setup](authentication.md) before sharing company information. Use **Settings → Execution** for schedules, activity limits and background operation.
+
+[Architecture](architecture.md) · [Browsers](browser-environments.md) · [Governance](governance.md) · [Self-hosting](self-hosting.md) · [AWS](aws.md) · [Recovery](troubleshooting.md)
 
 ## Start with the demo
 
@@ -67,15 +73,15 @@ The demo starts with an existing request for 25 prospects. James has entered 18 
 | Area | Local behavior |
 | --- | --- |
 | Desktop | Native window controls, menus, SQLite, file selection, downloads, optional notifications, audio recording with permission, launch preferences on supported builds, and OS-backed secret handling when available |
-| AI providers | **Settings → AI providers** supports real model-catalog tests from Electron for OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama and OpenAI-compatible hosts. Enter the appropriate key or endpoint, test, select or enter the model, then save. Testing can contact the selected server. No conversations are submitted for inference. |
-| Computers | The local simulated browser, sheets, documents and drafts use shared workspace records. The address bar selects simulated content. Isolated VM provisioning, server connections and WebRTC or noVNC streaming require separate providers. |
-| Communications and finance | Drafting, approvals, access requests, budgets, billing examples and payment metadata are simulated. Real OAuth grants, managed email provisioning, publishing, banking, card tokenization, execution of custom API or MCP calls, and payment processing are absent. Custom endpoint checks validate configuration locally. |
+| AI providers | Live companies share one explicitly selected model connection. A catalog test checks model visibility. A completed task verifies inference. [Provider matrix](compatibility.md) |
+| Computers | Live companies support isolated Chromium profiles, a streamed display and supervised reads. The demo uses simulated pages, documents and spreadsheets. |
+| Communications and finance | Hermes can propose an unsent draft. Approval stores a file. Sending, publishing, spending, bank accounts and real MCP calls are disabled. The demo illustrates financial and delivery decisions. |
 | Files and knowledge | Files are stored in workspace data, with a 5 MB limit per upload. XLSX exchange focuses on cell values. The reader bounds declared uncompressed input. Formulas, macros and workbook styling are outside its scope. PDF previews use PDF.js. Knowledge editing uses Markdown with formatting controls, previews and version history. |
-| Employee execution | Internal typed workflows, schedules, delegation reviews, approval rules and emergency holds run locally. Daily briefings repeat while open. Free-form reporting, recurring instructions and some infrastructure policies are configuration for future adapters. Voice notes record audio without transcription. |
+| Employee execution | The coordinator runs direct text conversations, dependent assignments and scheduled jobs. Model calls can consume quota. Demo workflows run in the desktop or browser simulator. |
 
-The application stores business data locally. SQLite, IndexedDB and exported workspaces contain readable business information. The lock screen hides the workspace. Touch ID can additionally protect resume on supported Macs. Protect the operating-system account and disk. Do not put secrets in ordinary messages, attachments or metadata. Enter secrets only in dedicated desktop credential fields. API keys and Vault secrets use secure storage when available with session-only fallback. Employees never receive plaintext secrets. Payment methods use masked demonstration references. Never enter a complete payment card or security code.
+SQLite, Hermes transcripts, browser profiles, IndexedDB and exports contain readable data. A remote host holds its own execution records. A lock screen hides the interface while execution can continue. Protect the account and disk. Never put passwords, payment information or tokens in chat, notes or attachments. Live provider API keys last for the service session. Device login uses a separate Hermes profile. See the [security model](../SECURITY.md).
 
-**Settings → Storage** shows the workspace location and offers a private `.runorgs` export. Import validates the version, structure, identifiers and hierarchy before replacing workspace data. The import limit is 128 MB. Export before importing over an existing workspace. Reconfigure provider credentials after import. A browser profile is independent of the desktop database. Use a single primary window and its detached views. Concurrent edits to the same field can overwrite each other.
+**Settings → Storage** shows the workspace location and exports a readable `.runorgs` file. Imports validate structure and identity relationships, clear credential references and note grants, and pause live companies. Back up the execution root separately. Review [recovery instructions](troubleshooting.md) before moving a workspace.
 
 ## Architecture and migrations
 

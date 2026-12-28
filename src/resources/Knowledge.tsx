@@ -15,14 +15,26 @@ import {
   Plus,
   Table,
   Upload,
+  Trash2,
   Users,
   type LucideIcon,
 } from 'lucide-react'
 import { type Item, type Org, type Options, uid, log } from '../model'
-import { close, edit, open, toast, useOrg, useApp } from '../store'
+import { usesHermes } from '../operations/execution'
+import { close, confirmAction, edit, open, toast, useOrg, useApp } from '../store'
 import { Dialog, IconButton, PageView } from '../ui'
 import { Blank, departmentNames, displayTime, Filter, Markup, Picker, Rail } from './common'
 import { canAttach, canRead, invalidateRequests, list, requestRevision, updateDocument } from './decisions'
+import {
+  audiences,
+  excerptLimit,
+  grantPayload,
+  grantScope,
+  maxSharedDocuments,
+  ownerNote,
+  privateNote,
+  shareError,
+} from './knowledgeGrant'
 import { services } from '../services'
 
 const defaults = [
@@ -38,6 +50,13 @@ const defaults = [
 ]
 const scopes = ['Owner only', 'Executives only', 'Selected employees', 'Selected departments', 'Every employee']
 const all = 'All documents'
+
+function visibility(org: Org, doc: Item) {
+  if (!usesHermes(org)) return String(doc.data?.scope || scopes[0])
+  if (!doc.data?.hermesShare || !ownerNote(doc)) return 'Owner only'
+  if (!excerptLimit(org.settings)) return 'Sharing paused'
+  return 'Hermes · ' + doc.data.hermesScope
+}
 function collections(org: Org) {
   return [
     ...new Set([
@@ -144,7 +163,38 @@ export function Knowledge() {
         <section>
           <div className="res-tools">
             <Filter value={query} onChange={setQuery} placeholder="Search knowledge" />
+            {usesHermes(org) && (
+              <label className="row">
+                Excerpts per task
+                <select
+                  aria-label="Excerpts per task"
+                  value={excerptLimit(org.settings)}
+                  onChange={(event) => {
+                    const limit = Number(event.target.value)
+                    edit((o) => {
+                      o.settings.knowledgeLimit = limit
+                      log(o, 'Knowledge retrieval ' + (limit ? 'limit set to ' + limit : 'paused'), 'Knowledge')
+                    })
+                    toast('Retrieval settings apply after synchronization.')
+                  }}
+                >
+                  <option value={0}>Off</option>
+                  {[1, 2, 3].map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
+          {usesHermes(org) && (
+            <p className="res-caption">
+              {excerptLimit(org.settings)
+                ? 'Documents are private by default. Open an owner-written note and choose Sharing to grant access to a saved version. Uploads and attachments stay private.'
+                : 'Sharing is paused. Turning it back on restores access to previously shared versions after synchronization.'}
+            </p>
+          )}
           {error && (
             <p className="res-error" role="alert">
               {error}
@@ -176,7 +226,7 @@ export function Knowledge() {
                 <span className="grow">
                   <b className="truncate">{doc.name}</b>
                   <small className="truncate">
-                    {doc.type || defaults[0]} · {doc.data?.scope || scopes[0]} · {doc.data?.source || 'Workspace'}
+                    {doc.type || defaults[0]} · {visibility(org, doc)} · {doc.data?.source || 'Workspace'}
                   </small>
                 </span>
                 <span className="res-date">{displayTime(doc.at)}</span>
@@ -244,6 +294,7 @@ export function KnowledgeDetail({ id }: { id: string }) {
 }
 
 function DocumentEditor({ org, doc }: { org: Org; doc?: Item }) {
+  const live = usesHermes(org)
   const [name, setName] = useState(doc?.name ?? '')
   const [body, setBody] = useState(doc?.text ?? '')
   const [at] = useState(doc?.at)
@@ -273,16 +324,46 @@ function DocumentEditor({ org, doc }: { org: Org; doc?: Item }) {
       input.setSelectionRange(start + prefix.length, start + prefix.length + text.length)
     })
   }
+  function remove() {
+    if (!doc) return
+    confirmAction(
+      'Delete document?',
+      'The document and all versions will be removed. Files attached to it will remain in Files.',
+      () => {
+        const o = useApp.getState().ws.orgs.find((company) => company.id === org.id)
+        if (useApp.getState().ws.active !== org.id || !o?.knowledge.some((d) => d.id === doc.id && d.at === at)) {
+          setError('This document changed. Reopen it before deleting.')
+          return
+        }
+        edit((current) => {
+          invalidateRequests(current, doc.id)
+          current.knowledge = current.knowledge.filter((d) => d.id !== doc.id)
+          for (const other of current.knowledge) {
+            if (list(other.data?.references).includes(doc.id)) {
+              other.data = {
+                ...other.data,
+                references: list(other.data?.references).filter((id) => id !== doc.id),
+              }
+            }
+          }
+          log(current, 'Knowledge document deleted', 'Knowledge', undefined, doc.id)
+        })
+        close()
+        toast('Document deleted.')
+      },
+    )
+  }
   function save() {
     setError('')
     if (!name.trim()) return setError('Enter a title.')
     if (doc && doc.at !== at) return setError('A newer revision exists. Reopen this document to review it.')
-    const proposing = section === 'Propose'
+    const proposing = !live && section === 'Propose'
     if (proposing && (!requester || !proposal.trim() || proposal === doc?.text))
       return setError('Select a contributing employee and change the proposed text.')
     if (
-      (data.scope === 'Selected employees' && !list(data.employees).length) ||
-      (data.scope === 'Selected departments' && !list(data.departments).length)
+      !live &&
+      ((data.scope === 'Selected employees' && !list(data.employees).length) ||
+        (data.scope === 'Selected departments' && !list(data.departments).length))
     )
       return setError('Select who can access this document or set it to Owner only.')
     edit((o) => {
@@ -291,10 +372,16 @@ function DocumentEditor({ org, doc }: { org: Org; doc?: Item }) {
         requestRevision(o, current, requester, proposal)
         return
       }
-      const fields = { name: name.trim(), type: category, data, pinned }
+      const fields = {
+        name: name.trim(),
+        type: category,
+        data: live ? privateNote(current ? data : { ...data, author: 'owner' }) : data,
+        pinned,
+      }
       if (current) {
         invalidateRequests(o, current.id)
         updateDocument(current, body)
+        if (live && at !== undefined) current.at = Math.max(current.at!, at + 1)
         Object.assign(current, fields)
       } else {
         o.knowledge.push({ ...fields, id: uid(), text: body, at: Date.now() })
@@ -308,14 +395,33 @@ function DocumentEditor({ org, doc }: { org: Org; doc?: Item }) {
       )
     })
     close()
-    toast(proposing ? 'Revision submitted for approval.' : 'Document saved.')
+    toast(
+      live && doc?.data?.hermesShare
+        ? 'Saved privately. Previous access ends after synchronization.'
+        : proposing
+          ? 'Revision submitted for approval.'
+          : 'Document saved.',
+    )
   }
   const files = org.files.filter((f) => canAttach(f, org) && f.type !== 'folder')
   const references = org.knowledge.filter((d) => !d.trashed && d.id !== doc?.id)
   const versions = doc?.versions ?? []
   const employees = org.employees.filter((e) => !e.archived)
   const authors = doc ? employees.filter((e) => canRead(doc, e)) : []
-  const tabs = doc ? ['Read', 'Write', 'Access', 'History', 'Propose'] : ['Write', 'Read', 'Access']
+  const tabs = (doc ? ['Read', 'Write', 'Access', 'History', 'Propose'] : ['Write', 'Read', 'Access']).filter(
+    (tab) => !live || !['Access', 'Propose'].includes(tab),
+  )
+  if (live && doc && ownerNote(doc)) tabs.push('Sharing')
+  const sharing = live && section === 'Sharing' && !!doc
+  const dirty =
+    doc &&
+    (at !== doc.at ||
+      body !== doc.text ||
+      name !== doc.name ||
+      category !== doc.type ||
+      pinned !== !!doc.pinned ||
+      list(data.files).join() !== list(doc.data?.files).join() ||
+      list(data.references).join() !== list(doc.data?.references).join())
   return (
     <Dialog title={doc ? 'Knowledge document' : 'New document'} width={760}>
       <div className="res-tabs">
@@ -328,7 +434,7 @@ function DocumentEditor({ org, doc }: { org: Org; doc?: Item }) {
               setError('')
             }}
           >
-            {tab === 'History' ? <History /> : tab === 'Access' ? <Users /> : null}
+            {tab === 'History' ? <History /> : tab === 'Access' || tab === 'Sharing' ? <Users /> : null}
             {tab}
           </button>
         ))}
@@ -339,7 +445,7 @@ function DocumentEditor({ org, doc }: { org: Org; doc?: Item }) {
             <div>
               <h2 style={{ overflowWrap: 'anywhere' }}>{name || 'Untitled document'}</h2>
               <small className="res-caption">
-                {category} · {data.scope} · {data.source}
+                {category} · {live && doc ? visibility(org, doc) : data.scope} · {data.source}
                 {doc?.at ? ' · ' + displayTime(doc.at) : ''}
               </small>
             </div>
@@ -361,6 +467,13 @@ function DocumentEditor({ org, doc }: { org: Org; doc?: Item }) {
                 </button>
               ))}
           </>
+        )}
+        {sharing && <Sharing org={org} doc={doc} dirty={!!dirty} />}
+        {live && doc?.data?.hermesShare && section === 'Write' && (
+          <p className="res-caption">
+            Saving any edit revokes sharing for the previous version after synchronization. Review the new version
+            before sharing again.
+          </p>
         )}
         {section === 'Write' && (
           <>
@@ -420,7 +533,7 @@ function DocumentEditor({ org, doc }: { org: Org; doc?: Item }) {
             </div>
           </>
         )}
-        {section === 'Access' && (
+        {!live && section === 'Access' && (
           <>
             <label className="field">
               Who can use this document?
@@ -476,7 +589,8 @@ function DocumentEditor({ org, doc }: { org: Org; doc?: Item }) {
               </button>
             </>
           ))}
-        {section === 'Propose' &&
+        {!live &&
+          section === 'Propose' &&
           (!authors.length ? (
             <Blank icon={Users} title="No authorized employees.">
               <small>Grant access and save the document before requesting a revision.</small>
@@ -514,10 +628,18 @@ function DocumentEditor({ org, doc }: { org: Org; doc?: Item }) {
           </p>
         )}
         <div className="res-actions">
+          {doc && section === 'Read' && (
+            <>
+              <IconButton label="Delete document" className="danger" onClick={remove}>
+                <Trash2 />
+              </IconButton>
+              <span className="grow" />
+            </>
+          )}
           <button className="btn" onClick={close}>
             Close
           </button>
-          {section === 'Propose' ? (
+          {sharing ? null : section === 'Propose' ? (
             authors.length > 0 && (
               <button className="primary" onClick={save}>
                 Request approval
@@ -535,5 +657,191 @@ function DocumentEditor({ org, doc }: { org: Org; doc?: Item }) {
         </div>
       </div>
     </Dialog>
+  )
+}
+
+function Sharing({ org, doc, dirty }: { org: Org; doc: Item; dirty: boolean }) {
+  const [audience, choose] = useState('')
+  const [members, select] = useState<string[]>([])
+  const [consent, check] = useState(false)
+  const [error, fail] = useState('')
+  const [pending, setPending] = useState(false)
+  const busy = useRef(false)
+  const people = org.employees.filter((e) => !e.archived)
+  const active = doc.data?.hermesShare
+  const shared = list(doc.data?.hermesAudience)
+  const blocked = dirty
+    ? 'Save or discard edits before changing access.'
+    : shareError(doc) ||
+      (!excerptLimit(org.settings)
+        ? 'Enable excerpts in Knowledge before sharing.'
+        : org.knowledge.filter((d) => !d.trashed && d.data?.hermesShare).length >= maxSharedDocuments
+          ? 'Revoke another document before sharing more than ' + maxSharedDocuments + ' notes.'
+          : '')
+  const candidate = {
+    ...doc,
+    data: { ...privateNote(doc.data ?? {}), hermesScope: audience, hermesAudience: members },
+  }
+  async function change(grant: boolean) {
+    if (busy.current || (grant && (!consent || blocked || !grantScope(candidate.data)))) return
+    busy.current = true
+    setPending(true)
+    fail('')
+    try {
+      const next = privateNote(doc.data ?? {})
+      if (grant) {
+        const bytes = new TextEncoder().encode(grantPayload(org.id, candidate))
+        const digest = await crypto.subtle.digest('SHA-256', bytes)
+        next.hermesShare = Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('')
+        next.hermesScope = audience
+        next.hermesAudience = members
+      }
+      if (useApp.getState().locked || useApp.getState().ws.active !== org.id) return
+      let saved = false
+      edit((o) => {
+        const current = o.knowledge.find((item) => item.id === doc.id)
+        if (
+          !current ||
+          !usesHermes(o) ||
+          !ownerNote(current) ||
+          current.data?.hermesShare !== active ||
+          grantPayload(o.id, current) !== grantPayload(org.id, doc)
+        )
+          return
+        if (grant && (!excerptLimit(o.settings) || shareError(current))) return
+        current.data = grant ? next : privateNote(current.data ?? {})
+        // A later opt-in, even to the same audience, cannot revive an old review.
+        if (!grant) current.at = Math.max(Date.now(), (current.at ?? 0) + 1)
+        log(
+          o,
+          (grant ? 'Shared knowledge version ' : 'Revoked knowledge version ') + doc.id + '@' + doc.at,
+          'Knowledge',
+          undefined,
+          doc.id,
+        )
+        saved = true
+      })
+      if (!saved) return fail('This document or company changed. Reopen it before changing access.')
+      close()
+      toast(grant ? 'Sharing starts after synchronization.' : 'Future retrieval stops after synchronization.')
+    } catch {
+      fail('Unable to update this version. Reopen the document and retry.')
+    } finally {
+      busy.current = false
+      setPending(false)
+    }
+  }
+  return (
+    <>
+      <h3>{doc.name}</h3>
+      <small className="res-caption">
+        Saved version · {displayTime(doc.at)} · {doc.text?.length ?? 0} characters
+      </small>
+      {active ? (
+        <>
+          <p>
+            {doc.data?.hermesScope}
+            {shared.length > 0
+              ? ' · ' +
+                shared
+                  .map((id) =>
+                    doc.data?.hermesScope === 'Selected employees'
+                      ? (people.find((e) => e.id === id)?.name ?? 'Former employee')
+                      : id,
+                  )
+                  .join(', ')
+              : ''}
+          </p>
+          <p className="res-caption">
+            Revoking stops future retrieval after synchronization. Previously sent text can remain in
+            conversations, task results and provider records. Revoke before changing the audience.
+          </p>
+          <button className="btn danger" disabled={pending} onClick={() => void change(false)}>
+            Revoke sharing
+          </button>
+        </>
+      ) : blocked ? (
+        <p role="status" className="res-caption">
+          {blocked}
+        </p>
+      ) : (
+        <>
+          <p role="note">
+            <strong>The execution host receives this entire saved title and text.</strong> The model provider may
+            receive the title and matching excerpts. Only share content you can disclose to both. Never include
+            credentials, payment details or secrets. Attachments, earlier versions and linked documents stay
+            private.
+          </p>
+          <details className="res-picker">
+            <summary>Inspect the exact text</summary>
+            <pre className="res-read">{doc.text}</pre>
+          </details>
+          <label className="field">
+            Audience
+            <select
+              disabled={pending}
+              value={audience}
+              onChange={(event) => {
+                choose(event.target.value)
+                select([])
+                check(false)
+              }}
+            >
+              <option value="">Choose an audience</option>
+              {audiences.map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          </label>
+          {(audience === 'Selected employees' || audience === 'Selected departments') && (
+            <Picker
+              label={audience === 'Selected employees' ? 'Employees' : 'Departments'}
+              options={
+                audience === 'Selected employees'
+                  ? people
+                  : departmentNames(org).map((name) => ({ id: name, name }))
+              }
+              value={members}
+              onChange={(ids) => {
+                if (!pending) {
+                  select(ids)
+                  check(false)
+                }
+              }}
+            />
+          )}
+          {audience && audience !== 'Selected employees' && (
+            <small className="res-caption">
+              Includes future employees who join this{' '}
+              {audience === 'Every employee' ? 'company' : 'department selection'}.
+            </small>
+          )}
+          {members.length > 0 && !grantScope(candidate.data) && (
+            <small role="alert">Choose up to 32 valid employees or departments.</small>
+          )}
+          <label className="res-checkbox">
+            <input
+              type="checkbox"
+              checked={consent}
+              disabled={pending || !grantScope(candidate.data)}
+              onChange={(event) => check(event.target.checked)}
+            />
+            Share this version with Hermes for the selected audience
+          </label>
+          <button
+            className="primary"
+            disabled={pending || !consent || !grantScope(candidate.data)}
+            onClick={() => void change(true)}
+          >
+            {pending ? 'Saving…' : 'Share this version'}
+          </button>
+        </>
+      )}
+      {error && (
+        <p className="res-error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
   )
 }

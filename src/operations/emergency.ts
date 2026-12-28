@@ -1,9 +1,10 @@
+import { usesHermes } from './execution'
 import { log, type Org, type Workspace } from '../model'
 import { revokeAllResources } from '../resources/decisions'
 
 export function pauseAll(w: Workspace, paused = true) {
   for (const org of w.orgs) {
-    if (!!org.paused === paused) continue
+    if (usesHermes(org) || !!org.paused === paused) continue
     org.paused = paused
     log(
       org,
@@ -24,6 +25,7 @@ export function suspend(o: Org, which: 'communications' | 'spending', suspended 
   log(o, (suspended ? 'Suspended ' : 'Restored ') + which, 'Emergency controls', undefined, undefined, true)
 }
 export function revoke(o: Org) {
+  if (usesHermes(o)) return
   revokeAllResources(o)
   for (const r of o.relationships) r.revoked = true
   log(

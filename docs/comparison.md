@@ -6,7 +6,7 @@ Suppose you want to find 25 potential customers, check the research and approve 
 
 | You want to… | Start with | What you work with |
 | --- | --- | --- |
-| Rehearse the owner’s review of the work | [RunOrgs](../README.md) | A desktop conversation, simulated employee computers and a queue of decisions |
+| Supervise work from a CEO assignment through a draft | [RunOrgs](../README.md) | Desktop chat, Hermes workers, a Chromium viewer and scoped decisions |
 | Coordinate agents that already run | [Paperclip](https://github.com/paperclipai/paperclip) | Company goals, assigned work, agent adapters, budgets and review policies |
 | Program a research and writing team | [CrewAI](https://docs.crewai.com/en/introduction) | Python agents, tasks, Crews and event-driven Flows |
 | Specify exactly how an interrupted job resumes | [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview) | State, nodes, transitions, checkpoints and interrupts |
@@ -15,7 +15,7 @@ Suppose you want to find 25 potential customers, check the research and approve 
 
 [Paperclip](https://github.com/paperclipai/paperclip#readme) is the closest comparison. Organization charts, budgets, company boundaries and approvals are shared ideas. Paperclip connects to agent runtimes and tracks the work they perform. If you already have a coding agent and need to assign real issues, inspect runs and govern spending, start there.
 
-RunOrgs focuses on the moment an owner steps in. Keep the CEO conversation visible, open the researcher’s computer beside it, change cell A3, give control back and select one message from the draft queue. You can repeat that sequence locally without model access. The computer is a simulation and the approval records a local decision. RunOrgs 0.1.0 cannot execute the research or deliver the email on your behalf.
+RunOrgs gives the owner a desktop view of the CEO conversation, the researcher’s Chrome profile and the draft review. With [Hermes](hermes.md), the owner can authorize a public read, inspect the source and keep a draft for review. Delivery remains disabled. The offline demo also illustrates spreadsheet editing and batch approvals without model access.
 
 [Inspect the handoff test](../tests/computer.e2e.ts) · [Inspect the approval test](../tests/operations.e2e.ts)
 

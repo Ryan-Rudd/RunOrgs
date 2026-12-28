@@ -2,6 +2,8 @@ import { Search } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Employee, Item, Org, Options } from '../model'
 import { status } from '../model'
+import { usesHermes } from '../operations/execution'
+import { canStop, taskState } from '../chat/liveTasks'
 import { Avatar } from '../ui'
 
 export const list = (value: Options[string] | undefined) => (Array.isArray(value) ? value : [])
@@ -12,7 +14,7 @@ export const departments = (o: Org) =>
   unique([...o.departments.map((d) => d.name), ...active(o).map((e) => e.department)])
 export const currentTask = (o: Org, id: string) =>
   o.tasks.find((t) => t.employeeId === id && t.status === 'Working') ??
-  o.tasks.find((t) => t.employeeId === id && t.status !== 'Complete')
+  o.tasks.find((t) => t.employeeId === id && (usesHermes(o) ? canStop(taskState(t)) : t.status !== 'Complete'))
 export const computer = (o: Org, id: string) => o.computers.find((c) => c.employeeId === id)
 export const personName = (o: Org, id?: string) => o.employees.find((p) => p.id === id)?.name ?? 'Owner'
 

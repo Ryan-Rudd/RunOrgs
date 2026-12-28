@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { readdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -188,4 +188,29 @@ test('refuses a newer database schema without overwriting it', () => {
   const check = new DatabaseSync(path)
   expect(check.prepare('PRAGMA user_version').get()?.user_version).toBe(100)
   check.close()
+})
+
+test('upgrading a v1 workspace backs it up and keeps custom organizations in demo mode', () => {
+  const dir = directory()
+  const file = join(dir, 'workspace.sqlite')
+  const original = new WorkspaceRepository(file)
+  const w = demo()
+  const org = newOrg('Untouched history')
+  w.orgs.push(org)
+  original.save(w)
+  original.close()
+  const legacy = new DatabaseSync(file)
+  legacy.exec('PRAGMA user_version=1')
+  legacy.close()
+  const next = new WorkspaceRepository(file)
+  const loaded = next.load()!
+  expect(loaded.orgs.at(-1)?.settings.execution).toBe('demo')
+  expect(loaded.orgs.at(-1)?.demo).toBeUndefined()
+  expect(loaded.orgs[0].conversations).toEqual(w.orgs[0].conversations)
+  next.close()
+  const backup = readdirSync(dir).find((name) => name.startsWith('workspace.sqlite.v1-'))!
+  const old = new DatabaseSync(join(dir, backup), { readOnly: true })
+  expect(old.prepare('PRAGMA user_version').get()?.user_version).toBe(1)
+  expect(old.prepare('SELECT payload FROM organization_settings WHERE org_id=?').get(org.id)?.payload).toBe('{}')
+  old.close()
 })

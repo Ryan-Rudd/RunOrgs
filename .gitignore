@@ -15,3 +15,12 @@ test-results/
 coverage/
 qa/
 build/icon.iconset/
+.runorgs/
+.hermes/
+*.pem
+*.p12
+*.pfx
+*.key
+*.token
+*.sock
+infra/secrets/

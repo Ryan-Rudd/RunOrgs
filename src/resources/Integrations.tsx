@@ -1,3 +1,5 @@
+import { usesHermes } from '../operations/execution'
+import { RuntimeConnections } from './RuntimeConnections'
 import { services } from '../services'
 import { useState } from 'react'
 import { Braces, Boxes, Cpu, Hash, Mail, Monitor, Plug, Unplug } from 'lucide-react'
@@ -85,7 +87,11 @@ export function Integrations() {
   )
 }
 
-export function Connections({ org, value, onChange, full = false }: Props) {
+export function Connections(props: Props) {
+  if (usesHermes(props.org)) return <RuntimeConnections org={props.org} full={!!props.full} />
+  return <DemoConnections {...props} />
+}
+function DemoConnections({ org, value, onChange, full = false }: Props) {
   const [tab, setTab] = useState('Available')
   const [category, setCategory] = useState('')
   const [query, setQuery] = useState('')

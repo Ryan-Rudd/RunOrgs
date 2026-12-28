@@ -1,3 +1,5 @@
+import { chmodSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { applyPatches, enablePatches, type Patch } from 'immer'
 import { z } from 'zod'
@@ -58,7 +60,12 @@ export class WorkspaceRepository {
   constructor(path: string) {
     this.db = new DatabaseSync(path)
     try {
-      migrate(this.db)
+      migrate(this.db, (version) => {
+        if (path === ':memory:') return
+        const backup = path + '.v' + version + '-' + randomUUID() + '.sqlite'
+        this.db.prepare('VACUUM INTO ?').run(backup)
+        if (process.platform !== 'win32') chmodSync(backup, 0o600)
+      })
     } catch (error) {
       this.db.close()
       throw error

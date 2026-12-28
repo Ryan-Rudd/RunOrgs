@@ -1,5 +1,5 @@
 <picture>
-  <img src="docs/media/cover.webp" width="100%" alt="RunOrgs — One desktop for your AI teams. Open source, local simulation, Apache 2.0.">
+  <img src="docs/media/cover.webp" width="100%" alt="RunOrgs — One desktop for your AI teams. Open source, on-demand agents, Apache 2.0.">
 </picture>
 
 <p align="center">
@@ -10,9 +10,9 @@
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-**RunOrgs is a desktop app for supervising AI teams across companies.** Give a goal to a CEO, see who picked up each task, take over a teammate’s spreadsheet and decide which drafts to approve.
+**RunOrgs is an open-source desktop for supervising AI employees across companies.** Give a CEO an assignment, see the work they delegate and review a draft against the source that informed it.
 
-**v0.1.0 is a local simulation.** The workspace, file edits and approval history persist. Employees follow scripted workflows on simulated computers. The demo never calls a model, sends email or spends money.
+**Execution preview.** Choose Hermes to run real employees on demand or try the offline demo with scripted work. The [verified desktop workflow](docs/execution-report.md) used three Hermes employees, local inference, one approved public page and a pending draft. Email delivery, purchases and cloud provisioning are disabled.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/workspace-dark.webp">
@@ -34,7 +34,17 @@ npm ci
 npm run dev
 ```
 
-Choose **Explore a demo workspace → Enter demo workspace**. Four companies open in tabs. The names, activity and business records illustrate the demo. They don’t represent customer deployments.
+For the live path, choose **Get started → Run locally**. Use the [tested Hermes installation](docs/authentication.md), select a provider and create a **Founding team**. With Ollama, use a local model with sufficient context such as `qwen3:4b-instruct` at 65,536 tokens. [See the exact launch and verification steps](docs/execution-report.md#run-it-locally).
+
+For the offline tour, choose **Explore a demo workspace → Enter demo workspace**. Four fictional companies open in tabs. The illustrations and workbook below show this mode.
+
+## Observe a real employee
+
+After the owner approves a public URL, the service fetches the document without credentials and opens a restricted reader in a real Chrome profile. The owner can take the controls. The employee receives page text, without a signed-in session or general browser access.
+
+[![RunOrgs showing the owner controlling Robin’s live Chromium reader during the desktop test](docs/media/hermes-reader.png)](docs/media/hermes-reader.png)
+
+[How it works](docs/architecture.md) · [Browser controls](docs/browser-environments.md) · [Policy and approvals](docs/governance.md) · [Self-hosting](docs/self-hosting.md) · [Benchmarks](docs/benchmarks.md)
 
 ## Follow one decision
 
@@ -48,18 +58,18 @@ The StrideACI demo opens midway through a request to find 25 prospects and draft
 
 ## When to use RunOrgs
 
-Use RunOrgs to try the owner’s side of a workflow before connecting real services. The conversation, editable work and approval record sit in the same workspace. Switch companies to see how permissions and context change.
+Use RunOrgs when a person needs to follow an assignment across a reporting structure, inspect the source and decide whether work may proceed. Each employee keeps a private identity while idle. The coordinator creates a worker when a task becomes eligible.
 
 For managing connected agents, look at [Paperclip](https://github.com/paperclipai/paperclip). For building the execution logic, compare [CrewAI](https://docs.crewai.com/en/introduction) and [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview). [Read the practical differences](docs/comparison.md).
 
 ## Build and contribute
 
-The desktop app uses Electron, React, TypeScript and SQLite. The [browser preview](docs/README.md#run-locally) keeps a separate IndexedDB profile. Desktop provider tests can query real model catalogs. Workspace exports contain readable data, so keep them private.
+The desktop uses Electron, React, TypeScript and SQLite. The [browser preview](docs/README.md#run-locally) keeps a separate IndexedDB profile and supports demonstration work only. Live prompts go to the selected provider. Backups contain readable data.
 
 | I want to… | Start here |
 | --- | --- |
 | Build, test or package the app | [Desktop guide](docs/README.md) |
-| Understand storage and permissions | [Native architecture](electron/README.md) |
+| Understand storage and permissions | [Architecture](docs/architecture.md) and [troubleshooting](docs/troubleshooting.md) |
 | Fix a bug or propose a workflow | [Contribution guide](CONTRIBUTING.md) |
 | Report a vulnerability | [Private reporting](SECURITY.md) |
 

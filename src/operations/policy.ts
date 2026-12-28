@@ -10,6 +10,9 @@ import {
   type Workspace,
 } from '../model'
 
+import { previewAccess } from './capabilities'
+import { usesHermes, localReview } from './execution'
+
 export const actions = {
   communication: 'Send external messages',
   spending: 'Make a purchase',
@@ -76,6 +79,7 @@ const blocked = (reason: string): Result => ({ behavior: 'Blocked', reason })
 const review = (reason: string): Result => ({ behavior: 'Approval required', reason })
 const limit = (value: unknown) => (value == null || value === '' ? Infinity : Number(value))
 export function effectivePolicy(o: Org, employee: Employee, action: Action, amount = 0): Result {
+  if (usesHermes(o)) return previewAccess(o, employee, action)
   const s = o.settings
   if (employee.archived) return blocked('Archived employee')
   if (employee.permissions?.[action] === false) return blocked('Employee permission disabled')
@@ -121,6 +125,7 @@ export function relationshipAvailable(rel: Relationship, employeeId?: string) {
 }
 
 export function isRelationshipActive(org: Org, targetId: string, employeeId?: string) {
+  if (usesHermes(org)) return false
   return org.relationships.some(
     (r) =>
       r.targetId === targetId &&
@@ -136,6 +141,7 @@ export function isRelationshipActive(org: Org, targetId: string, employeeId?: st
 
 // Cross-company delivery copies only the reviewed text. No links into the source workspace.
 export function deliver(target: Org, source: Org, rel: Relationship, employee: Employee, text: string) {
+  if (usesHermes(target) || usesHermes(source)) return false
   const leader =
     target.employees.find((e) => !e.archived && !e.managerId) ?? target.employees.find((e) => !e.archived)
   if (!leader || !relationshipAvailable(rel, employee.id) || rel.targetId !== target.id || target.id === source.id)
@@ -173,6 +179,7 @@ export function shareMessage(
   text: string,
 ): 'sent' | 'pending' | 'blocked' {
   const target = w.orgs.find((o) => o.id === targetId && o.id !== source.id)
+  if (usesHermes(source) || (target && usesHermes(target))) return 'blocked'
   const rel = source.relationships.find((r) => r.targetId === targetId && relationshipAvailable(r, sourceAgentId))
   const employee = source.employees.find((e) => e.id === sourceAgentId)
   if (!target?.employees.some((e) => !e.archived) || !rel || !employee || !text.trim()) return 'blocked'
@@ -276,6 +283,7 @@ function material(org: Org, a: Approval) {
 }
 
 export function expire(org: Org, a: Approval, reason: string, notify = true) {
+  if (!localReview(org, a)) return
   a.status = 'Expired'
   a.decision = reason
   for (const n of org.notifications) if (n.targetId === a.id) n.read = true
@@ -286,8 +294,9 @@ export function expire(org: Org, a: Approval, reason: string, notify = true) {
 
 // Runs inside the store's write transaction. Never mutate the historical snapshot to match a new action.
 export function invalidateApprovals(before: Org, after: Org) {
+  if (usesHermes(before) || usesHermes(after)) return
   for (const a of after.approvals.slice()) {
-    if (a.status !== 'Pending') continue
+    if (!localReview(after, a) || a.status !== 'Pending') continue
     if (a.expires && a.expires <= Date.now()) {
       expire(after, a, 'The review window closed.')
       continue

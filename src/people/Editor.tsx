@@ -1,9 +1,12 @@
 import { useId } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { levels, type Employee, type Options } from '../model'
+import { live } from '../runtime/client'
+import { RuntimeModel } from './RuntimeModel'
 import { useApp, useOrg } from '../store'
 import { Picture } from '../onboarding/Picture'
 import { effectivePolicy } from '../operations/policy'
+import { availableAction, capabilities } from '../operations/capabilities'
 import { canReportTo } from './hierarchy'
 import { active, Choices, departments, list, unique } from './common'
 import { days, schedules, templates, timeZones } from './roles'
@@ -18,6 +21,7 @@ export const sections = [
 ]
 const actions = [
   ['delegate', 'Delegate work'],
+  ['browse', 'Browse websites'],
   ['appoint', 'Appoint employees'],
   ['spending', 'Make purchases'],
   ['communication', 'Communicate externally'],
@@ -37,6 +41,8 @@ export function Editor({
   set: (p: Employee) => void
 }) {
   const org = useOrg()
+  const connected = live(org)
+  const appointing = useApp((s) => s.modal?.name === 'appoint')
   const providers = useApp((s) => s.ws.providers)
   const id = useId()
   const profile = person.profile ?? {}
@@ -93,26 +99,28 @@ export function Editor({
             />
           </label>
         </div>
-        <label className="field">
-          Role template
-          <select
-            value={selected?.[0] ?? ''}
-            onChange={(e) => {
-              const template = templates.find((t) => t[0] === e.target.value)
-              if (!template)
-                return set({ ...person, role: '', profile: { ...profile, responsibilities: '', success: '' } })
-              const [, role, department, responsibilities, success] = template
-              set({ ...person, role, department, profile: { ...profile, responsibilities, success } })
-            }}
-          >
-            <option value="">Custom role</option>
-            {templates.map(([name, role]) => (
-              <option key={name} value={name}>
-                {name === role ? name : name + ' · ' + role}
-              </option>
-            ))}
-          </select>
-        </label>
+        {!connected && (
+          <label className="field">
+            Role template
+            <select
+              value={selected?.[0] ?? ''}
+              onChange={(e) => {
+                const template = templates.find((t) => t[0] === e.target.value)
+                if (!template)
+                  return set({ ...person, role: '', profile: { ...profile, responsibilities: '', success: '' } })
+                const [, role, department, responsibilities, success] = template
+                set({ ...person, role, department, profile: { ...profile, responsibilities, success } })
+              }}
+            >
+              <option value="">Custom role</option>
+              {templates.map(([name, role]) => (
+                <option key={name} value={name}>
+                  {name === role ? name : name + ' · ' + role}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label className="field">
           Position
           <input
@@ -133,7 +141,7 @@ export function Editor({
               onChange={(e) => set({ ...person, department: e.target.value })}
             />
             <datalist id={id}>
-              {unique([...departments(org), ...templates.map((t) => t[2])]).map((d) => (
+              {unique([...departments(org), ...(connected ? [] : templates.map((t) => t[2]))]).map((d) => (
                 <option key={d} value={d} />
               ))}
             </datalist>
@@ -161,7 +169,13 @@ export function Editor({
         {field('purpose', 'Primary purpose', 'What outcome should this role own?')}
         {field('responsibilities', 'Role instructions', 'Describe decisions and company responsibilities', true)}
         {field('success', 'Success criteria', 'How will you measure progress?')}
-        {field('routine', 'Recurring responsibilities', 'Weekly operations review')}
+        {!connected && field('routine', 'Recurring responsibilities', 'Weekly operations review')}
+        {connected && (
+          <p className="pe-hint">
+            Role instructions may be sent to the configured model. Keep passwords, credentials and private account
+            details out of this profile.
+          </p>
+        )}
         <Choices
           label="Company objectives"
           items={org.objectives}
@@ -175,6 +189,7 @@ export function Editor({
       </div>
     )
   if (section === 'Intelligence') {
+    if (connected) return <RuntimeModel settings={!appointing} />
     const providerName = profile.provider || org.settings.provider
     const provider = providers.find((p) => p.name === providerName)
     return (
@@ -223,6 +238,20 @@ export function Editor({
     )
   }
   if (section === 'Working environment') {
+    if (connected)
+      return (
+        <div className="stack">
+          <p>Browser on demand</p>
+          <p className="pe-hint">
+            This employee can request a separate browser. Review website access under Permissions. Access to your
+            personal desktop, saved passwords and local files is not granted by appointing an employee.
+          </p>
+          <p className="pe-hint">
+            Only enabled Hermes tools are available. Business identities and integrations are configured
+            separately.
+          </p>
+        </div>
+      )
     const available = org.computers.filter((c) => c.status !== 'Terminated' && c.employeeId !== person.id)
     return (
       <div className="stack">
@@ -316,58 +345,70 @@ export function Editor({
           <ShieldCheck /> Organization rules take precedence. The effective policy is shown below each permission.
         </p>
         <div>
-          {actions.map(([key, name]) => {
-            const policy = effectivePolicy(org, person, key)
-            return (
-              <label key={key} className="pe-policy">
-                <span className="grow">
-                  {name}
-                  <small>
-                    {policy.behavior} · {policy.reason}
-                  </small>
-                </span>
-                <select
-                  aria-label={name}
-                  value={String(perms[key] ?? '')}
-                  onChange={(e) => {
-                    const next = { ...perms }
-                    if (e.target.value === '') delete next[key]
-                    else next[key] = e.target.value === 'true'
-                    set({ ...person, permissions: next })
-                  }}
-                >
-                  <option value="">Inherit</option>
-                  <option value="true">Allow</option>
-                  <option value="false">Block</option>
-                </select>
-              </label>
-            )
-          })}
+          {actions
+            .filter(([key]) => (connected ? availableAction(key) : key !== 'browse'))
+            .map(([key, name]) => {
+              const policy = effectivePolicy(org, person, key)
+              const label = connected && availableAction(key) ? capabilities[key] : name
+              return (
+                <label key={key} className="pe-policy">
+                  <span className="grow">
+                    {label}
+                    <small>
+                      {policy.behavior} · {policy.reason}
+                    </small>
+                  </span>
+                  <select
+                    aria-label={label}
+                    value={String(perms[key] ?? '')}
+                    onChange={(e) => {
+                      const next = { ...perms }
+                      if (e.target.value === '') delete next[key]
+                      else next[key] = e.target.value === 'true'
+                      set({ ...person, permissions: next })
+                    }}
+                  >
+                    <option value="">Inherit</option>
+                    <option value="true">Allow</option>
+                    <option value="false">Block</option>
+                  </select>
+                </label>
+              )
+            })}
         </div>
-        <label className="field">
-          Spending limit ({org.currency || 'USD'})
-          <input
-            type="number"
-            step=".01"
-            min="0"
-            max={1e9}
-            placeholder="Inherit"
-            value={String(perms.spendingLimit ?? '')}
-            onChange={(e) => {
-              const next = { ...perms }
-              if (!e.target.value) delete next.spendingLimit
-              else next.spendingLimit = Number(e.target.value)
-              set({ ...person, permissions: next })
-            }}
-          />
-        </label>
+        {connected ? (
+          <p className="pe-hint">
+            These rules restrict available tools. Enabling an action does not grant access to a provider, send
+            messages or enable purchases.
+          </p>
+        ) : (
+          <>
+            <label className="field">
+              Spending limit ({org.currency || 'USD'})
+              <input
+                type="number"
+                step=".01"
+                min="0"
+                max={1e9}
+                placeholder="Inherit"
+                value={String(perms.spendingLimit ?? '')}
+                onChange={(e) => {
+                  const next = { ...perms }
+                  if (!e.target.value) delete next.spendingLimit
+                  else next.spendingLimit = Number(e.target.value)
+                  set({ ...person, permissions: next })
+                }}
+              />
+            </label>
+          </>
+        )}
         <label className="pe-check">
           <input
             type="checkbox"
             checked={!!perms.approval}
             onChange={(e) => set({ ...person, permissions: { ...perms, approval: e.target.checked } })}
           />
-          Require owner approval for all actions
+          {connected ? 'Require owner approval for all tool proposals' : 'Require owner approval for all actions'}
         </label>
       </div>
     )
@@ -440,13 +481,22 @@ export function Editor({
           </div>
         </>
       )}
-      {field('reporting', 'Scheduled reporting', 'Monday mornings')}
-      {field('recurring', 'Recurring tasks', 'Weekly performance summary')}
-      {numeric('concurrency', 'Maximum concurrent tasks', 1)}
-      <p className="pe-hint">
-        Demo work advances during scheduled hours while RunOrgs is open. Reporting and recurring task descriptions
-        are instructions only.
-      </p>
+      {connected ? (
+        <p className="pe-hint">
+          Working hours determine when queued tasks are eligible to start. Configure recurring work in Execution
+          settings.
+        </p>
+      ) : (
+        <>
+          {field('reporting', 'Scheduled reporting', 'Monday mornings')}
+          {field('recurring', 'Recurring tasks', 'Weekly performance summary')}
+          {numeric('concurrency', 'Maximum concurrent tasks', 1)}
+          <p className="pe-hint">
+            Demo work advances during scheduled hours while RunOrgs is open. Reporting and recurring task
+            descriptions are instructions only.
+          </p>
+        </>
+      )}
     </div>
   )
 }

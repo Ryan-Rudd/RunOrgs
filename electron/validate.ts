@@ -163,7 +163,7 @@ const relationship = z.strictObject({
   revoked: flag,
   data,
 })
-const org = z.strictObject({
+export const org = z.strictObject({
   id,
   name: str,
   logo: photo,
@@ -221,7 +221,7 @@ const workspace = z.strictObject({
   prefs: options,
   providers: item.array(),
   environment: options,
-  onboarding: z.strictObject({ step: z.number().int().nonnegative().max(8), draft: org, data }).optional(),
+  onboarding: z.strictObject({ step: z.number().int().nonnegative().max(10), draft: org, data }).optional(),
   ready: z.boolean(),
 })
 

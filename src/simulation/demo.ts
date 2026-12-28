@@ -24,6 +24,7 @@ function seedOrg(s: Scenario, now: number): Org {
     timezone: 'America/New_York',
     currency: 'USD',
     settings: {
+      execution: 'demo',
       spendingEnabled: false,
       aiBudget: 250,
       maxTransaction: 100,

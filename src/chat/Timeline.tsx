@@ -17,8 +17,10 @@ import {
 import type { Conversation, Message, Org } from '../model'
 import { message, open, saveText, toast, useApp } from '../store'
 import { Dialog, IconButton, Menu } from '../ui'
-import { Attachment, Delegation } from './Delegation'
+import { Attachment, Delegation, taskProgress } from './Delegation'
 import { References } from './References'
+import { live } from '../runtime/client'
+import { LiveActivity } from './LiveActivity'
 import { MessageBody } from './Markdown'
 
 export type SearchState = { query: string; index: number }
@@ -112,7 +114,11 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
   const initialCount = useRef(count)
   const range = thread.messages.slice(start, end)
   const sceneDate =
-    org.demo && !iso && thread.category === 'Executive reports' && typeof org.settings.demoDate === 'string'
+    !live(org) &&
+    org.demo &&
+    !iso &&
+    thread.category === 'Executive reports' &&
+    typeof org.settings.demoDate === 'string'
       ? org.settings.demoDate
       : undefined
   function displayDay(m: Message) {
@@ -183,6 +189,7 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
       if (follow.current) node.scrollTop = node.scrollHeight
     })
     resize.observe(node)
+    if (node.firstElementChild) resize.observe(node.firstElementChild)
     return () => resize.disconnect()
   }, [])
   function goLatest() {
@@ -245,6 +252,8 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
                 ? displayDay(m) !== displayDay(prev)
                 : time.toDateString() !== new Date(prev.at).toDateString())
             const tasks = (m.tasks || []).flatMap((id) => org.tasks.find((t) => t.id === id) ?? [])
+            const request = live(org) && tasks.find((t) => m.id === 'request-' + t.id)
+            const delegated = request ? tasks.filter((t) => t.parentId === request.id) : tasks
             const attachedReply = m.replyTo && thread.messages.find((x) => x.id === m.replyTo)
             const prior =
               !owner && start + i === count - 1 ? thread.messages.findLast((x) => x.sender === 'owner') : undefined
@@ -266,9 +275,16 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
                   className={classes}
                   data-message={m.id}
                   aria-label={
-                    (owner ? 'You' : sender?.name || 'Shared message') + ' · ' + time.toLocaleTimeString()
+                    (owner
+                      ? 'You'
+                      : m.sender === 'schedule'
+                        ? 'Scheduled task'
+                        : sender?.name || 'Shared message') +
+                    ' · ' +
+                    time.toLocaleTimeString()
                   }
                 >
+                  {m.sender === 'schedule' && <strong className="ro-sender">Scheduled task</strong>}
                   {m.action && (
                     <button
                       className="ro-inline-action"
@@ -282,9 +298,10 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
                       <ChevronRight />
                     </button>
                   )}
-                  {!owner && !m.action && thread.members.length > 1 && sender && (
-                    <strong className="ro-sender">{sender.name}</strong>
-                  )}
+                  {!owner &&
+                    !m.action &&
+                    (thread.members.length > 1 || (live(org) && !thread.members.includes(m.sender))) &&
+                    sender && <strong className="ro-sender">{sender.name}</strong>}
                   {attachedReply && (
                     <button className="ro-quote" onClick={() => jump(attachedReply.id)}>
                       <Reply />
@@ -292,8 +309,10 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
                     </button>
                   )}
                   {m.text && <MessageBody text={m.text} />}
-                  {owner && m.text.includes('@') && <References org={org} thread={thread} text={m.text} />}
-                  {tasks.length > 0 && <Delegation org={org} tasks={tasks} />}
+                  {owner && !live(org) && m.text.includes('@') && (
+                    <References org={org} thread={thread} text={m.text} />
+                  )}
+                  {!live(org) && tasks.length > 0 && <Delegation org={org} tasks={tasks} />}
                   {!!m.files?.length && (
                     <div className="ro-attachments">
                       {m.files.map((id) => (
@@ -301,7 +320,7 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
                       ))}
                     </div>
                   )}
-                  {m.suggestions && writable && i + start === count - 1 && (
+                  {!live(org) && m.suggestions && writable && i + start === count - 1 && (
                     <div className="ro-suggestions">
                       {m.suggestions.map((option) => (
                         <button key={option} onClick={() => compose(option)}>
@@ -325,17 +344,20 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
                       >
                         <Copy />
                       </IconButton>
-                      {writable && (
+                      {writable && !live(org) && (
                         <IconButton label="Reply" onClick={() => reply(m)}>
                           <Reply />
                         </IconButton>
                       )}
                       {owner && writable && (
-                        <IconButton label="Edit as new draft" onClick={() => compose(m.text, m.files)}>
+                        <IconButton
+                          label="Edit as new draft"
+                          onClick={() => compose(m.text, live(org) ? undefined : m.files)}
+                        >
                           <Pencil />
                         </IconButton>
                       )}
-                      {prior && writable && (
+                      {prior && writable && !live(org) && (
                         <IconButton label="Retry in composer" onClick={() => compose(prior.text, prior.files)}>
                           <RotateCw />
                         </IconButton>
@@ -358,9 +380,16 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
                     </div>
                   )}
                 </article>
+                {request && (
+                  <button className="ro-live-request" data-owner={owner} onClick={() => open('task', request.id)}>
+                    {taskProgress(org, request)} · Task details <ChevronRight size={13} />
+                  </button>
+                )}
+                {live(org) && delegated.length > 0 && <Delegation org={org} tasks={delegated} />}
               </Fragment>
             )
           })}
+          {end === undefined && live(org) && <LiveActivity org={org} thread={thread} />}
           {end !== undefined && (
             <button
               className="ro-load"
@@ -383,7 +412,9 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
               <strong>
                 {details.sender === 'owner'
                   ? 'You'
-                  : org.employees.find((e) => e.id === details.sender)?.name || 'Shared message'}
+                  : details.sender === 'schedule'
+                    ? 'Scheduled task'
+                    : org.employees.find((e) => e.id === details.sender)?.name || 'Shared message'}
               </strong>
             </p>
             <p className="muted">
@@ -391,6 +422,17 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
               {new Date(details.at).toLocaleTimeString([], { hour12: format ? format === '12h' : undefined })}
             </p>
             <MessageBody text={details.text || details.action || ''} />
+            {live(org) && (
+              <p className="muted">
+                Private conversation ·{' '}
+                {details.sender === thread.members[0]
+                  ? 'To owner'
+                  : 'To ' + org.employees.find((e) => e.id === thread.members[0])?.name}
+              </p>
+            )}
+            {details.files?.map((id) => (
+              <Attachment key={id} id={id} org={org} />
+            ))}
             <small>Message ID</small>
             <code>{details.id}</code>
             {details.tasks?.map((id) => (
@@ -431,6 +473,7 @@ export const Timeline = memo(
     a.org.knowledge === b.org.knowledge &&
     a.org.employees === b.org.employees &&
     a.org.tasks === b.org.tasks &&
+    a.org.approvals === b.org.approvals &&
     a.org.computers === b.org.computers &&
     a.target === b.target &&
     a.latest === b.latest &&

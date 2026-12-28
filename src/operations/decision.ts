@@ -1,3 +1,4 @@
+import { localReview } from './execution'
 import { services } from '../services'
 import { uid, log, type Workspace, type Approval, type Org } from '../model'
 import { resourceDecision } from '../resources/decisions'
@@ -6,6 +7,7 @@ import { approvalAction, deliver, effectivePolicy, expire, sheetDrafts, sameRevi
 
 export type Decision = 'Approved' | 'Declined' | 'Changes requested'
 export function blockReason(o: Org, a: Approval, selected?: number[]) {
+  if (!localReview(o, a)) return 'This request must be reviewed by the background service.'
   const e = o.employees.find((employee) => employee.id === a.employeeId && !employee.archived)
   if (!e) return 'Employee unavailable'
   if (
@@ -114,7 +116,7 @@ export function decide(
 ): string | undefined {
   const o = w.orgs.find((org) => org.id === orgId)
   const a = o?.approvals.find((item) => item.id === snapshot.id)
-  if (!o || !a || a.status !== 'Pending' || !sameReview(a, snapshot))
+  if (!o || !a || !localReview(o, a) || a.status !== 'Pending' || !sameReview(a, snapshot))
     return 'Request changed. Reopen it to review.'
   const stale = () => {
     expire(o, a, 'Request expired or changed. A fresh request is required.')

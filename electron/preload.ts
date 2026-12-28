@@ -29,6 +29,7 @@ listen('edits', (patches: Patch[], own: boolean) => {
 })
 
 const desktop: Desktop = {
+  runtime: (method, payload) => ipcRenderer.invoke('runtime', method, payload ?? {}),
   platform: process.platform,
   async load() {
     return (current = await ipcRenderer.invoke('load'))

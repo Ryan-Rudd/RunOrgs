@@ -31,3 +31,7 @@ The office was generated with OpenAI ImageGen. Use the checked-in image to repro
 > Photograph a miniature modernist office model in a dark studio, elevated isometric view. Three brushed-metal desks with warm monitors, a ribbed glass conference room, one tree and three vivid chartreuse lamps. A slim lime line connects the desks along the graphite plinth. Show the entire model centered in a square, with a matte near-black background and crisp silver highlights. Leave out people, lettering, logos and interface elements.
 
 Keep raw captures, personal profiles and unused variants out of commits. Check any new third-party asset terms before distribution.
+
+## Live execution screenshot
+
+[hermes-reader.png](hermes-reader.png) is a desktop capture from the [opt-in three-employee proof](../execution-report.md#repeat-the-acceptance-test). To refresh it, inspect the new run's `03-live.png` in the ignored QA directory. Use only that isolated fictional organization and public reader page. Exclude control tokens, profile paths, private messages and actual customer material. The existing demo workbook images illustrate the separate offline simulator.

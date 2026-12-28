@@ -15,6 +15,7 @@ import {
   type IpcMainEvent,
   type IpcMainInvokeEvent,
 } from 'electron'
+import { RuntimeHost } from './runtime/host'
 import { isAbsolute, join } from 'node:path'
 import { mkdirSync, statSync } from 'node:fs'
 import { z } from 'zod'
@@ -36,6 +37,7 @@ const path = join(app.getPath('userData'), 'workspace.sqlite')
 const credentials = new Credentials(join(app.getPath('userData'), 'credentials'), safeStorage)
 const icon = join(app.getAppPath(), app.isPackaged ? 'dist' : 'build', 'icon.png')
 let db: WorkspaceRepository | undefined
+const runtime = new RuntimeHost(() => repository().load())
 let primary: BrowserWindow | undefined
 let tray: Tray | undefined
 let quitting = false,
@@ -177,7 +179,8 @@ function create(route = '', computer = false) {
     if (quitting) return
     let behavior
     try {
-      behavior = db?.load()?.prefs.closeBehavior ?? 'Quit'
+      const prefs = db?.load()?.prefs
+      behavior = prefs?.background ? 'Background' : (prefs?.closeBehavior ?? 'Quit')
     } catch {
       /* recovery */
     }
@@ -309,6 +312,10 @@ async function revealCredential(win: BrowserWindow, ref: unknown) {
 }
 
 function installBridge() {
+  ipcMain.handle('runtime', (event, method: unknown, payload: unknown) => {
+    const win = source(event)
+    return runtime.request(win, win === primary, method, payload)
+  })
   ipcMain.handle('load', (event) => {
     clearTimeout(bootTimers.get(source(event)))
     return repository().load()
@@ -316,6 +323,7 @@ function installBridge() {
   ipcMain.handle('save', (event, data: unknown) => {
     const origin = source(event)
     repository().save(data)
+    runtime.changed()
     closeMissingRoutes()
     for (const win of windowsByRoute.values())
       if (win !== origin) win.webContents.send('workspace', repository().load())
@@ -324,6 +332,7 @@ function installBridge() {
   ipcMain.handle('patch', (event, data: unknown, orgIds: unknown) => {
     const origin = source(event)
     const patches = repository().patch(data, orgIds)
+    runtime.changed()
     closeMissingRoutes()
     for (const win of windowsByRoute.values()) win.webContents.send('edits', patches, win === origin)
     if (patches.some((p) => p.path[0] === 'prefs')) refreshTheme()
@@ -449,7 +458,7 @@ else {
     if (!mac) app.quit()
   })
   app.on('before-quit', (event) => {
-    if (allowQuit || !windowsByRoute.size) return
+    if (allowQuit) return
     event.preventDefault()
     if (quitting) return
     quitting = true
@@ -458,8 +467,10 @@ else {
       win.webContents.send('command', 'flush')
     }
     setTimeout(() => {
-      allowQuit = true
-      app.quit()
+      void runtime.close().finally(() => {
+        allowQuit = true
+        app.quit()
+      })
     }, 300)
   })
   app.on('will-quit', () => {

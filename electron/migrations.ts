@@ -171,12 +171,16 @@ const migrations = [
       ${timestamps}, PRIMARY KEY(org_id, id)
     ) STRICT;
   `,
+  // Every company in the first release was simulated, including user-created
+  // ones without the seeded-demo flag. Never synthesize live requests on upgrade.
+  `UPDATE organization_settings SET payload=json_set(payload, '$.execution','demo');`,
 ]
 
-export function migrate(db: DatabaseSync) {
+export function migrate(db: DatabaseSync, beforeUpgrade?: (version: number) => void) {
   db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON;')
   const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
   if (version > migrations.length) throw Error('This workspace requires a newer version of RunOrgs.')
+  if (version > 0 && version < migrations.length) beforeUpgrade?.(version)
   for (let i = version; i < migrations.length; i++) {
     transaction(db, () => {
       db.exec(migrations[i])

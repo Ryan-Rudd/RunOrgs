@@ -3,6 +3,7 @@ import { templates as roles } from '../people/roles'
 import { canReportTo } from '../people/hierarchy'
 
 export const templates = {
+  'Founding team': ['An executive, a research analyst and a business development specialist.', 3],
   'Solo executive': ['One CEO, reporting directly to you.', 1],
   Startup: ['An executive team, engineering, sales and research.', 6],
   'Operations team': ['An operations lead and four specialists.', 5],
@@ -43,6 +44,12 @@ export function teamFor(name: Template): Employee[] {
   }
   const ceo = employee('Eleanor Hayes', 'Chief Executive Officer', 'Executive', 1)
   if (name === 'Solo executive') return [ceo]
+  if (name === 'Founding team')
+    return [
+      ceo,
+      employee('James Foster', 'Research Analyst', 'Research', 6, ceo.id),
+      employee('Sofia Bennett', 'Business Development Specialist', 'Sales', 5, ceo.id),
+    ]
   const coo = employee('Marcus Chen', 'Chief Operating Officer', 'Operations', 2, ceo.id)
   return [
     ceo,
@@ -80,6 +87,7 @@ export function prepareTeam(team: Employee[], timezone: string) {
   const related: Record<string, string> = {
     'Head of Engineering': 'CTO',
     'Business Development': 'Sales Representative',
+    'Business Development Specialist': 'Sales Representative',
     'Operations Manager': 'COO',
     'Administrative Specialist': 'Executive Assistant',
     'Customer Support Specialist': 'Customer Support Representative',

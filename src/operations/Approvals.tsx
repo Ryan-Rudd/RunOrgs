@@ -27,6 +27,8 @@ import {
   longDate,
   unique,
 } from './controls'
+import { belongsToMode, usesHermes } from './execution'
+import { RuntimeReview } from './RuntimeReview'
 import { decide, blockReason, type Decision } from './decision'
 import { approvalAction, effectivePolicy, monthSpend } from './policy'
 
@@ -40,8 +42,8 @@ function money(o: Org, amount: number) {
 const emptyFilters = { company: '', employee: '', department: '', type: '', amount: '', date: '' }
 
 export function Approvals() {
-  const orgs = useApp((s) => s.ws.orgs)
   const active = useOrg()
+  const orgs = useApp((s) => s.ws.orgs).filter((org) => usesHermes(org) === usesHermes(active))
   const prefs = useApp((s) => s.ws.prefs)
   const [tab, setTab] = useState('Pending')
   const [search, setSearch] = useState('')
@@ -49,12 +51,21 @@ export function Approvals() {
   const [expand, setExpand] = useState(false)
   const org = orgs.find((o) => o.id === filters.company) ?? active
   const people = org.employees
-  const filtered = org.approvals
+  const approvals = org.approvals.filter((a) => belongsToMode(org, a))
+  const filtered = approvals
     .map((a) => ({ a, e: people.find((e) => e.id === a.employeeId) }))
     .filter(
       ({ a, e }) =>
         (tab === 'All' || tab === a.status) &&
-        contains(search, a.title, a.reason, a.type, e?.name, a.drafts?.map((d) => d.to).join(' ')) &&
+        contains(
+          search,
+          a.title,
+          a.reason,
+          a.type,
+          e?.name,
+          String(a.data?.recipient ?? ''),
+          a.drafts?.map((d) => d.to).join(' '),
+        ) &&
         (!filters.employee || a.employeeId === filters.employee) &&
         (!filters.department || e?.department === filters.department) &&
         (!filters.type || a.type === filters.type) &&
@@ -72,7 +83,11 @@ export function Approvals() {
       <div className="ops">
         <Tabs
           current={tab}
-          options={['Pending', 'Approved', 'Declined', 'Changes requested', 'Expired', 'All']}
+          options={
+            usesHermes(org)
+              ? ['Pending', 'Approved', 'Declined', 'Expired', 'All']
+              : ['Pending', 'Approved', 'Declined', 'Changes requested', 'Expired', 'All']
+          }
           onChange={setTab}
         />
         <div className="ops-toolbar">
@@ -102,19 +117,21 @@ export function Approvals() {
             <Select
               label="Request type"
               value={filters.type}
-              items={[['', 'All types'], ...unique(org.approvals.map((a) => a.type))]}
+              items={[['', 'All types'], ...unique(approvals.map((a) => a.type))]}
               onChange={(type) => setFilters({ ...filters, type })}
             />
-            <label className="ops-field">
-              Minimum amount
-              <input
-                type="number"
-                min={0}
-                value={filters.amount}
-                placeholder="Any amount"
-                onChange={(e) => setFilters({ ...filters, amount: e.target.value })}
-              />
-            </label>
+            {!usesHermes(org) && (
+              <label className="ops-field">
+                Minimum amount
+                <input
+                  type="number"
+                  min={0}
+                  value={filters.amount}
+                  placeholder="Any amount"
+                  onChange={(e) => setFilters({ ...filters, amount: e.target.value })}
+                />
+              </label>
+            )}
             <DateField
               label="Requested on"
               value={filters.date}
@@ -177,8 +194,12 @@ export function Approvals() {
           ) : tab === 'Pending' ? (
             <Empty
               icon={<CircleCheck />}
-              title="You're all caught up."
-              help="There are no decisions waiting for your review."
+              title={usesHermes(org) ? 'No pending requests.' : "You're all caught up."}
+              help={
+                usesHermes(org)
+                  ? 'This list reflects the last synchronization with the background service.'
+                  : 'There are no decisions waiting for your review.'
+              }
             />
           ) : (
             <Empty
@@ -195,12 +216,13 @@ export function Approvals() {
 export function ApprovalDetail({ id }: { id: string }) {
   const o = useOrg()
   const a = o.approvals.find((item) => item.id === id)
-  if (!a)
+  if (!a || !belongsToMode(o, a))
     return (
       <Dialog title="Request unavailable">
         <p className="muted">This request no longer exists in this company.</p>
       </Dialog>
     )
+  if (usesHermes(o)) return <RuntimeReview key={o.id + id} org={o} approval={a} />
   return <Review key={id} org={o} approval={a} />
 }
 

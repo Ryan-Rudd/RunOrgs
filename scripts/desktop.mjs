@@ -1,6 +1,10 @@
 import { build } from 'esbuild'
 await build({
-  entryPoints: ['electron/main.ts', 'electron/preload.ts'],
+  entryPoints: {
+    main: 'electron/main.ts',
+    preload: 'electron/preload.ts',
+    runorgsd: 'electron/runtime/runorgsd.ts',
+  },
   platform: 'node',
   external: ['electron'],
   format: 'cjs',

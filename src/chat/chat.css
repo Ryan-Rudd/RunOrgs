@@ -932,3 +932,76 @@
 .ro-references {
   margin-top: 8px;
 }
+.ro-live-job {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: var(--ro-msg-gap);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ro-live-job .row {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.ro-live-job small {
+  color: var(--muted);
+}
+.ro-stream {
+  white-space: pre-wrap;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.ro-live-request {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  width: fit-content;
+  font-size: 0.87rem;
+  color: var(--muted);
+  margin-top: 5px;
+}
+.ro-live-request[data-owner='true'] {
+  margin-left: auto;
+}
+.ro-live-request:hover {
+  color: var(--text);
+}
+.ro-run-details > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 35%) 1fr;
+  gap: 8px;
+  padding: 5px 0;
+}
+.ro-run-details dt {
+  color: var(--muted);
+}
+.ro-run-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.ro-chat .ro-composer-info {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 4px 6px;
+  font-size: 0.87rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.ro-composer-info button {
+  flex: none;
+  padding: 4px 6px;
+}
+.ro-chat .ro-offline {
+  overflow-wrap: anywhere;
+}
+.ro-chat .ro-offline[role='alert'] {
+  max-height: 120px;
+  overflow: auto;
+  align-items: flex-start;
+  justify-content: flex-start;
+}

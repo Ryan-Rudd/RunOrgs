@@ -1,3 +1,4 @@
+import { localReview, usesHermes } from '../operations/execution'
 import type { Approval, Employee, FileItem, Item, Options, Org } from '../model'
 import { log, uid } from '../model'
 
@@ -44,6 +45,7 @@ export function updateDocument(item: Item, text: string) {
 }
 
 export function requestRevision(org: Org, doc: Item, employeeId: string, text: string) {
+  if (usesHermes(org)) return
   const id = uid()
   org.approvals.unshift({
     id,
@@ -59,6 +61,7 @@ export function requestRevision(org: Org, doc: Item, employeeId: string, text: s
 }
 
 export function requestUse(org: Org, item: Item, employeeId: string) {
+  if (usesHermes(org)) return
   const id = uid()
   org.approvals.unshift({
     id,
@@ -74,8 +77,13 @@ export function requestUse(org: Org, item: Item, employeeId: string) {
 }
 
 export function invalidateRequests(org: Org, id: string) {
+  if (usesHermes(org)) return
   for (const approval of org.approvals) {
-    if (approval.status === 'Pending' && (approval.data?.knowledgeId === id || approval.data?.vaultId === id)) {
+    if (
+      localReview(org, approval) &&
+      approval.status === 'Pending' &&
+      (approval.data?.knowledgeId === id || approval.data?.vaultId === id)
+    ) {
       approval.status = 'Expired'
       approval.decision = 'The item or its access rules changed. A new request is required.'
       org.notifications
@@ -89,6 +97,7 @@ export function invalidateRequests(org: Org, id: string) {
 
 /** Called inside the same update as the owner's decision. Never returns secret material. */
 export function resourceDecision(org: Org, approval: Approval, approved: boolean): boolean {
+  if (!localReview(org, approval)) return false
   if (!approved) return true
   const { knowledgeId, vaultId, revision, proposedText } = approval.data ?? {}
   const employee = org.employees.find((e) => e.id === approval.employeeId && !e.archived)
@@ -121,6 +130,7 @@ export function resourceDecision(org: Org, approval: Approval, approved: boolean
 }
 
 export function revokeAllResources(org: Org) {
+  if (usesHermes(org)) return
   for (const connection of org.integrations) {
     connection.data = { ...connection.data, status: 'Disconnected', employees: [], departments: [] }
     connection.at = Date.now()

@@ -35,6 +35,7 @@ import { Sheet } from '../computer/Sheet'
 import { Blank, departmentNames, displayTime, Filter, Markup, Picker, Rail } from './common'
 import { ancestry, canAttach } from './decisions'
 import { isAudio, isImage, validName } from './documentIO'
+import { usesHermes } from '../operations/execution'
 import { services } from '../services'
 import { PdfPreview } from './PdfPreview'
 
@@ -196,12 +197,16 @@ export function Files() {
       { label: 'Move', icon: FolderInput, onSelect: () => setEditor({ action: 'Move', item }) },
       { label: 'Copy', icon: Copy, onSelect: () => copy(item) },
       ...(!folder(item) ? [{ label: 'Download', icon: Download, onSelect: () => download(item) }] : []),
-      { label: 'Share with employee', icon: Share2, onSelect: () => setEditor({ action: 'Share', item }) },
-      {
-        label: 'Attach to conversation',
-        icon: MessageSquarePlus,
-        onSelect: () => setEditor({ action: 'Attach', item }),
-      },
+      ...(usesHermes(org)
+        ? []
+        : [
+            { label: 'Share with employee', icon: Share2, onSelect: () => setEditor({ action: 'Share', item }) },
+            {
+              label: 'Attach to conversation',
+              icon: MessageSquarePlus,
+              onSelect: () => setEditor({ action: 'Attach', item }),
+            },
+          ]),
       {
         label: 'Move to trash',
         icon: Trash2,
@@ -281,7 +286,7 @@ export function Files() {
             [home, Folders],
             ['Departments', Users],
             ['Employees', User],
-            ['Shared', Share2],
+            ...(!usesHermes(org) ? [['Shared', Share2] as [string, typeof Share2]] : []),
             ['Recent', Clock3],
             ['Starred', Star],
             ['Trash', Trash2],
@@ -393,7 +398,9 @@ export function Files() {
                                 ? 'Click to restore'
                                 : [
                                     who || item.data?.department || 'Owner',
-                                    item.shared?.length ? 'Shared with ' + item.shared.length : '',
+                                    !usesHermes(org) && item.shared?.length
+                                      ? 'Shared with ' + item.shared.length
+                                      : '',
                                   ]
                                     .filter(Boolean)
                                     .join(' · ')}
@@ -452,6 +459,8 @@ function FileAction({
   const naming = creating || action === 'Rename'
   const moving = creating || action === 'Move'
   function submit() {
+    if (usesHermes(org) && (action === 'Attach' || action === 'Share'))
+      return setError('Attachments and file sharing are unavailable for these employees.')
     const extension = action === 'New spreadsheet' ? '.xlsx' : action === 'New document' ? '.md' : ''
     const title = name.trim() + (name.toLowerCase().endsWith(extension) ? '' : extension)
     if (naming && !validName(name)) return setError('Enter a valid name without slashes.')
@@ -603,6 +612,9 @@ export function FilePreview({ id }: { id: string }) {
   if (!file || !canAttach(file, org))
     return <Dialog title="File unavailable">Check the trash or ask the owner to restore this file.</Dialog>
   const data = file.content || ''
+  const source =
+    usesHermes(org) &&
+    org.tasks.find((t) => t.data?.live === true && file.id === 'artifact-' + t.id && t.files?.includes(file.id))
   function save(patch: Partial<FileItem>) {
     edit((o) => {
       const f = o.files.find((f) => f.id === id)
@@ -615,6 +627,12 @@ export function FilePreview({ id }: { id: string }) {
   return (
     <Dialog title={file.name} width={file.sheets ? 1060 : 760}>
       <div className="stack">
+        {source && (
+          <p className="res-caption">
+            Created by {org.employees.find((e) => e.id === source.employeeId)?.name ?? 'a former employee'} ·{' '}
+            {source.title}. Editing this workspace copy does not change the original task record.
+          </p>
+        )}
         {file.sheets ? (
           <>
             <div className="res-sheet">

@@ -1,0 +1,114 @@
+import type { Approval, Org, Employee, Item } from '../../src/model'
+
+export type LiveJob = {
+  id: string
+  taskId: string
+  orgId: string
+  employeeId: string
+  conversationId: string
+  text: string
+  title: string
+  created: number
+  updated: number
+  parentId?: string
+  status: 'queued' | 'running' | 'failed' | 'cancelled' | 'completed' | 'waiting' | 'blocked'
+  result?: string
+  summary?: string
+  error?: string
+  partial?: string
+  knowledge?: string
+  usage?: number
+  breakdown?: { input: number; output: number; cacheRead?: number }
+  attempt: number
+  depends?: string
+  artifact?: { name: string; text: string }
+  source: 'owner' | 'schedule' | 'employee'
+  due: number
+  priority: number
+  lease?: number
+  started?: number
+  attemptId?: string
+  route: string
+}
+export type ExecutionOrg = Pick<
+  Org,
+  'id' | 'name' | 'settings' | 'timezone' | 'policies' | 'autonomy' | 'paused' | 'objective'
+> & { employees: Employee[]; knowledge?: Item[] }
+export type Connection = {
+  provider: string
+  model: string
+  endpoint?: string
+  ready: boolean
+  verifiedAt?: number
+}
+export type EventRow = {
+  seq: number
+  id: string
+  version: 1
+  orgId: string
+  taskId?: string
+  employeeId?: string
+  conversationId?: string
+  type: string
+  at: number
+  detail: string
+}
+export type Review = Approval & { orgId: string }
+export type Snapshot = {
+  jobs: LiveJob[]
+  reviews: Review[]
+  events: EventRow[]
+  cursor: number
+  session: string
+  full: boolean
+}
+export type Schedule = {
+  id: string
+  orgId: string
+  employeeId: string
+  text: string
+  due: number
+  interval: number
+  missed: 'skip' | 'once'
+  enabled: boolean
+  route?: string
+}
+export type Stats = {
+  uptime: number
+  rss: number
+  free: number
+  total: number
+  load: number
+  workers: number
+  queued: number
+  identities: number
+  maxWorkers: number
+  dailyLimit: number
+  calls: number
+  tokens: number
+  stopped: boolean
+  remote: boolean
+}
+export const methods = [
+  'discover',
+  'install',
+  'config',
+  'configure',
+  'disconnect',
+  'oauth',
+  'aws',
+  'browser',
+  'enqueue',
+  'control',
+  'emergency',
+  'decision',
+  'snapshot',
+  'health',
+  'limits',
+  'schedule',
+  'schedules',
+  'unschedule',
+  'openDevice',
+  'choose',
+] as const
+export type Method = (typeof methods)[number]

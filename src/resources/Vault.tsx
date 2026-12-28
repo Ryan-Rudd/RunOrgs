@@ -23,6 +23,7 @@ import { edit, open, toast, useApp, useOrg } from '../store'
 import { Dialog, IconButton, Menu, PageView } from '../ui'
 import { Blank, displayTime, Filter, Picker, Rail } from './common'
 import { invalidateRequests, list, requestUse } from './decisions'
+import { usesHermes } from '../operations/execution'
 import { fields, groups, itemKind, secretLabel, validateMetadata, type Group } from './vaultModel'
 
 const icons: Record<Group, LucideIcon> = {
@@ -44,8 +45,29 @@ function lastUsed(item: Item) {
   return Number(item.data?.lastUsed) || 0
 }
 
+function metadataFields(type: Group, live: boolean) {
+  return fields[type].filter(
+    ([key, , kind]) =>
+      !live ||
+      (kind !== 'check' &&
+        ![
+          'daily',
+          'capabilities',
+          'rotation',
+          'restrictions',
+          'public',
+          'limit',
+          'transaction',
+          'threshold',
+          'merchants',
+        ].includes(key)),
+  )
+}
+
 export function Vault() {
   const org = useOrg()
+  const live = usesHermes(org)
+  const categories = groups.filter((type) => !live || type !== 'Payment methods')
   const [active, setActive] = useState(all)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<{ id: string; type: Group; creating?: boolean }>()
@@ -89,7 +111,7 @@ export function Vault() {
                 New item
               </button>
             }
-            items={groups.map((type) => ({
+            items={categories.map((type) => ({
               label: type,
               icon: icons[type],
               onSelect: () => setSelected({ id: uid(), type, creating: true }),
@@ -107,9 +129,13 @@ export function Vault() {
           }}
           options={[
             [all, VaultIcon],
-            ...groups.map((g): [string, LucideIcon] => [g, icons[g]]),
-            [shared, Users],
-            [recent, Clock3],
+            ...categories.map((g): [string, LucideIcon] => [g, icons[g]]),
+            ...(!live
+              ? ([
+                  [shared, Users],
+                  [recent, Clock3],
+                ] as [string, LucideIcon][])
+              : []),
           ]}
         >
           <hr />
@@ -126,23 +152,27 @@ export function Vault() {
             <span className="grow truncate">
               {org.name} · {active}
             </span>
-            <span className="res-date">Last used</span>
+            <span className="res-date">{live ? 'Last updated' : 'Last used'}</span>
           </div>
           {!entries.length && (
             <Blank icon={VaultIcon} title={query ? 'No matching items.' : 'No items here yet.'}>
               <small>
                 {query
                   ? 'Search by service or item name.'
-                  : 'Add a login, managed identity or payment reference using New item.'}
+                  : live
+                    ? 'Add a login or secure note using New item.'
+                    : 'Add a login, managed identity or payment reference using New item.'}
               </small>
             </Blank>
           )}
           {entries.map((item) => {
             const type = itemKind(item)
             const Icon = icons[type]
-            const count = list(item.data?.employees).filter((id) =>
-              org.employees.some((e) => e.id === id && !e.archived),
-            ).length
+            const count = live
+              ? 0
+              : list(item.data?.employees).filter((id) => org.employees.some((e) => e.id === id && !e.archived))
+                  .length
+            const date = live ? item.at : lastUsed(item)
             return (
               <div key={item.id} className="res-line">
                 <button className="res-item" onClick={() => setSelected({ id: item.id, type })}>
@@ -161,14 +191,14 @@ export function Vault() {
                       {count ? count + ' authorized ' + (count === 1 ? 'employee' : 'employees') : 'Owner only'}
                     </small>
                   </span>
-                  <span className="res-date">{lastUsed(item) ? displayTime(lastUsed(item)) : 'Never'}</span>
+                  <span className="res-date">{date ? displayTime(date) : 'Never'}</span>
                 </button>
               </div>
             )
           })}
           <p className="res-caption row" style={{ marginTop: 20 }}>
             <ShieldCheck />
-            {storage} · Employee access is simulated.
+            {storage} · {live ? 'Owner only. Hermes cannot access these items.' : 'Employee access is simulated.'}
           </p>
         </section>
       </div>
@@ -193,6 +223,7 @@ export function Vault() {
 type DialogProps = { id: string; type: Group; org: Org; item?: Item; dismiss: () => void; onSave: () => void }
 function VaultDialog(props: DialogProps) {
   const { org, id, type, item, dismiss, onSave } = props
+  const live = usesHermes(org)
   const [mode, setMode] = useState(item ? 'details' : 'edit')
   const [user, setUser] = useState('')
   const [status, setStatus] = useState('')
@@ -242,9 +273,10 @@ function VaultDialog(props: DialogProps) {
         if (o.id !== org.id) return
         invalidateRequests(o, id)
         o.vault = o.vault.filter((v) => v.id !== id)
-        for (const tool of o.integrations) {
-          if (tool.data?.ref === id) tool.data = { ...tool.data, ref: '', status: 'Needs configuration' }
-        }
+        if (!usesHermes(o))
+          for (const tool of o.integrations) {
+            if (tool.data?.ref === id) tool.data = { ...tool.data, ref: '', status: 'Needs configuration' }
+          }
         log(o, 'Vault item removed', 'Vault', undefined, id)
       })
       dismiss()
@@ -256,6 +288,7 @@ function VaultDialog(props: DialogProps) {
     }
   }
   function revoke() {
+    if (live) return
     edit((o) => {
       const entry = o.vault.find((v) => v.id === id)
       if (!entry) return
@@ -269,7 +302,7 @@ function VaultDialog(props: DialogProps) {
     toast('Access revoked.')
   }
   const data = item?.data ?? {}
-  const employees = org.employees.filter((e) => !e.archived && list(data.employees).includes(e.id))
+  const employees = live ? [] : org.employees.filter((e) => !e.archived && list(data.employees).includes(e.id))
   const logs = org.events.filter((e) => e.type === 'Vault' && e.targetId === id)
   const pending = org.approvals.filter((a) => a.data?.vaultId === id && a.status === 'Pending')
   const risks = org.integrations.filter((tool) => tool.data?.ref === id)
@@ -294,9 +327,15 @@ function VaultDialog(props: DialogProps) {
         <div className="stack">
           <h3>{mode === 'remove' ? 'Delete this item?' : 'Revoke employee access?'}</h3>
           <p className="muted">
-            This removes {employees.length} employee grants and expires {pending.length} pending requests.
-            {mode === 'remove' &&
-              ' Any stored secret will be deleted. ' + risks.length + ' integrations will lose access.'}
+            {live ? (
+              'Deleting this item removes its metadata and any stored secret. This cannot be undone.'
+            ) : (
+              <>
+                This removes {employees.length} employee grants and expires {pending.length} pending requests.
+                {mode === 'remove' &&
+                  ' Any stored secret will be deleted. ' + risks.length + ' integrations will lose access.'}
+              </>
+            )}
           </p>
           {error && (
             <p className="res-error" role="alert">
@@ -315,10 +354,10 @@ function VaultDialog(props: DialogProps) {
       ) : (
         <div className="stack">
           <div className="res-caption">
-            {type} · {org.name} · Demo access
+            {type} · {org.name} · {live ? 'Owner only' : 'Demo access'}
           </div>
           <dl className="res-info">
-            {fields[type]
+            {metadataFields(type, live)
               .filter(([key]) => data[key] !== undefined && data[key] !== '')
               .map(([key, label, kind]) => (
                 <div key={key}>
@@ -334,7 +373,7 @@ function VaultDialog(props: DialogProps) {
                   </dd>
                 </div>
               ))}
-            {type === 'Payment methods' && (
+            {!live && type === 'Payment methods' && (
               <div>
                 <dt>Available allowance</dt>
                 <dd>
@@ -345,7 +384,7 @@ function VaultDialog(props: DialogProps) {
                 </dd>
               </div>
             )}
-            {type === 'Business identities' && (
+            {!live && type === 'Business identities' && (
               <div>
                 <dt>Shareable fields</dt>
                 <dd>{list(data.registrationFields).join(', ') || 'None'}</dd>
@@ -364,14 +403,23 @@ function VaultDialog(props: DialogProps) {
                 </dd>
               </div>
             )}
-            <div>
-              <dt>Last used</dt>
-              <dd>{item && lastUsed(item) ? displayTime(lastUsed(item)) : 'Never'}</dd>
-            </div>
-            <div>
-              <dt>Authorized employees</dt>
-              <dd>{employees.map((e) => e.name).join(', ') || 'None'}</dd>
-            </div>
+            {live ? (
+              <div>
+                <dt>Last updated</dt>
+                <dd>{displayTime(item?.at)}</dd>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <dt>Last used</dt>
+                  <dd>{item && lastUsed(item) ? displayTime(lastUsed(item)) : 'Never'}</dd>
+                </div>
+                <div>
+                  <dt>Authorized employees</dt>
+                  <dd>{employees.map((e) => e.name).join(', ') || 'None'}</dd>
+                </div>
+              </>
+            )}
           </dl>
           {employees.length > 0 && (
             <>
@@ -433,10 +481,12 @@ function VaultDialog(props: DialogProps) {
                 Revoke grants
               </button>
             )}
-            <button className="primary" onClick={() => setMode('edit')}>
-              <Pencil />
-              Edit item
-            </button>
+            {(!live || type !== 'Payment methods') && (
+              <button className="primary" onClick={() => setMode('edit')}>
+                <Pencil />
+                Edit item
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -455,6 +505,7 @@ function VaultForm({
   back,
   onSave,
 }: DialogProps & { status: string; busy: boolean; setBusy: (v: boolean) => void; back: () => void }) {
+  const live = usesHermes(org)
   const [name, setName] = useState(item?.name ?? '')
   const [data, setData] = useState<Options>({ review: true, ...item?.data })
   const [error, setError] = useState('')
@@ -473,7 +524,14 @@ function VaultForm({
       if (value && window.desktop) await window.desktop.secret(reference(org, id), value)
       if (input.current) input.current.value = ''
       if (useApp.getState().ws.active !== org.id) return
-      const next: Item = { id, name: name.trim(), type, data, at: Date.now() }
+      const metadata = live
+        ? Object.fromEntries(
+            metadataFields(type, true)
+              .filter(([key]) => data[key] !== undefined)
+              .map(([key]) => [key, data[key]]),
+          )
+        : data
+      const next: Item = { id, name: name.trim(), type, data: metadata, at: Date.now() }
       edit((o) => {
         invalidateRequests(o, id)
         const index = o.vault.findIndex((entry) => entry.id === id)
@@ -499,18 +557,20 @@ function VaultForm({
       }}
     >
       <p className="res-caption">
-        {type === 'Payment methods'
-          ? 'Demo metadata only. Payment processing requires a tokenized provider. Never enter full card numbers or security codes.'
-          : type === 'Email accounts'
-            ? 'This saves a sending identity. Provisioning an address requires a connected email provider.'
-            : 'Descriptive fields are included in workspace exports. Keep secrets out of these fields.'}
+        {live
+          ? 'Only you can use this item. Descriptive fields are included in workspace exports. Enter secrets only in the protected field.'
+          : type === 'Payment methods'
+            ? 'Demo metadata only. Payment processing requires a tokenized provider. Never enter full card numbers or security codes.'
+            : type === 'Email accounts'
+              ? 'This saves a sending identity. Provisioning an address requires a connected email provider.'
+              : 'Descriptive fields are included in workspace exports. Keep secrets out of these fields.'}
       </p>
       <label className="field">
         {type === 'Payment methods' ? 'Card nickname' : 'Item name'}
         <input required maxLength={120} autoFocus value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <div className="res-split">
-        {fields[type].map(([key, label, kind = 'text']) =>
+        {metadataFields(type, live).map(([key, label, kind = 'text']) =>
           kind === 'check' ? (
             <label className="res-checkbox" key={key}>
               <input type="checkbox" checked={!!data[key]} onChange={(e) => update(key, e.target.checked)} />
@@ -557,22 +617,24 @@ function VaultForm({
           </small>
         </label>
       )}
-      {type === 'Business identities' && (
+      {!live && type === 'Business identities' && (
         <Picker
           label="Approved registration fields"
-          options={fields[type]
+          options={metadataFields(type, live)
             .filter(([, , kind]) => kind !== 'check')
             .map(([, label]) => ({ name: label, id: label }))}
           value={list(data.registrationFields)}
           onChange={(v) => update('registrationFields', v)}
         />
       )}
-      <Picker
-        label="Authorized employees"
-        options={org.employees.filter((e) => !e.archived)}
-        value={list(data.employees)}
-        onChange={(v) => update('employees', v)}
-      />
+      {!live && (
+        <Picker
+          label="Authorized employees"
+          options={org.employees.filter((e) => !e.archived)}
+          value={list(data.employees)}
+          onChange={(v) => update('employees', v)}
+        />
+      )}
       {error && (
         <p className="res-error" role="alert">
           {error}

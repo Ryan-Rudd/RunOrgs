@@ -1,3 +1,5 @@
+import { live } from '../runtime/client'
+import { LiveCard } from './Live'
 import { canAttach } from '../resources/decisions'
 import { useState } from 'react'
 import { ExternalLink, LayoutGrid, List, Monitor, MoreHorizontal, Pause, Play, Plus } from 'lucide-react'
@@ -59,13 +61,18 @@ const modes = [
 
 export function Computers() {
   const org = useOrg()
+  const hermes = live(org)
   const settings = useApp((s) => s.ws.environment)
   const [mode, view] = useState<'Grid' | 'List' | 'Focused'>('Grid')
   const [config, setConfig] = useState<Computer | 'new'>()
   const [query, setQuery] = useState('')
   const visible = org.computers.filter((c) => {
     const name = org.employees.find((e) => e.id === c.employeeId)?.name || ''
-    return [name, c.name, activityFor(org, c)].join(' ').toLowerCase().includes(query.trim().toLowerCase())
+    if (hermes && !org.employees.some((e) => e.id === c.employeeId && !e.archived)) return false
+    return [name, c.name, hermes ? 'Chromium' : activityFor(org, c)]
+      .join(' ')
+      .toLowerCase()
+      .includes(query.trim().toLowerCase())
   })
   function focus(id: string) {
     edit((o) => {
@@ -82,10 +89,12 @@ export function Computers() {
           </IconButton>
         ))}
       </div>
-      <button className="btn" onClick={() => setConfig('new')}>
-        <Plus />
-        Create computer
-      </button>
+      {!hermes && (
+        <button className="btn" onClick={() => setConfig('new')}>
+          <Plus />
+          Create computer
+        </button>
+      )}
     </div>
   )
   const configDialog = config && (
@@ -119,7 +128,13 @@ export function Computers() {
           onChange={(e) => setQuery(e.target.value)}
         />
       ) : null}
-      {!visible.length && (
+      {hermes && !visible.length && !query && (
+        <div className="empty">
+          <Monitor />
+          Appoint an employee to use a private browser.
+        </div>
+      )}
+      {!visible.length && (!hermes || query) && (
         <div className="empty">
           <Monitor />
           {query ? 'No matching computers.' : 'No computer assigned.'}
@@ -131,6 +146,17 @@ export function Computers() {
       <div className="ro-pc-machines" data-mode={mode}>
         {visible.map((pc) => {
           const employee = org.employees.find((e) => e.id === pc.employeeId && !e.archived)
+          if (hermes)
+            return employee ? (
+              <LiveCard
+                key={JSON.stringify([org.id, employee.id])}
+                org={org}
+                pc={pc}
+                person={employee}
+                grid={mode === 'Grid'}
+                focus={() => focus(pc.id)}
+              />
+            ) : null
           const state = demoProvider.status(org, pc)
           const paused = state === 'Paused'
           const label = available(pc) ? (paused ? 'Resume' : 'Pause') : 'Start'

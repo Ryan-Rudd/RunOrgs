@@ -3,10 +3,73 @@ import { describe, expect, it } from 'vitest'
 import { validate } from '../../electron/validate'
 import { demo } from '../simulation/demo'
 import { effectivePolicy, invalidateApprovals } from '../operations/policy'
+import { newOrg } from '../model'
 import { canReportTo } from './hierarchy'
 import { newEmployee, retire, saveEmployee } from './records'
 
 describe('employee lifecycle', () => {
+  it('keeps a live identity and a single empty conversation without provisioning a demo workstation', () => {
+    const org = newOrg('Research')
+    org.settings.execution = 'hermes'
+    org.files.push({ id: 'staff', type: 'folder', name: 'Employees' })
+    const person = {
+      ...newEmployee(org),
+      name: 'Sam',
+      role: 'Lead',
+      department: 'Research',
+      permissions: { browse: false },
+    }
+    saveEmployee(org, person, true)
+    const [thread] = org.conversations
+    saveEmployee(org, { ...person, name: 'Cam' })
+    expect(org.employees).toMatchObject([
+      {
+        id: person.id,
+        name: 'Cam',
+        schedule: 'On demand',
+        profile: { computer: 'None' },
+        permissions: { browse: false },
+      },
+    ])
+    expect(org.conversations).toEqual([{ id: thread.id, members: [person.id], messages: [] }])
+    expect(org.computers).toEqual([])
+    expect(org.tasks).toEqual([])
+    expect(org.files.find((f) => f.employeeId === person.id)?.name).toBe('Cam')
+    const copy = newEmployee(org, {
+      ...person,
+      profile: { provider: 'old', tools: ['tool'], files: ['file'], purpose: 'Analyze' },
+      model: 'old',
+      memory: [{ id: 'a', name: 'note' }],
+    })
+    expect(copy.id).not.toBe(person.id)
+    expect(copy.model).toBeUndefined()
+    expect(copy.profile).toEqual({ computer: 'None', purpose: 'Analyze' })
+    expect(copy.memory).toBeUndefined()
+  })
+  it('requires active work and browser sessions to end before archiving a live employee', () => {
+    const org = newOrg('Research')
+    org.settings.execution = 'hermes'
+    const person = { ...newEmployee(org), name: 'Sam', role: 'Lead' }
+    saveEmployee(org, person, true)
+    org.tasks.push({
+      id: 'one',
+      title: 'Review',
+      employeeId: person.id,
+      status: 'Working',
+      data: { live: true, runtimeStatus: 'running' },
+    })
+    expect(() => retire(org, person.id)).toThrow('Stop active tasks')
+    org.tasks[0].data!.runtimeStatus = 'failed'
+    org.tasks[0].status = 'Blocked'
+    org.computers.push({ id: 'browser', employeeId: person.id, name: 'Browser', status: 'Working' })
+    expect(() => retire(org, person.id)).toThrow('browser')
+    org.computers[0].status = 'Offline'
+    retire(org, person.id)
+    expect(org.employees[0].archived).toBe(true)
+    expect(org.conversations[0].archived).toBe(true)
+    expect(org.tasks[0].status).toBe('Blocked')
+    expect(org.computers).toHaveLength(0)
+  })
   it('appoints, initializes, renames and persists a team member in a single organization', () => {
     const first = demo()
     const draft = newEmployee(first.orgs[0])

@@ -1,4 +1,5 @@
 import './base.css'
+import { startRuntime } from './runtime/client'
 import { createRoot } from 'react-dom/client'
 import { Component, useEffect, useState, type ReactNode, type CSSProperties } from 'react'
 import { Tooltip } from 'radix-ui'
@@ -50,6 +51,7 @@ function theme() {
 }
 function useLifecycle() {
   useShortcuts()
+  useEffect(startRuntime, [])
   useEffect(() => {
     const unlisten = listen(),
       mq = matchMedia('(prefers-color-scheme:light)')

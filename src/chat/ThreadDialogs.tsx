@@ -22,6 +22,7 @@ import { Avatar, Dialog, Menu } from '../ui'
 import { isRelationshipActive, relationshipAvailable } from '../operations/policy'
 import { canAttach } from '../resources/decisions'
 import { createThread, orderedHistory, participants, removeThread, threadName } from './threads'
+import { live } from '../runtime/client'
 import { Picker } from './Picker'
 
 export function exportConversation(org: Org, conversation: Conversation) {
@@ -44,6 +45,7 @@ type Mode = (typeof modes)[number]
 
 export function NewConversation() {
   const org = useOrg()
+  const connected = live(org)
   const initial = useApp((s) => s.modal?.id)
   const [mode, setMode] = useState<Mode>('People')
   const [selected, setSelected] = useState<string[]>(initial ? [initial] : [])
@@ -73,10 +75,17 @@ export function NewConversation() {
     [e.name, e.role, e.department].join(' ').toLowerCase().includes(search.toLowerCase()),
   )
   const subject = title.trim() || relation?.name || scope
-  const allowed = members.length > 0 && (mode !== 'Project' || !!subject) && (!external || !!relation)
+  const allowed =
+    (!connected || (members.length === 1 && !external)) &&
+    members.length > 0 &&
+    (mode !== 'Project' || !!subject) &&
+    (!external || !!relation)
   const toggle = (id: string) =>
-    setSelected(members.includes(id) ? members.filter((x) => x !== id) : [...(external ? [] : members), id])
-  const attachments = external ? [] : org.files.filter((f) => f.type !== 'folder' && canAttach(f, org))
+    setSelected(
+      members.includes(id) ? members.filter((x) => x !== id) : [...(external || connected ? [] : members), id],
+    )
+  const attachments =
+    connected || external ? [] : org.files.filter((f) => f.type !== 'folder' && canAttach(f, org))
   return (
     <Dialog title="New conversation" width={550}>
       <form
@@ -94,7 +103,7 @@ export function NewConversation() {
         }}
       >
         <div className="ro-switch">
-          {modes.map((value) => (
+          {(connected ? modes.filter((x) => x === 'People' || x === 'Project') : modes).map((value) => (
             <button
               key={value}
               type="button"
@@ -114,6 +123,12 @@ export function NewConversation() {
             </button>
           ))}
         </div>
+        {connected && (
+          <p className="muted">
+            Choose one employee for a private Hermes session. File attachments, group chat and cross-company
+            delivery are unavailable here.
+          </p>
+        )}
         {mode === 'Department' && (
           <label className="field">
             Department
@@ -258,7 +273,7 @@ export function NewConversation() {
           </div>
         )}
         <div className="dialog-actions">
-          {!external && (
+          {!external && !connected && (
             <button
               className="btn"
               style={{ marginRight: 'auto' }}
@@ -481,7 +496,8 @@ export function ConversationHistory() {
                     },
                     'separator',
                     {
-                      label: 'Delete conversation',
+                      label: live(org) ? 'Hermes history · archive only' : 'Delete conversation',
+                      disabled: live(org),
                       icon: Trash2,
                       danger: true,
                       onSelect: () =>

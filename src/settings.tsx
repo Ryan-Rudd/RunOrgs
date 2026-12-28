@@ -16,6 +16,8 @@ import {
   Code,
   Info,
   Cpu,
+  Server,
+  Activity,
   Plus,
   ArrowRight,
 } from 'lucide-react'
@@ -46,13 +48,20 @@ import {
 import { demo } from './simulation'
 import { categories } from './notifications'
 import { keys, shortcuts } from './commands'
+import { runtimeCall } from './runtime/client'
+import type { Stats } from '../electron/runtime/types'
+import { RuntimeSetup } from './runtime/Setup'
+import { Execution, InfrastructureOverview } from './runtime/Execution'
+import { usesHermes } from './operations/execution'
 import './settings.css'
 
 const pages = {
   Profile: UserRound,
   General: SlidersHorizontal,
   Appearance: Palette,
+  Infrastructure: Server,
   'AI providers': Cpu,
+  Execution: Activity,
   'Computer environments': Monitor,
   Storage: Database,
   Security: ShieldCheck,
@@ -202,7 +211,10 @@ export function OrganizationSettings({ id }: { id?: string }) {
             onClick={() =>
               confirmAction(
                 'Delete ' + org.name + '?',
-                'This deletes all of its files, employee records and conversations and revokes inbound relationships. Export first to keep a copy.',
+                'This removes its files, employees and conversations from the desktop workspace and revokes inbound relationships. Export first to keep a copy.' +
+                  (usesHermes(org)
+                    ? ' Execution history and schedules remain in the service. Remove schedules before deleting this company.'
+                    : ''),
                 () => {
                   update((w) => {
                     w.orgs = w.orgs.filter((o) => o.id !== org.id)
@@ -251,8 +263,11 @@ export function Settings({ tab }: { tab?: string }) {
     retry: false,
   })
   const defaultOrg = ws.orgs.find((o) => o.id === p.defaultOrg) || ws.orgs[0]
+  const active = ws.orgs.find((o) => o.id === ws.active)
+  const live = !!active && usesHermes(active)
   const loginEnabled = info?.packaged && desktop?.platform !== 'linux'
-  const diagnostics = () =>
+  const diagnostics = async () => {
+    const stats = window.desktop?.runtime ? await runtimeCall<Stats>('health').catch(() => null) : undefined
     saveText(
       'RunOrgs-diagnostics.json',
       JSON.stringify(
@@ -263,11 +278,30 @@ export function Settings({ tab }: { tab?: string }) {
           secureStorage: info?.secure,
           bytes: info?.bytes,
           organizations: ws.orgs.length,
+          execution: stats
+            ? {
+                uptime: stats.uptime,
+                rss: stats.rss,
+                free: stats.free,
+                total: stats.total,
+                workers: stats.workers,
+                queued: stats.queued,
+                identities: stats.identities,
+                maxWorkers: stats.maxWorkers,
+                dailyLimit: stats.dailyLimit,
+                attempts: stats.calls,
+                tokens: stats.tokens,
+                remote: stats.remote,
+              }
+            : stats === null
+              ? 'unreachable'
+              : undefined,
         },
         null,
         2,
       ),
     )
+  }
   const storage = (
     <>
       <Row
@@ -278,7 +312,7 @@ export function Settings({ tab }: { tab?: string }) {
       </Row>
       <Row
         label="Local backup"
-        note="Includes conversations and files. Secrets are excluded. Keep the export private."
+        note="Includes desktop conversations and files. Credentials and the execution service database are excluded. Keep the export private."
       >
         <button className="btn" onClick={exportWorkspace}>
           Export workspace
@@ -379,18 +413,48 @@ export function Settings({ tab }: { tab?: string }) {
             </Row>
           </>
         )
+      case 'Infrastructure':
+        return (
+          <>
+            {desktop && <InfrastructureOverview onExecution={() => set('Execution')} />}
+            <RuntimeSetup />
+          </>
+        )
+      case 'Execution':
+        return <Execution />
       case 'AI providers':
         return (
           <>
-            <p className="muted">
-              Desktop connections support model discovery. Employee replies and usage are simulated. No inference
-              charges are generated.
-            </p>
-            <ProviderFields />
+            {desktop && <RuntimeSetup initial="provider" />}
+            <details className="rt-demo" open={!desktop}>
+              <summary>Demonstration providers</summary>
+              <p className="muted">
+                Demo connections support model discovery on desktop. Employee replies and usage in demonstration
+                organizations are simulated. These preferences do not change the shared Hermes model.
+              </p>
+              <ProviderFields />
+            </details>
           </>
         )
       case 'Computer environments':
-        return <EnvironmentFields />
+        return (
+          <>
+            {desktop && (
+              <Row
+                label="Hermes employees"
+                note="Manage browser requirements and execution providers in Infrastructure."
+              >
+                <button className="btn" onClick={() => set('Infrastructure')}>
+                  Manage
+                </button>
+              </Row>
+            )}
+            <details className="rt-demo" open={!live}>
+              <summary>Demonstration environments</summary>
+              <EnvironmentFields />
+            </details>
+          </>
+        )
       case 'Storage':
         return (
           <>
@@ -546,13 +610,16 @@ export function Settings({ tab }: { tab?: string }) {
                 Clear archived
               </button>
             </Row>
-            <Row label="Delete local data" note="Resets all local organizations, preferences and saved secrets.">
+            <Row
+              label="Reset desktop workspace"
+              note="Removes local organizations, preferences and desktop vault secrets. Service credentials, schedules and execution records are managed separately."
+            >
               <button
                 className="btn danger"
                 onClick={() =>
                   confirmAction(
-                    'Delete all local data?',
-                    'Export your workspace first if you want a copy. This cannot be undone.',
+                    'Reset the desktop workspace?',
+                    'Export your workspace first if you want a copy. Execution service data and provider connections will remain. This cannot be undone.',
                     () => {
                       void installWorkspace(blank())
                         .then(() => desktop?.clearSecrets())
@@ -611,10 +678,7 @@ export function Settings({ tab }: { tab?: string }) {
               note={info?.packaged ? 'Desktop build' : desktop ? 'Development build' : 'Browser preview'}
             />
             <Row label="Updates" note="Automatic updates are not configured." />
-            <Row
-              label="License"
-              note="Apache License 2.0. Third-party components retain their own licenses."
-            />
+            <Row label="License" note="Apache License 2.0. Third-party components retain their own licenses." />
             <Row
               label="Open-source acknowledgements"
               note="Electron, React, Vite, Zustand, Immer, TanStack Query, Tailwind CSS, Radix UI, Motion, Lucide, Zod, React Hook Form, Inter, PDF.js, ExcelJS and SQLite."
@@ -650,6 +714,7 @@ export function Settings({ tab }: { tab?: string }) {
   )
 }
 export function Help({ privacy }: { privacy?: boolean }) {
+  const live = useApp((s) => s.ws.orgs.some((o) => o.id === s.ws.active && usesHermes(o)))
   return (
     <Dialog title={privacy ? 'Your information' : 'Getting started'}>
       <div className="stack">
@@ -660,8 +725,9 @@ export function Help({ privacy }: { privacy?: boolean }) {
               records. Keep them private.
             </p>
             <p>
-              Demo workflows run locally. A provider connection test contacts the selected service only when you
-              request it. The desktop app stores secrets separately from workspace data.
+              Demo workflows are simulated. In live organizations, requests and task context can be sent to the
+              shared model provider. Approved browsing can contact external sites. Credentials are managed
+              separately from workspace exports.
             </p>
           </>
         ) : (
@@ -673,13 +739,16 @@ export function Help({ privacy }: { privacy?: boolean }) {
             </p>
             <h3>Watch a computer</h3>
             <p>
-              Use the monitor in a conversation to see a simulated desktop. Take control to edit the spreadsheet,
-              then return control to let work continue.
+              {live
+                ? 'Open Computers to inspect browser sessions. Take control when you need to intervene, then release control to the employee.'
+                : 'Use the monitor in a conversation to see a simulated desktop. Take control to edit the spreadsheet, then return control to let work continue.'}
             </p>
             <h3>Review decisions</h3>
             <p>
-              Approvals and messages are simulated. No email, purchase or external action is executed. Switch
-              companies with the tabs or search with {keys('k')}.
+              {live
+                ? 'Review proposed actions in Approvals. Set worker limits and manage scheduled tasks in Settings → Execution.'
+                : 'Approvals and messages in demonstration companies are simulated.'}{' '}
+              Switch companies with the tabs or search with {keys('k')}.
             </p>
             <div className="row">
               <button className="btn" onClick={() => open('settings', undefined, 'Keyboard shortcuts')}>

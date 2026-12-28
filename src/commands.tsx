@@ -38,7 +38,8 @@ import {
   detachedComputer,
 } from './store'
 import { navigation, toggleSidebar, togglePanel } from './layout'
-import { pauseAll, suspend } from './operations/emergency'
+import { requestEmergency } from './operations/live'
+import { suspend } from './operations/emergency'
 import { threadName } from './chat/threads'
 
 export const shortcuts: Record<string, string> = {
@@ -178,12 +179,10 @@ export function Palette({ switcher = false }: { switcher?: boolean }) {
         })
     }
     add('Pause all companies', Pause, () => {
-      update((w) => pauseAll(w))
-      toast('All companies paused.')
+      void requestEmergency(true)
     })
     add('Resume all companies', Play, () => {
-      update((w) => pauseAll(w, false))
-      toast('Company operations resumed.')
+      void requestEmergency(false)
     })
     add('Settings', Settings, () => open('settings'), ',')
     add('Change AI provider', Settings, () => open('settings', undefined, 'AI providers'))
@@ -192,6 +191,8 @@ export function Palette({ switcher = false }: { switcher?: boolean }) {
       'Profile',
       'General',
       'Appearance',
+      'Infrastructure',
+      'Execution',
       'Computer environments',
       'Storage',
       'Security',

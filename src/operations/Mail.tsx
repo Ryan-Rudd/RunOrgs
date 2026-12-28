@@ -1,3 +1,4 @@
+import { belongsToMode, usesHermes } from './execution'
 import { useState } from 'react'
 import {
   Archive,
@@ -39,7 +40,10 @@ import {
 function resource(org: Org, event: EventRecord) {
   const id = event.targetId
   if (id) {
-    if (org.approvals.some((a) => a.id === id)) return { name: 'Review request', show: () => open('approval', id) }
+    const review = org.approvals.find(
+      (a) => belongsToMode(org, a) && (a.id === id || (event.type === 'Approval' && a.taskId === id)),
+    )
+    if (review) return { name: 'Review request', show: () => open('approval', review.id) }
     if (org.tasks.some((t) => t.id === id)) return { name: 'View task', show: () => open('task', id) }
     if (org.files.some((f) => f.id === id)) return { name: 'Open file', show: () => open('file', id) }
     if (org.knowledge.some((d) => d.id === id)) return { name: 'View document', show: () => open('knowledge', id) }
@@ -70,7 +74,7 @@ export function Inbox() {
   const [q, setQ] = useState('')
   const [limit, setLimit] = useState(50)
   const [notice, setNotice] = useState<EventRecord>()
-  const scope = global ? w.orgs : [active]
+  const scope = global ? w.orgs.filter((org) => usesHermes(org) === usesHermes(active)) : [active]
   const rows: Row[] = []
   const mentions = ['@owner', '@' + w.owner.name.split(' ')[0], w.owner.preferred ? '@' + w.owner.preferred : '']
     .filter(Boolean)
@@ -86,6 +90,7 @@ export function Inbox() {
         continue
       const e = o.employees.find((e) => e.id === c.members[0])
       const cross = !!(c.relationId || c.sourceId || c.category?.toLowerCase().includes('cross'))
+      if (usesHermes(o) && cross) continue
       if (
         tab === 'Mentions' &&
         !c.messages.some(
@@ -137,7 +142,7 @@ export function Inbox() {
     const ids = new Set(rows.filter((row) => row.unread).map((row) => row.c?.id ?? row.n?.id))
     update((ws) => {
       for (const o of ws.orgs) {
-        if (!global && o.id !== active.id) continue
+        if (usesHermes(o) !== usesHermes(active) || (!global && o.id !== active.id)) continue
         for (const c of o.conversations) if (ids.has(c.id)) c.unread = false
         for (const n of o.notifications) if (ids.has(n.id)) n.read = true
       }
@@ -157,14 +162,20 @@ export function Inbox() {
       <div className="ops">
         <div className="ops-toolbar">
           <SearchBox label="Search messages" query={q} onChange={setQ} />
-          <Select bare label="Inbox filter" value={tab} items={tabs} onChange={setTab} />
+          <Select
+            bare
+            label="Inbox filter"
+            value={tab}
+            items={usesHermes(active) ? tabs.filter((tab) => tab !== 'Cross-company messages') : tabs}
+            onChange={setTab}
+          />
           <Select
             bare
             label="Inbox scope"
             value={global ? 'all' : 'here'}
             items={[
               ['here', active.name],
-              ['all', 'All companies'],
+              ['all', usesHermes(active) ? 'All Hermes companies' : 'All companies'],
             ]}
             onChange={(v) => setGlobal(v === 'all')}
           />
@@ -173,7 +184,7 @@ export function Inbox() {
           {rows.slice(0, limit).map((row) => {
             const { o, c, n, at, unread } = row
             const last = c?.messages.at(-1)
-            const external = w.orgs.find((org) => org.id === c?.sourceId)
+            const external = w.orgs.find((org) => !usesHermes(org) && org.id === c?.sourceId)
             const sender =
               o.employees.find((e) => e.id === last?.sender) ??
               o.employees.find((e) => e.id === (n?.employeeId ?? c?.members[0]))
@@ -304,9 +315,9 @@ const defaults = {
   outcome: '',
 }
 export function Activity() {
-  const orgs = useApp((s) => s.ws.orgs)
-  const prefs = useApp((s) => s.ws.prefs)
   const active = useOrg()
+  const orgs = useApp((s) => s.ws.orgs).filter((org) => usesHermes(org) === usesHermes(active))
+  const prefs = useApp((s) => s.ws.prefs)
   const [q, search] = useState('')
   const [limit, setLimit] = useState(70)
   const [f, set] = useState(defaults)

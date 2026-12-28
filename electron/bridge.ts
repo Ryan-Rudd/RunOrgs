@@ -13,6 +13,7 @@ export interface DesktopInfo {
 }
 
 export interface Desktop {
+  runtime(method: string, payload?: unknown): Promise<unknown>
   platform: string
   load(): Promise<Workspace | null>
   save(w: Workspace): Promise<void>

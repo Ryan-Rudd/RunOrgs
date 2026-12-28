@@ -1,0 +1,267 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { Tooltip } from 'radix-ui'
+import { newOrg } from '../model'
+import { blank, edit, flush, useApp } from '../store'
+import { reconcile, type LiveJob } from '../runtime/client'
+import { AssignTask } from '../people/Appoint'
+import { EmployeeProfile } from '../people/Profile'
+import { Chat, TaskDetail } from './index'
+
+// Keep the real runtime client, projection, store and components together.
+// Only the desktop IPC boundary and local disk writes are replaced.
+vi.mock('../storage', () => ({ repo: { save: vi.fn().mockResolvedValue(undefined) } }))
+const runtime = vi.fn()
+const now = Date.now()
+function job(extra: Partial<LiveJob> = {}): LiveJob {
+  return {
+    id: 'turn',
+    taskId: 'turn',
+    orgId: 'org',
+    employeeId: 'lead',
+    conversationId: 'thread',
+    text: 'Review this',
+    title: 'Review this',
+    created: now,
+    updated: now,
+    source: 'owner',
+    due: now,
+    priority: 1,
+    attempt: 1,
+    route: 'local',
+    status: 'running',
+    ...extra,
+  }
+}
+function project(...jobs: LiveJob[]) {
+  act(() => reconcile({ jobs, reviews: [], events: [], session: 'test', cursor: 0, full: true }))
+}
+beforeEach(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
+  runtime.mockReset().mockResolvedValue(undefined)
+  vi.stubGlobal('desktop', { runtime })
+  const org = newOrg('Research')
+  org.id = 'org'
+  org.settings.execution = 'hermes'
+  org.employees.push(
+    { id: 'lead', name: 'Maya', role: 'Director', status: 'Idle' },
+    { id: 'analyst', name: 'Emery', managerId: 'lead', role: 'Analyst', status: 'Idle' },
+  )
+  org.chatId = 'thread'
+  org.conversations.push(
+    { id: 'thread', members: ['lead'], messages: [] },
+    { id: 'other', members: ['analyst'], messages: [] },
+  )
+  org.files.push({ id: 'file', name: 'PRIVATE_FILE', type: 'document', text: 'PRIVATE_TEXT' })
+  org.knowledge.push({ id: 'doc', name: 'PRIVATE_DOC' })
+  useApp.setState({
+    ws: { ...blank(), orgs: [org], tabs: [org.id], active: org.id, ready: true },
+    loaded: true,
+    modal: undefined,
+  })
+  project()
+})
+afterEach(async () => {
+  cleanup()
+  await flush()
+  vi.unstubAllGlobals()
+})
+function renderChat() {
+  render(
+    <Tooltip.Provider>
+      <Chat />
+    </Tooltip.Provider>,
+  )
+  return screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
+}
+const thread = () => useApp.getState().ws.orgs[0].conversations[0]
+it('submits the scoped text once, without files or knowledge, and waits for the daemon to author history', async () => {
+  const input = renderChat()
+  expect(screen.queryByRole('button', { name: 'Attach or reference' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Record voice note' })).toBeNull()
+  fireEvent.change(input, { target: { value: 'Review this' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await waitFor(() => expect(input.value).toEqual(''))
+  expect(runtime).toHaveBeenCalledTimes(1)
+  expect(runtime).toHaveBeenCalledWith('enqueue', {
+    orgId: 'org',
+    employeeId: 'lead',
+    conversationId: 'thread',
+    title: 'Review this',
+    text: 'Review this',
+    id: expect.any(String),
+    parentId: undefined,
+  })
+  expect(thread().messages).toEqual([])
+})
+it('preserves edits made while a submission is pending', async () => {
+  let finish!: () => void
+  runtime.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve
+      }),
+  )
+  const input = renderChat()
+  fireEvent.change(input, { target: { value: 'First task' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await waitFor(() => expect(runtime).toHaveBeenCalledOnce())
+  fireEvent.change(input, { target: { value: 'Next task' } })
+  await act(async () => finish())
+  expect(thread().draft).toBe('Next task')
+})
+it('retains failed drafts without a fabricated response or local task', async () => {
+  runtime.mockRejectedValueOnce(new Error('Provider unavailable'))
+  const input = renderChat()
+  fireEvent.change(input, { target: { value: 'Blocked task' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(await screen.findByText('Provider unavailable')).toBeTruthy()
+  expect(input.value).toBe('Blocked task')
+  expect(thread().messages).toEqual([])
+  expect(useApp.getState().ws.orgs[0].tasks).toEqual([])
+})
+it('rejects stale attachments, paused employees and mixed recipients before dispatch', () => {
+  act(() =>
+    edit((o) => {
+      o.conversations[0].attachments = ['file']
+    }),
+  )
+  const input = renderChat()
+  fireEvent.change(input, { target: { value: 'Review this' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(screen.getByText(/Remove the attachments/)).toBeTruthy()
+  act(() =>
+    edit((o) => {
+      o.conversations[0].attachments = []
+      o.employees[0].paused = true
+    }),
+  )
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(screen.getByText(/Resume Maya/)).toBeTruthy()
+  act(() =>
+    edit((o) => {
+      o.employees[0].paused = false
+      o.conversations[0].members.push('analyst')
+    }),
+  )
+  expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull()
+  expect(runtime).not.toHaveBeenCalled()
+})
+it('streams only the active turn, stops and retries via the daemon, then shows one final result and artifact', async () => {
+  renderChat()
+  project(
+    job({ partial: 'Working on it' }),
+    job({ id: 'foreign', taskId: 'foreign', orgId: 'unrelated', partial: 'Secret' }),
+    job({
+      id: 'second',
+      taskId: 'second',
+      employeeId: 'analyst',
+      conversationId: 'other',
+      partial: 'Other thread',
+    }),
+  )
+  expect(screen.getByText('Working on it')).toBeTruthy()
+  expect(screen.queryByText('Secret')).toBeNull()
+  expect(screen.queryByText('Other thread')).toBeNull()
+  expect(thread().messages.map((m) => m.text)).toEqual(['Review this'])
+  fireEvent.click(screen.getByRole('button', { name: 'Stop generation' }))
+  await waitFor(() =>
+    expect(runtime).toHaveBeenCalledWith('control', { orgId: 'org', taskId: 'turn', action: 'stop' }),
+  )
+  project(job({ status: 'failed', error: 'Service unavailable' }))
+  expect(screen.queryByText('Working on it')).toBeNull()
+  expect(screen.getByText('Service unavailable')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry task' }))
+  await waitFor(() =>
+    expect(runtime).toHaveBeenCalledWith('control', { orgId: 'org', taskId: 'turn', action: 'retry' }),
+  )
+  const done = job({
+    status: 'completed',
+    attempt: 2,
+    result: 'Final report',
+    artifact: { name: 'Analysis.txt', text: 'Final report' },
+  })
+  project(done)
+  project(done)
+  expect(screen.queryByRole('button', { name: 'Retry task' })).toBeNull()
+  expect(screen.getByText('Analysis.txt')).toBeTruthy()
+  expect(thread().messages.map((m) => m.text)).toEqual(['Review this', 'Final report'])
+})
+it('distinguishes a delegated child from its manager and links to the parent record', () => {
+  project(
+    job({ status: 'completed' }),
+    job({
+      id: 'child',
+      taskId: 'child',
+      parentId: 'turn',
+      source: 'employee',
+      employeeId: 'analyst',
+      text: 'Analyze',
+      title: 'Analyze',
+      conversationId: 'other',
+      usage: 123,
+    }),
+  )
+  renderChat()
+  expect(screen.getByRole('button', { name: 'Delegated to 1 agent' })).toBeTruthy()
+  cleanup()
+  render(
+    <Tooltip.Provider>
+      <TaskDetail id="child" />
+    </Tooltip.Provider>,
+  )
+  expect(screen.getByText(/Assigned by Maya/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: /Parent/ })).toBeTruthy()
+  expect(screen.getByText('123')).toBeTruthy()
+})
+it('dispatches an assignment only to an eligible direct report and includes its parent', async () => {
+  project(job({ status: 'completed' }))
+  useApp.setState({ modal: { name: 'assign', id: 'lead', tab: 'turn' } })
+  render(
+    <Tooltip.Provider>
+      <AssignTask id="lead" />
+    </Tooltip.Provider>,
+  )
+  expect(screen.getAllByRole('option')).toHaveLength(1)
+  fireEvent.change(screen.getByLabelText('Task'), { target: { value: 'Verify' } })
+  fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Find sources' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Assign task' }))
+  await waitFor(() =>
+    expect(runtime).toHaveBeenCalledWith(
+      'enqueue',
+      expect.objectContaining({
+        orgId: 'org',
+        parentId: 'turn',
+        employeeId: 'analyst',
+        conversationId: 'other',
+        title: 'Verify',
+        text: 'Verify\nFind sources',
+      }),
+    ),
+  )
+  expect(useApp.getState().ws.orgs[0].tasks).toHaveLength(1)
+})
+it('reads provider metadata and reported usage without displaying a demo model', async () => {
+  runtime.mockResolvedValue({ provider: 'Test provider', model: 'Test model', ready: true })
+  project(
+    job({ status: 'completed', usage: 42 }),
+    job({ id: 'other', taskId: 'other', employeeId: 'analyst', conversationId: 'other', usage: 200 }),
+  )
+  render(
+    <Tooltip.Provider>
+      <EmployeeProfile id="lead" tab="Usage" />
+    </Tooltip.Provider>,
+  )
+  expect(await screen.findByText('Test model')).toBeTruthy()
+  expect(screen.getByText('42')).toBeTruthy()
+  expect(screen.queryByText(/Demo|simulation/)).toBeNull()
+})

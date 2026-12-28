@@ -16,6 +16,8 @@ import { close, edit, go, message, open, toast, useOrg } from '../store'
 import { Avatar, Dialog, OrgIcon, PageView } from '../ui'
 import { active, Choices, Identity, list, OwnerPicker, personName, Tabs } from './common'
 import { OrgChart } from './Directory'
+import { live, useRuntimeConnected } from '../runtime/client'
+import { RuntimeUsage } from './RuntimeModel'
 
 export function Objective({ id }: { id?: string }) {
   const org = useOrg()
@@ -163,7 +165,10 @@ function LinkedResources({ org }: { org: Org }) {
       <button className="pe-line" onClick={() => go('Computers')}>
         <Monitor />
         <span className="grow">Computers</span>
-        {org.computers.filter((c) => c.status !== 'Terminated').length} available
+        {
+          org.computers.filter((c) => c.status !== 'Terminated' && (!live(org) || c.status !== 'Offline')).length
+        }{' '}
+        {live(org) ? 'active' : 'available'}
         <ChevronRight />
       </button>
       <button className="pe-line" onClick={() => go('Files')}>
@@ -184,9 +189,13 @@ function LinkedResources({ org }: { org: Org }) {
         {org.autonomy}
         <ChevronRight />
       </button>
-      <p className="pe-hint">
-        Demo activity uses local resources. No paid compute or business expenditure is incurred.
-      </p>
+      {live(org) ? (
+        <RuntimeUsage orgId={org.id} />
+      ) : (
+        <p className="pe-hint">
+          Demo activity uses local resources. No paid compute or business expenditure is incurred.
+        </p>
+      )}
     </>
   )
 }
@@ -217,9 +226,10 @@ function Briefing({ org, choose }: { org: Org; choose: (s: string) => void }) {
   const pending = org.approvals.filter((a) => a.status === 'Pending')
   const priorities = org.objectives.filter((x) => (x.data?.status || 'Active') === 'Active')
   const finished = org.tasks.filter((t) => t.status === 'Complete')
-  const scheduled = team.filter((e) => e.profile?.reporting || e.profile?.recurring)
+  if (live(org)) finished.reverse()
+  const scheduled = live(org) ? [] : team.filter((e) => e.profile?.reporting || e.profile?.recurring)
   const queued = org.tasks.filter((t) => t.status === 'Queued' || t.data?.schedule)
-  const sheet = org.files.find((f) => !f.trashed && f.sheets?.Prospects)?.sheets
+  const sheet = live(org) ? undefined : org.files.find((f) => !f.trashed && f.sheets?.Prospects)?.sheets
   const goal = priorities[0]?.name || org.objective
   return (
     <div className="pe-brief">
@@ -305,8 +315,15 @@ function Briefing({ org, choose }: { org: Org; choose: (s: string) => void }) {
       <Section title="Resource usage">
         <LinkedResources org={org} />
       </Section>
-      <Section title="Upcoming scheduled work">
-        {!scheduled.length && !queued.length && <p className="pe-hint">No upcoming scheduled work.</p>}
+      <Section title={live(org) ? 'Queued work' : 'Upcoming scheduled work'}>
+        {!scheduled.length && !queued.length && (
+          <p className="pe-hint">{live(org) ? 'No queued tasks.' : 'No upcoming scheduled work.'}</p>
+        )}
+        {live(org) && (
+          <button className="btn" onClick={() => open('settings', undefined, 'Execution')}>
+            Manage recurring work
+          </button>
+        )}
         {scheduled.map((e) => (
           <button key={e.id} className="pe-line" onClick={() => open('employee', e.id, 'Schedule')}>
             <span className="grow">{e.name}</span>
@@ -325,6 +342,8 @@ function Briefing({ org, choose }: { org: Org; choose: (s: string) => void }) {
 
 export function Overview() {
   const org = useOrg()
+  const connected = useRuntimeConnected()
+  const offline = live(org) && !connected
   const [tab, choose] = useState('Briefing')
   const team = active(org)
   const lead =
@@ -336,8 +355,8 @@ export function Overview() {
           <OrgIcon org={org} size={30} />
           {org.name}
           <small>
-            <span className="ro-dot" data-state={org.paused ? 'Paused' : 'Working'} />
-            {org.paused ? 'Paused' : 'Operating'}
+            <span className="ro-dot" data-state={org.paused ? 'Paused' : offline ? 'Offline' : 'Working'} />
+            {org.paused ? 'Paused' : offline ? 'Disconnected' : live(org) ? 'Connected' : 'Operating'}
           </small>
         </span>
       }

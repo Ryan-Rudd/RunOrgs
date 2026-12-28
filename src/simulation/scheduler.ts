@@ -175,5 +175,5 @@ function advanceOrg(o: Org, now: number) {
 
 export function tick(w: Workspace, now = Date.now()) {
   if (!w.ready || w.prefs.locked) return
-  for (const o of w.orgs) advanceOrg(o, now)
+  for (const o of w.orgs) if (o.settings.execution !== 'hermes') advanceOrg(o, now)
 }

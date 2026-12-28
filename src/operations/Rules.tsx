@@ -4,6 +4,8 @@ import { uid, log, type Item, type Options, type Org } from '../model'
 import { confirmAction, edit, toast, useOrg } from '../store'
 import { Dialog, Menu } from '../ui'
 import { Empty, Select, Toggle, unique } from './controls'
+import { usesHermes } from './execution'
+import { availableAction, capabilities } from './capabilities'
 import { actions, effectivePolicy, type Action } from './policy'
 
 function scopeLabel(o: Org, scope: string) {
@@ -23,7 +25,8 @@ function summary(o: Org, d: Options) {
     d.condition === 'always'
       ? ''
       : ' · ' + conditions[String(d.condition)] + (d.condition !== 'exhausted' ? ' ' + d.threshold : '')
-  return scopeLabel(o, String(d.scope)) + ' · ' + actions[d.action as Action] + condition + ' → ' + d.behavior
+  const action = usesHermes(o) && availableAction(d.action) ? capabilities[d.action] : actions[d.action as Action]
+  return scopeLabel(o, String(d.scope)) + ' · ' + action + condition + ' → ' + d.behavior
 }
 function editorDefaults(): Item {
   return {
@@ -43,6 +46,7 @@ function editorDefaults(): Item {
 }
 export function Rules() {
   const o = useOrg()
+  const live = usesHermes(o)
   const [draft, select] = useState<Item>()
   const [employee, choose] = useState('')
   const [action, setAction] = useState<Action>('communication')
@@ -70,6 +74,12 @@ export function Rules() {
       <p className="muted">
         The strictest applicable rule wins. Priority orders rules with the same level of restriction.
       </p>
+      {live && (
+        <small>
+          Company and employee restrictions apply after synchronization. Research and external drafts always
+          require review. Message delivery, spending and external tools are disabled.
+        </small>
+      )}
       {o.policies.length ? (
         <div className="ops-list">
           {o.policies
@@ -83,7 +93,16 @@ export function Rules() {
                     <strong>{p.name}</strong>
                     <small>{p.data && summary(o, p.data)}</small>
                   </span>
-                  <small>{p.data?.enabled === false ? 'Off' : 'Enabled'}</small>
+                  <small>
+                    {live &&
+                    (!availableAction(p.data?.action) ||
+                      p.data?.condition !== 'always' ||
+                      p.data?.behavior === 'Allow within company limits')
+                      ? 'Unsupported'
+                      : p.data?.enabled === false
+                        ? 'Off'
+                        : 'Enabled'}
+                  </small>
                 </button>
                 <Menu
                   trigger={
@@ -139,7 +158,7 @@ export function Rules() {
               label="Action"
               value={action}
               onChange={(v) => setAction(v as Action)}
-              items={Object.entries(actions)}
+              items={Object.entries(live ? capabilities : actions)}
             />
             {action === 'spending' && (
               <label className="ops-field">
@@ -155,8 +174,9 @@ export function Rules() {
             {result.reason}
           </div>
           <p className="muted">
-            This preview covers local company and employee rules. Simulated employees have no access to external
-            services. Individual tasks and resource grants can further restrict access.
+            {live
+              ? 'Preview based on local settings. The service checks current permissions, scope and task state before execution.'
+              : 'This preview covers local company and employee rules. Simulated employees have no access to external services. Individual tasks and resource grants can further restrict access.'}
           </p>
         </section>
       )}
@@ -167,9 +187,15 @@ export function Rules() {
 
 function PolicyEditor({ initial, onClose }: { initial: Item; onClose: () => void }) {
   const o = useOrg()
+  const live = usesHermes(o)
   const [name, setName] = useState(initial.name)
   const [text, setText] = useState(initial.text ?? '')
   const [data, setData] = useState<Options>({ ...editorDefaults().data, ...initial.data })
+  const incompatible =
+    live &&
+    (!availableAction(data.action) ||
+      data.condition !== 'always' ||
+      !['Block', 'Require owner approval'].includes(String(data.behavior)))
   const set = (patch: Options) => setData({ ...data, ...patch })
   const scopes: [string, string][] = [
     ['all', 'Any employee'],
@@ -189,11 +215,21 @@ function PolicyEditor({ initial, onClose }: { initial: Item; onClose: () => void
   const matching = selected[0]
   const amount = data.condition === 'above' ? Number(data.threshold) + 1 : Number(data.threshold)
   const effective = matching && effectivePolicy(preview, matching, data.action as Action, amount)
-  const allowedConditions =
-    data.action === 'spending'
+  const allowedConditions = live
+    ? [['always', 'Always'] as [string, string]]
+    : data.action === 'spending'
       ? Object.entries(conditions)
       : Object.entries(conditions).filter(([key]) => !['above', 'below'].includes(key))
   const numeric = ['above', 'below', 'headcount'].includes(String(data.condition))
+  if (incompatible)
+    return (
+      <Dialog title={initial.name} onClose={onClose}>
+        <p>
+          This saved rule is outside the restricted employee toolset. To replace it, remove it and create a rule
+          for a supported operation.
+        </p>
+      </Dialog>
+    )
   return (
     <Dialog title={exists ? 'Edit policy' : 'New policy'} width={600} onClose={onClose}>
       <form
@@ -218,7 +254,7 @@ function PolicyEditor({ initial, onClose }: { initial: Item; onClose: () => void
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Review external purchases"
+            placeholder={live ? 'Review new files' : 'Review external purchases'}
           />
         </label>
         <label className="ops-field">
@@ -235,7 +271,7 @@ function PolicyEditor({ initial, onClose }: { initial: Item; onClose: () => void
             label="Attempts to"
             value={String(data.action)}
             onChange={(action) => set({ action, condition: 'always' })}
-            items={Object.entries(actions)}
+            items={Object.entries(live ? capabilities : actions)}
           />
           <Select
             label="Where"
@@ -260,7 +296,11 @@ function PolicyEditor({ initial, onClose }: { initial: Item; onClose: () => void
             label="Then"
             value={String(data.behavior)}
             onChange={(behavior) => set({ behavior })}
-            items={['Require owner approval', 'Block', 'Allow within company limits']}
+            items={
+              live
+                ? ['Require owner approval', 'Block']
+                : ['Require owner approval', 'Block', 'Allow within company limits']
+            }
           />
           <label className="ops-field">
             Priority

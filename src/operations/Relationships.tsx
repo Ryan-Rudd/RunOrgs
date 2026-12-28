@@ -4,14 +4,15 @@ import { type Relationship, type Options, uid, log } from '../model'
 import { useApp, useOrg, edit, toast, confirmAction, open } from '../store'
 import { Dialog, OrgIcon } from '../ui'
 import { DateField, dayKey, Empty, Select, Toggle } from './controls'
+import { usesHermes } from './execution'
 import { relationshipAvailable } from './policy'
 
 export function Relationships() {
   const o = useOrg()
   const orgs = useApp((s) => s.ws.orgs)
-  const others = orgs.filter((org) => org.id !== o.id)
+  const others = orgs.filter((org) => !usesHermes(org) && org.id !== o.id)
   const [draft, setDraft] = useState<Relationship>()
-  const linked = o.relationships.filter((rel) => !rel.revoked)
+  const linked = o.relationships.filter((rel) => !rel.revoked && others.some((t) => t.id === rel.targetId))
   const incoming = others.flatMap((org) =>
     org.relationships.filter((r) => r.targetId === o.id && !r.revoked).map((r) => ({ org, r })),
   )
@@ -136,7 +137,7 @@ export function Relationships() {
 
 function RelationEditor({ initial, onClose }: { initial: Relationship; onClose: () => void }) {
   const o = useOrg()
-  const others = useApp((s) => s.ws.orgs).filter((org) => org.id !== o.id)
+  const others = useApp((s) => s.ws.orgs).filter((org) => !usesHermes(org) && org.id !== o.id)
   const [r, set] = useState(initial)
   const d = r.data ?? {}
   const patch = (delta: Options) => set({ ...r, data: { ...d, ...delta } })

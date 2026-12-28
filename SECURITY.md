@@ -13,3 +13,18 @@ During the preview, fixes target the latest code on `main`. There is no automati
 - The demo records approvals locally. Mail, payments, external computer sessions and employee inference are simulated. Unexpected transmission of company data, access across company boundaries or a bypass of a native permission check are all appropriate reasons to report privately.
 
 See [native boundaries and credentials](electron/README.md) for implementation details.
+
+## Execution threat model
+
+Use the preview on a trusted, single-owner machine. Treat the OS account, local service, configured remote host, chosen Hermes checkout and Python environment as privileged. Use a separate OS account or machine for mutually untrusted workloads. Encrypt disks and backups.
+
+| Boundary | Protection | Remaining exposure |
+| --- | --- | --- |
+| Desktop to service | Isolated preload, sender and schema checks, a private control token and local socket. Optional TLS requires client and server certificates. | Possession of local owner access or the remote client credentials grants control across companies on that host. There are no team roles or hardware-backed service identities. The lock screen does not pause jobs. |
+| Worker to tools | A restricted ACP session disables general tools. RunOrgs checks proposals against current company scope, permissions and review versions. | An untrusted interpreter or installed plugin could act with local user privileges. Separate directories and an environment allowlist provide logical isolation only. |
+| Worker to model | The selected route receives prompts, selected context and authorized content. Live API keys stay in service memory and are supplied to the trusted worker process. Codex login uses a separate Hermes home. | Provider retention, quota and billing rules apply. Token redaction and sensitive-text detection cannot guarantee removal of arbitrary secrets. Never paste credentials into notes, tasks, model IDs or endpoint paths. |
+| Browser and documents | The employee reader checks public HTTPS destinations, makes an anonymous request and renders inert text. Owner control has an exclusive lease. No raw debugging TCP listener is exposed. | Content can be wrong or adversarial. Check quotations and destinations. Owner-operated Chrome may reach authenticated sites. An owner action can have immediate external effects. Treat browser profiles, frames and cookies as sensitive. |
+| Durable state | Scoped keys, version checks, parameterized SQL, one-time immutable review snapshots and a pre-migration backup. Imported live companies start paused. | Both databases, event history, browser profiles, worker files and ordinary workspace exports can contain readable private data. A host administrator could change them. Activity is an operational record and cannot prove tamper resistance. |
+| Availability | Capacity limits, attempt limits, cancellation, stop controls, timeouts and restart detection. | Stopping cannot retract a request already sent to a provider. During disconnection a remote service may run its last authorized configuration. Use the execution host to stop it directly if a command goes unacknowledged. |
+
+Keep the service behind a private network. Restrict access to the control token and TLS files. Avoid sharing the execution root or reusing a browser profile across installations. For recovery, stop work, disconnect questionable providers, revoke access at their source and follow [recovery instructions](docs/troubleshooting.md). [Self-hosting](docs/self-hosting.md) covers credential rotation and listener configuration.

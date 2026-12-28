@@ -35,3 +35,17 @@ Keep simulated behavior explicit. A provider connection check should never silen
 ## Contribution terms
 
 Contributors retain their copyright. Under section 5 of the [Apache License 2.0](LICENSE), contributions intentionally submitted for inclusion are offered under the project license unless explicitly stated otherwise or covered by a separate agreement. Submit only work you have the right to share, identify third-party materials and preserve their notices. There is no separate contributor agreement required for a standard pull request.
+
+## Working on live execution
+
+Read [architecture](docs/architecture.md), [compatibility](docs/compatibility.md) and [security](SECURITY.md) before modifying the execution path. Preserve the user's ability to run the preview without credentials. A failure in a Hermes company must remain visible. Never invoke a demo workflow for a failed real job.
+
+```sh
+npm run test:daemon
+npm run build
+npm run smoke:runtime
+```
+
+The daemon test uses Node 24, OpenSSL, private temporary directories and loopback sockets on Unix. The runtime smoke needs a graphical desktop. Without the opt-in variables in [.env.example](.env.example) it makes no model request. For the full local workflow see [desktop verification](docs/execution-report.md#repeat-the-acceptance-test). Keep API keys, browser profiles, logs, workspaces and test evidence out of commits.
+
+When editing worker behavior, exercise failure, cancellation, restart and isolation across two companies. Changes to sensitive actions should include one test proving the policy check runs again at execution time. Record which calls reached a live service and which used fixtures. Do not run live provider, AWS or account tests in public CI.

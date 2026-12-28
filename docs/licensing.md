@@ -28,3 +28,11 @@ Section 6 provides limited use of names to describe origin and reproduce notices
 Contributors keep their copyright. Read [how contributions are licensed](../CONTRIBUTING.md#contribution-terms). Section 3 grants a license to certain patent claims covered by contributions and defines when that patent license terminates. Sections 7 and 8 address warranty and liability.
 
 For commercial distribution, get legal advice on the actual components, branding and contracts you plan to use. See the [Apache Software Foundation’s license text](https://www.apache.org/licenses/LICENSE-2.0) and the [Open Source Initiative’s commercial use FAQ](https://opensource.org/faq#commercial).
+
+## Optional execution software
+
+The desktop ships the RunOrgs adapter. Hermes, browser binaries, AWS CLI, model servers and model weights are separate installations. No model weights, Python virtual environment or cloud credentials are part of the desktop bundle.
+
+- [Hermes Agent at the tested commit](https://github.com/NousResearch/hermes-agent/blob/9259d1e5dacbaae8f6692d9e910c190e64f234a9/LICENSE) is copyright 2025 Nous Research and carries the MIT license. Preserve the upstream license and copyright notice with distributed copies. The optional Hermes container stage retains the checkout and license.
+- The [ACP Python SDK](https://github.com/agentclientprotocol/python-sdk), Python environment, Git, uv, operating system and optional container dependencies have their own terms. The desktop notice inventory covers the JavaScript application. Before distributing a built image, inventory the exact image and its Python and OS dependencies and include required notices.
+- RunOrgs starts the user's installed Chrome or Chromium. No redistribution of Chrome is included. Check the terms of the browser, model weights, provider account, AWS services and any other component you independently distribute or operate.

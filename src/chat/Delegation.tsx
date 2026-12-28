@@ -16,6 +16,9 @@ import {
 import { log, type Org, type Task } from '../model'
 import { close, edit, message, open, toast, useOrg, viewComputer } from '../store'
 import { Dialog, Avatar } from '../ui'
+import { live } from '../runtime/client'
+import { LiveTaskControls } from './LiveTaskControls'
+import { stateLabel, taskState } from './liveTasks'
 import { progressLabel, syncStatus } from '../simulation'
 import { expire } from '../operations/policy'
 import { canAttach } from '../resources/decisions'
@@ -38,6 +41,7 @@ export function Attachment({ org, id }: { org: Org; id: string }) {
 }
 
 export function taskProgress(org: Org, task: Task) {
+  if (live(org)) return stateLabel(taskState(task))
   const employee = org.employees.find((e) => e.id === task.employeeId)
   if (task.status !== 'Complete') {
     if (org.paused || employee?.paused) return 'Paused'
@@ -54,7 +58,17 @@ export function Delegation({ org, tasks }: { org: Org; tasks: Task[] }) {
     <div className="ro-delegation">
       <button className="ro-delegate-header" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
         <UsersRound />
-        Delegated to {count} {count === 1 ? 'agent' : 'agents'}
+        {live(org) && !tasks.every((t) => t.parentId) ? (
+          tasks.length === 1 ? (
+            'Task details'
+          ) : (
+            tasks.length + ' tasks'
+          )
+        ) : (
+          <>
+            Delegated to {count} {count === 1 ? 'agent' : 'agents'}
+          </>
+        )}
         <ChevronDown />
       </button>
       <div className="ro-delegate-expand" inert={!expanded} aria-hidden={!expanded}>
@@ -85,6 +99,7 @@ export function Delegation({ org, tasks }: { org: Org; tasks: Task[] }) {
 }
 
 export function setPaused(org: Org, task: Task, paused: boolean) {
+  if (live(org)) return
   if (paused && (task.status === 'Queued' || task.status === 'Working')) {
     task.data = { ...task.data, resumeStatus: task.status }
     task.status = 'Paused'
@@ -116,12 +131,15 @@ export function TaskDetail({ id }: { id: string }) {
   const recent = org.events
     .filter((e) => e.targetId === id || requests.some((a) => a.id === e.targetId))
     .slice(0, 4)
-  const thread = org.conversations.find(
-    (c) => c.id === task.conversationId || c.messages.some((m) => m.tasks?.includes(id)),
-  )
+  const thread =
+    org.conversations.find((c) => c.id === task.conversationId) ??
+    org.conversations.find((c) => c.messages.some((m) => m.tasks?.includes(id)))
   const index = thread?.messages.findIndex((m) => m.tasks?.includes(id)) ?? -1
+  const connected = live(org)
   const original =
-    index >= 0 ? thread?.messages.slice(0, index).findLast((m) => m.sender === 'owner')?.text : undefined
+    !connected && index >= 0
+      ? thread?.messages.slice(0, index).findLast((m) => m.sender === 'owner')?.text
+      : undefined
   const canPause = ['Working', 'Queued', 'Paused'].includes(task.status)
   const paused = task.status === 'Paused'
   return (
@@ -221,7 +239,8 @@ export function TaskDetail({ id }: { id: string }) {
                 Delegate
               </button>
             </div>
-            {task.status !== 'Complete' && (
+            {connected && <LiveTaskControls key={id} org={org} task={task} />}
+            {!connected && task.status !== 'Complete' && (
               <div className="row">
                 {canPause && (
                   <button
@@ -244,7 +263,7 @@ export function TaskDetail({ id }: { id: string }) {
                 {(employee.paused || org.paused) && <small>Execution paused</small>}
               </div>
             )}
-            {redirect && (
+            {!connected && redirect && (
               <form
                 className="stack"
                 onSubmit={(e) => {
@@ -252,7 +271,7 @@ export function TaskDetail({ id }: { id: string }) {
                   if (!instruction.trim()) return
                   edit((o) => {
                     const t = o.tasks.find((t) => t.id === id)
-                    if (!t || t.status === 'Complete') return
+                    if (live(o) || !t || t.status === 'Complete') return
                     for (const a of o.approvals)
                       if (a.taskId === id && a.status === 'Pending') {
                         expire(o, a, 'Instructions changed. A new review is required.')

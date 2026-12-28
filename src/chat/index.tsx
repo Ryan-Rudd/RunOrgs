@@ -17,6 +17,7 @@ import {
 import { status, type Org, type Conversation, type Message } from '../model'
 import { Avatar, Dialog, IconButton, Menu } from '../ui'
 import { edit, open, pauseEmployee, useOrg, viewComputer } from '../store'
+import { live } from '../runtime/client'
 import { Composer } from './Composer'
 import { Delegation } from './Delegation'
 import { Timeline, Find, type SearchState } from './Timeline'
@@ -67,6 +68,12 @@ function ActiveChat({ org, thread }: { org: Org; thread: Conversation }) {
     return q ? thread.messages.filter((m) => m.text.toLowerCase().includes(q)) : []
   }, [find?.query, thread.messages])
   const lastTasks = thread.messages.at(-1)?.tasks || []
+  const connected = live(org)
+  const assigned = delegations
+    ? org.tasks.filter(
+        (t) => t.conversationId === thread.id || thread.messages.some((m) => m.tasks?.includes(t.id)),
+      )
+    : []
   const running = org.tasks.filter((t) => lastTasks.includes(t.id) && t.status === 'Working')
   function changeSearch(next?: SearchState) {
     setJump(undefined)
@@ -170,7 +177,14 @@ function ActiveChat({ org, thread }: { org: Org; thread: Conversation }) {
                 icon: ShieldCheck,
                 onSelect: () => open('employee', lead.id, 'Permissions'),
               },
-              { label: 'Change model', icon: Cpu, onSelect: () => open('employee', lead.id, 'Intelligence') },
+              {
+                label: 'Change model',
+                icon: Cpu,
+                onSelect: () =>
+                  connected
+                    ? open('settings', undefined, 'Infrastructure')
+                    : open('employee', lead.id, 'Intelligence'),
+              },
               {
                 label: lead.paused ? 'Resume employee' : 'Pause employee',
                 icon: lead.paused ? Play : Pause,
@@ -213,11 +227,8 @@ function ActiveChat({ org, thread }: { org: Org; thread: Conversation }) {
               if ((e.target as Element).closest('.ro-task-row')) setDelegations(false)
             }}
           >
-            {thread.messages.some((m) => m.tasks?.length) ? (
-              <Delegation
-                org={org}
-                tasks={org.tasks.filter((t) => thread.messages.some((m) => m.tasks?.includes(t.id)))}
-              />
+            {assigned.length ? (
+              <Delegation org={org} tasks={assigned} />
             ) : (
               <p className="muted">No work has been delegated in this conversation.</p>
             )}

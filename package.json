@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Desktop simulation for supervising AI teams across multiple companies",
+  "description": "Desktop workspace for supervising Hermes employees across companies",
   "main": "dist-electron/main.cjs",
   "author": "RunOrgs",
   "license": "Apache-2.0",
@@ -30,7 +30,14 @@
     "smoke": "node scripts/desktop-smoke.mjs",
     "visual": "node scripts/visual.mjs",
     "docs:media": "node scripts/docs-media.mjs",
-    "notices": "node scripts/third-party-notices.mjs"
+    "notices": "node scripts/third-party-notices.mjs",
+    "daemon": "npm run desktop && node dist-electron/runorgsd.cjs",
+    "smoke:runtime": "node scripts/desktop-runtime.mjs",
+    "benchmark:runtime": "node scripts/runtime-benchmark.mjs",
+    "poc:hermes": "node scripts/hermes-poc.mjs",
+    "test:daemon": "npm run desktop && node scripts/test-daemon.mjs",
+    "smoke:setup": "node scripts/desktop-setup.mjs",
+    "proof:desktop": "node scripts/desktop-proof.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.1",
@@ -85,7 +92,7 @@
     },
     "files": [
       "dist/**/*",
-      "dist-electron/**/*",
+      "dist-electron/*.cjs",
       "!node_modules/**/*"
     ],
     "npmRebuild": false,

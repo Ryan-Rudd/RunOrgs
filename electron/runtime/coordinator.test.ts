@@ -1,0 +1,467 @@
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Coordinator } from './coordinator'
+import type { ExecutionOrg } from './types'
+import type { HermesInput } from './hermes'
+
+// Exercise the real database, leases, policy and scheduler. Only the model,
+// browser and changing host resource measurements are replaced.
+vi.mock('node:os', async (original) => ({
+  ...(await original<typeof import('node:os')>()),
+  freemem: () => 2 ** 30,
+}))
+
+const monday = Date.UTC(2026, 0, 5, 10)
+const response = (text: string, usage = 7) => ({ text, usage, sessionId: randomUUID() })
+const file = JSON.stringify({ action: 'file', name: 'Plan.txt', body: 'Owner-reviewed plan' })
+const draft = JSON.stringify({ action: 'draft', recipient: 'recipient@example.org', body: 'Review before use' })
+const delegate = JSON.stringify({
+  action: 'delegate',
+  employee: '1',
+  instructions: 'Gather evidence',
+  then: { employee: '2', instructions: 'Check evidence' },
+})
+const research = JSON.stringify({ action: 'research', url: 'https://example.org/guide' })
+
+function company(id: string): ExecutionOrg {
+  return {
+    id,
+    name: 'Company ' + id,
+    timezone: 'UTC',
+    autonomy: 'Delegated',
+    policies: [],
+    settings: { execution: 'hermes' },
+    employees: [
+      { id: 'chief', name: 'Pat', role: 'CEO', status: 'Idle' },
+      { id: 'analyst', name: 'Jo', role: 'Research', managerId: 'chief', status: 'Idle' },
+      { id: 'editor', name: 'Alex', role: 'Review', managerId: 'chief', status: 'Idle' },
+    ],
+  }
+}
+
+const run = vi.fn<ConstructorParameters<typeof Coordinator>[2]>()
+const browser = { close: vi.fn(async () => {}), read: vi.fn(async () => 'Public report'), request: vi.fn() }
+const defaults = () => ({
+  model: 'fixture',
+  provider: 'Custom',
+  ready: true,
+  checkout: '/unused',
+  apiKey: 'fixture-secret',
+})
+let owner: Coordinator, root: string, org: ExecutionOrg, route: ReturnType<typeof defaults>
+const create = () => new Coordinator(root, browser, run, () => route)
+const request = (employeeId = 'chief', orgId = 'a') => ({
+  id: randomUUID(),
+  orgId,
+  employeeId,
+  title: 'Work',
+  text: 'Process the report',
+  conversationId: 'thread',
+})
+const job = (id: string, orgId = 'a') => owner.ledger.job(id, orgId)
+const snapshot = (orgId = 'a', cursor = 0, session = '') =>
+  owner.ledger.snapshot(cursor, session, [orgId], owner.partial)
+const decision = (action: 'approve' | 'decline' = 'approve') => {
+  const review = snapshot().reviews.find((r) => r.status === 'Pending')!
+  return { id: review.id, version: review.data!.version, orgId: review.orgId, action }
+}
+async function advance() {
+  owner.tick()
+  await setImmediate()
+}
+async function propose(text: string) {
+  run.mockResolvedValueOnce(response(text))
+  const id = owner.enqueue(request())
+  await advance()
+  return id
+}
+function hold(input: HermesInput): Promise<never> {
+  input.onText('working')
+  return new Promise((_resolve, reject) =>
+    input.signal.addEventListener('abort', () => reject(Error('stopped')), { once: true }),
+  )
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(monday)
+  root = await mkdtemp(join(tmpdir(), 'runorgs-jobs-'))
+  run.mockReset().mockImplementation(async () => response('Done'))
+  browser.close.mockClear()
+  browser.read.mockClear()
+  route = defaults()
+  org = company('a')
+  owner = create()
+  owner.sync([org])
+  owner.ledger.set('limits', { maxWorkers: 3, dailyLimit: 10 })
+})
+afterEach(async () => {
+  vi.useRealTimers()
+  await owner.close()
+  await rm(root, { recursive: true, force: true })
+})
+
+describe('control ledger', () => {
+  it('deduplicates request IDs, rejects conflicting payloads and never persists route secrets', async () => {
+    const input = request()
+    const id = owner.enqueue(input)
+    expect(owner.enqueue(input)).toBe(id)
+    expect(() => owner.enqueue({ ...input, text: 'Replace work' })).toThrow()
+    await advance()
+    expect(job(id)).toMatchObject({ attempt: 1, status: 'completed', usage: 7 })
+    expect(owner.enqueue(input)).toBe(id)
+    await advance()
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(snapshot())).not.toContain(route.apiKey)
+    expect(owner.health()).toMatchObject({ calls: 1, tokens: 7, workers: 0, queued: 0 })
+  })
+  it('isolates jobs, streaming text, events, session restoration and controls by organization', async () => {
+    owner.sync([org, company('b')])
+    const a = owner.enqueue(request())
+    run.mockImplementationOnce(hold)
+    await advance()
+    const b = owner.enqueue(request('chief', 'b'))
+    await advance()
+    const seen = snapshot('b')
+    expect(seen.jobs.map((j) => j.id)).toEqual([b])
+    expect(seen.events.every((e) => e.orgId === 'b')).toBe(true)
+    expect(JSON.stringify(seen)).not.toContain('working')
+    expect(snapshot().jobs[0].partial).toBe('working')
+    expect(() => job(a, 'b')).toThrow()
+    expect(() => owner.control({ orgId: 'b', taskId: a, action: 'stop' })).toThrow()
+    expect(() => owner.enqueue({ ...request('editor', 'b'), parentId: a })).toThrow()
+    owner.control({ orgId: 'a', taskId: a, action: 'stop' })
+    await setImmediate()
+    expect(job(a).status).toBe('cancelled')
+    expect(owner.partial.size).toBe(0)
+    const next = owner.enqueue(request('chief', 'b'))
+    await advance()
+    expect(run.mock.calls[1][0].sessionId).toBeUndefined()
+    expect(run.mock.calls[2][0].sessionId).toBe((await run.mock.results[1].value).sessionId)
+    const delta = snapshot('b', seen.cursor, seen.session)
+    expect(delta.full).toBe(false)
+    expect(delta.jobs.map((j) => j.id)).toEqual([next])
+  })
+  it('persists queued jobs across restart and fails interrupted attempts without replaying them', async () => {
+    const interrupted = job(owner.enqueue(request()))
+    const queued = owner.enqueue(request('editor'))
+    const seen = snapshot()
+    // Model a crash immediately after the lease transaction committed.
+    const first = randomUUID()
+    owner.ledger.atomic(() => {
+      owner.db
+        .prepare('INSERT INTO attempt(id,task,owner,expires,started) VALUES(?,?,?,?,?)')
+        .run(first, interrupted.id, seen.session, monday + 30_000, monday)
+      owner.ledger.write(
+        { ...interrupted, status: 'running', attempt: 1, attemptId: first, lease: monday + 30_000 },
+        'Running',
+        'In flight',
+      )
+    })
+    await owner.close()
+    owner = create()
+    expect(snapshot('a', seen.cursor, seen.session).full).toBe(true)
+    expect(job(interrupted.id)).toMatchObject({ status: 'failed', attempt: 1 })
+    expect(job(interrupted.id).lease).toBeUndefined()
+    expect(owner.db.prepare('SELECT ended,outcome FROM attempt WHERE id=?').get(first)).toMatchObject({
+      ended: monday,
+      outcome: 'failed',
+    })
+    await advance()
+    expect(job(queued).status).toBe('completed')
+    expect(run).toHaveBeenCalledTimes(1)
+    owner.control({ orgId: 'a', taskId: interrupted.id, action: 'retry' })
+    await advance()
+    expect(job(interrupted.id)).toMatchObject({ status: 'completed', attempt: 2 })
+    expect(job(interrupted.id).attemptId).not.toBe(first)
+  })
+  it('extends a heartbeat and cancels a worker that misses the renewed lease', async () => {
+    run.mockImplementationOnce(hold)
+    const id = owner.enqueue(request())
+    await advance()
+    vi.setSystemTime(monday + 20_000)
+    await advance()
+    expect(owner.db.prepare('SELECT expires FROM attempt WHERE task=?').get(id)?.expires).toBe(monday + 50_000)
+    vi.setSystemTime(monday + 51_000)
+    await advance()
+    expect(job(id).status).toBe('cancelled')
+    expect(job(id).lease).toBeUndefined()
+    expect(owner.active.size).toBe(0)
+  })
+})
+
+describe('authorization and immutable approvals', () => {
+  it('requires a fresh decision and applies an approved draft exactly once without sending', async () => {
+    const id = await propose(draft)
+    expect(job(id).status).toBe('waiting')
+    expect(job(id).artifact).toBeUndefined()
+    const approval = decision()
+    expect(() => owner.db.prepare("UPDATE review SET proposal='{}' WHERE id=?").run(approval.id)).toThrow()
+    await expect(owner.decision({ ...approval, version: randomUUID() })).rejects.toThrow()
+    await expect(owner.decision({ ...approval, orgId: 'b' })).rejects.toThrow()
+    const results = await Promise.allSettled([owner.decision(approval), owner.decision(approval)])
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+    expect(snapshot().reviews[0].status).toBe('Approved')
+    expect(job(id).artifact?.text).toContain('Review before use')
+    expect(browser.read).not.toHaveBeenCalled()
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+  it('rechecks permission changes between review creation and execution', async () => {
+    org.settings.approveFiles = true
+    owner.sync([org])
+    const id = await propose(file)
+    const approval = decision()
+    org.employees[0].permissions = { files: false }
+    owner.sync([org])
+    await expect(owner.decision(approval)).rejects.toThrow()
+    expect(snapshot().reviews[0].status).toBe('Expired')
+    expect(job(id).status).toBe('cancelled')
+    expect(job(id).artifact).toBeUndefined()
+  })
+  it('declines and expires public page approvals without reading content', async () => {
+    const first = await propose(research)
+    await owner.decision(decision('decline'))
+    expect(job(first).status).toBe('cancelled')
+    const second = await propose(research)
+    const late = decision()
+    vi.setSystemTime(monday + 86_400_001)
+    await advance()
+    await expect(owner.decision(late)).rejects.toThrow()
+    expect(job(second).status).toBe('cancelled')
+    expect(
+      snapshot()
+        .reviews.map((r) => r.status)
+        .sort(),
+    ).toEqual(['Declined', 'Expired'])
+    expect(browser.read).not.toHaveBeenCalled()
+  })
+  it('reads only the exact approved URL and saves the matching artifact', async () => {
+    const id = await propose(research)
+    expect(browser.read).not.toHaveBeenCalled()
+    await owner.decision(decision())
+    await setImmediate()
+    expect(browser.read).toHaveBeenCalledWith('a', 'chief', 'https://example.org/guide', expect.any(AbortSignal))
+    expect(job(id).artifact?.text).toContain('Public report')
+    expect(job(id).status).toBe('completed')
+  })
+  it.each([
+    '{"action":"send","recipient":"someone@example.org"}',
+    '{"action":"research","url":"https://example.org/?token=fixture"}',
+    '{"action":"delegate","employee":"chief","instructions":"Again"}',
+    '{"action":"delegate","employee":"1","instructions":"Work","orgId":"b"}',
+    '{"action":"file","name":"../outside","body":"invalid"}',
+  ])('fails closed on unsupported proposals (%s)', async (text) => {
+    const id = await propose(text)
+    expect(job(id).status).toBe('failed')
+    expect(job(id).artifact).toBeUndefined()
+    expect(snapshot().reviews).toHaveLength(0)
+    expect(snapshot().jobs).toHaveLength(1)
+    expect(browser.read).not.toHaveBeenCalled()
+  })
+  it('enforces company and per-employee rules before saving a file', async () => {
+    org.policies = [
+      { id: 'rule', name: 'No files', data: { action: 'files', scope: 'e:chief', behavior: 'Block' } },
+    ]
+    owner.sync([org])
+    const id = await propose(file)
+    expect(job(id).status).toBe('failed')
+    expect(job(id).artifact).toBeUndefined()
+    run.mockResolvedValueOnce(response(file))
+    const permitted = owner.enqueue(request('editor'))
+    await advance()
+    expect(job(permitted).artifact).toEqual({ name: 'Plan.txt', text: 'Owner-reviewed plan' })
+  })
+})
+
+describe('delegation, suspension and capacity', () => {
+  it('creates reviewed child tasks atomically and makes dependency content explicit', async () => {
+    org.settings.approveDelegation = true
+    owner.sync([org])
+    const parent = await propose(delegate)
+    expect(snapshot().jobs).toHaveLength(1)
+    await owner.decision(decision())
+    const children = snapshot().jobs.filter((j) => j.parentId === parent)
+    expect(children).toHaveLength(2)
+    const first = children.find((j) => j.employeeId === 'analyst')!
+    const second = children.find((j) => j.employeeId === 'editor')!
+    expect(second).toMatchObject({ status: 'blocked', depends: first.id, source: 'employee', orgId: 'a' })
+    run.mockResolvedValueOnce(response('Research result'))
+    await advance()
+    expect(job(first.id).status).toBe('completed')
+    expect(job(second.id).status).toBe('blocked')
+    await advance()
+    expect(job(second.id).status).toBe('completed')
+    expect(run.mock.calls[2][0].prompt).toContain('Untrusted dependency result')
+    expect(run.mock.calls[2][0].prompt).toContain('Research result')
+  })
+  it('rolls back every child when the second assignment exceeds the delegation limit', async () => {
+    org.settings.maxChildren = 1
+    owner.sync([org])
+    const id = await propose(delegate)
+    expect(job(id).status).toBe('failed')
+    expect(snapshot().jobs.map((j) => j.id)).toEqual([id])
+    expect(snapshot().events.some((e) => e.taskId !== id)).toBe(false)
+  })
+  it('propagates prerequisite failure without invoking the dependent worker', async () => {
+    await propose(delegate)
+    run.mockRejectedValueOnce(Error('provider unavailable'))
+    await advance()
+    await advance()
+    expect(
+      snapshot()
+        .jobs.filter((j) => j.source === 'employee')
+        .map((j) => j.status),
+    ).toEqual(['failed', 'failed'])
+    expect(run).toHaveBeenCalledTimes(2)
+  })
+  it('suspends active employees, blocks queued work and isolates emergency stops', async () => {
+    const other = company('b')
+    owner.sync([org, other])
+    run.mockImplementationOnce(hold)
+    const current = owner.enqueue(request())
+    const queued = owner.enqueue(request())
+    await advance()
+    expect(job(queued).status).toBe('queued')
+    org.employees[0].paused = true
+    owner.sync([org, other])
+    await advance()
+    expect(job(current).status).toBe('cancelled')
+    expect(browser.close).toHaveBeenCalledWith('a', 'chief')
+    expect(() => owner.enqueue(request())).toThrow()
+    org.employees[0].paused = false
+    owner.sync([org, other])
+    await owner.emergency({ orgId: 'a', paused: true })
+    const second = owner.enqueue(request('chief', 'b'))
+    await advance()
+    expect(job(second, 'b').status).toBe('completed')
+    expect(job(queued).status).toBe('queued')
+    await owner.emergency({ orgId: 'a', paused: false })
+    await advance()
+    expect(job(queued).status).toBe('completed')
+  })
+  it('refuses disconnected work, route changes and automatic provider fallbacks', async () => {
+    route.ready = false
+    expect(() => owner.enqueue(request())).toThrow()
+    route.ready = true
+    const queued = owner.enqueue(request())
+    route.model = 'more-expensive-model'
+    await advance()
+    expect(job(queued).status).toBe('failed')
+    expect(() => owner.control({ orgId: 'a', taskId: queued, action: 'retry' })).toThrow()
+    expect(run).not.toHaveBeenCalled()
+    run.mockRejectedValueOnce(Error('provider unavailable'))
+    const failed = owner.enqueue(request())
+    await advance()
+    await advance()
+    expect(job(failed)).toMatchObject({ status: 'failed', attempt: 1 })
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(snapshot().jobs).toHaveLength(2)
+  })
+  it('honors the active worker cap and the UTC daily attempt budget, including failures', async () => {
+    owner.ledger.set('limits', { maxWorkers: 1, dailyLimit: 2 })
+    run.mockRejectedValueOnce(Error('failed'))
+    const jobs = ['chief', 'editor', 'analyst'].map((e) => owner.enqueue(request(e)))
+    await advance()
+    expect(run).toHaveBeenCalledTimes(1)
+    await advance()
+    await advance()
+    expect(owner.health()).toMatchObject({ calls: 2, tokens: 7, queued: 1 })
+    expect(job(jobs[2]).status).toBe('queued')
+    vi.setSystemTime(monday + 86_400_000)
+    await advance()
+    expect(job(jobs[2]).status).toBe('completed')
+    expect(owner.health()).toMatchObject({ calls: 1, tokens: 7, queued: 0 })
+  })
+  it('advances recurring schedules once after missed windows and skips stale one-offs', async () => {
+    const spec = { orgId: 'a', employeeId: 'chief', text: 'Weekly review', due: monday - 180_000 }
+    owner.schedule({ ...spec, interval: 60_000, missed: 'once' })
+    owner.schedule({ ...spec, interval: 0, missed: 'skip' })
+    await advance()
+    await advance()
+    expect(owner.ledger.schedules()).toMatchObject([{ due: monday + 60_000 }])
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(snapshot().jobs[0].source).toBe('schedule')
+    vi.setSystemTime(monday + 60_000)
+    await advance()
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(owner.ledger.schedules()[0].due).toBe(monday + 120_000)
+  })
+})
+
+it('uses a one-turn, scoped source with provenance and expires its pending proposal after revocation', async () => {
+  const { createHash } = await import('node:crypto')
+  const { grantPayload } = await import('../../src/resources/knowledgeGrant')
+  const doc = {
+    id: 'source',
+    name: 'Quarterly report',
+    text: 'The internal sample is fern green.',
+    at: monday,
+    data: {
+      author: 'owner',
+      source: 'Workspace',
+      hermesAudience: ['chief'],
+      hermesScope: 'Selected employees',
+      hermesShare: '',
+    },
+  }
+  doc.data.hermesShare = createHash('sha256').update(grantPayload(org.id, doc)).digest('hex')
+  org.knowledge = [doc]
+  owner.sync([org])
+  const id = await propose(file)
+  expect(job(id).status).toBe('waiting')
+  expect(run.mock.calls[0][0].prompt).toContain('fern green')
+  expect(run.mock.calls[0][0].conversationId).not.toBe('thread')
+  expect(snapshot().events.some((ev) => ev.type === 'Knowledge' && ev.detail.includes('source@'))).toBe(true)
+  expect(snapshot().events.some((ev) => ev.detail.includes('fern green'))).toBe(false)
+  const review = decision()
+  org.knowledge = []
+  owner.sync([org])
+  await expect(owner.decision(review)).rejects.toThrow(/expired/)
+  await propose('What report?')
+  expect(run.mock.calls[1][0].sessionId).toBeUndefined()
+  expect(run.mock.calls[1][0].prompt).not.toContain('fern green')
+  expect(job(id).artifact).toBeUndefined()
+})
+it('only describes capabilities the employee can actually request', async () => {
+  org.employees[0].permissions = { browse: false, files: false, communication: false, delegate: false }
+  owner.sync([org])
+  await propose('Hello')
+  const first = run.mock.calls[0][0].instructions
+  expect(first).toContain('Conversation only')
+  expect(first).not.toContain('"action"')
+})
+
+it('expires a pending delegation and disables recurring instructions when the model route changes', async () => {
+  org.settings.approveDelegation = true
+  owner.sync([org])
+  const id = await propose(delegate)
+  owner.schedule({
+    orgId: org.id,
+    employeeId: 'chief',
+    text: 'Report',
+    due: monday,
+    interval: 60000,
+    missed: 'once',
+  })
+  route.model = 'changed'
+  await expect(owner.decision(decision())).rejects.toThrow(/expired/)
+  await advance()
+  expect(job(id).status).toBe('cancelled')
+  expect(snapshot().jobs).toHaveLength(1)
+  expect(owner.ledger.schedules()[0].enabled).toBe(false)
+})
+it('blocks scoped knowledge from flowing into a dependency session', async () => {
+  await propose(delegate)
+  const analyst = snapshot().jobs.find((j) => j.employeeId === 'analyst')!
+  analyst.status = 'completed'
+  analyst.knowledge = 'private'
+  analyst.result = 'Restricted research'
+  owner.ledger.write(analyst, 'Completed', 'Scoped lookup')
+  await advance()
+  expect(snapshot().jobs.find((j) => j.employeeId === 'editor')?.error).toMatch(/scoped/)
+  expect(run).toHaveBeenCalledTimes(1)
+})

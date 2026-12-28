@@ -15,11 +15,14 @@ import {
   Users,
 } from 'lucide-react'
 import { log, levels, type Org, type Options } from '../model'
-import { confirmAction, edit, pauseEmployee, toast, update, useApp, useOrg } from '../store'
+import { confirmAction, edit, pauseEmployee, toast, useApp, useOrg } from '../store'
 import { PageView } from '../ui'
 import { approvalKeys } from '../onboarding/policy'
 import { Select, Toggle, unique } from './controls'
-import { pauseAll, pauseDepartment, revoke, suspend } from './emergency'
+import { pauseDepartment, revoke, suspend } from './emergency'
+import { requestEmergency } from './live'
+import { usesHermes } from './execution'
+import { isRestrictedSection, RuntimeControls } from './RuntimeControls'
 import { Rules } from './Rules'
 import { Relationships } from './Relationships'
 
@@ -44,6 +47,7 @@ const autonomy = [
 ]
 
 export function Governance({ tab }: { tab?: string }) {
+  const live = usesHermes(useOrg())
   const [active, set] = useState(
     () =>
       Object.keys(sections).find((name) => name.toLowerCase().startsWith(tab?.toLowerCase() ?? '')) ??
@@ -61,7 +65,9 @@ export function Governance({ tab }: { tab?: string }) {
           ))}
         </nav>
         <section className="ops-content" key={active}>
-          {active === 'General policies' ? (
+          {live && isRestrictedSection(active) ? (
+            <RuntimeControls section={active} />
+          ) : active === 'General policies' ? (
             <Rules />
           ) : active === 'Cross-company access' ? (
             <Relationships />
@@ -79,6 +85,16 @@ export function Governance({ tab }: { tab?: string }) {
 function Emergency() {
   const o = useOrg()
   const companies = useApp((s) => s.ws.orgs)
+  const [pending, pendingChange] = useState(false)
+  const live = usesHermes(o)
+  async function emergency(paused: boolean, orgId?: string) {
+    pendingChange(true)
+    try {
+      await requestEmergency(paused, orgId)
+    } finally {
+      pendingChange(false)
+    }
+  }
   const everyone = companies.every((org) => org.paused)
   const [who, select] = useState('')
   const [dep, department] = useState('')
@@ -89,20 +105,22 @@ function Emergency() {
   const paused = people.filter((e) => e.department === group).every((e) => e.paused)
   function run(fn: (org: Org) => void) {
     edit(fn)
-    toast('Emergency controls updated.')
+    toast(live ? 'Local restrictions saved. Pending synchronization.' : 'Emergency controls updated.')
   }
   return (
     <>
       <h2>Emergency controls</h2>
-      <p className="muted">Pausing stops local work. Individual holds stay in effect when a company resumes.</p>
+      <p className="muted">
+        {live
+          ? 'A pause blocks new work and requests cancellation. Check Activity for outstanding operations. Employee and department changes take effect after synchronization.'
+          : 'Pausing stops local work. Individual holds stay in effect when a company resumes.'}
+      </p>
       <div className="ops-limit">
         <span>All companies</span>
         <button
           className={'btn ' + (everyone ? '' : 'danger')}
-          onClick={() => {
-            update((w) => pauseAll(w, !everyone))
-            toast(everyone ? 'Companies resumed.' : 'All companies paused.')
-          }}
+          disabled={pending}
+          onClick={() => void emergency(!everyone)}
         >
           <CirclePause />
           {everyone ? 'Resume all companies' : 'Pause all companies'}
@@ -112,11 +130,14 @@ function Emergency() {
         <span>{o.name}</span>
         <button
           className="btn"
+          disabled={pending}
           onClick={() =>
-            run((org) => {
-              org.paused = !org.paused
-              log(org, org.paused ? 'Paused organization' : 'Resumed organization', 'Emergency controls')
-            })
+            live
+              ? void emergency(!o.paused, o.id)
+              : run((org) => {
+                  org.paused = !org.paused
+                  log(org, org.paused ? 'Paused organization' : 'Resumed organization', 'Emergency controls')
+                })
           }
         >
           {o.paused ? 'Resume' : 'Pause'} organization
@@ -149,28 +170,37 @@ function Emergency() {
         checked={!!o.settings.suspendCommunication}
         onChange={(v) => run((org) => suspend(org, 'communications', v))}
       />
-      <Toggle
-        label="Suspend spending"
-        checked={!!o.settings.suspendSpending}
-        onChange={(v) => run((org) => suspend(org, 'spending', v))}
-      />
-      <div className="ops-limit">
-        <span>Reset access grants</span>
-        <button
-          className="btn danger"
-          onClick={() =>
-            confirmAction(
-              'Revoke connected resources?',
-              'Disconnect all integrations, clear vault and file grants and revoke outbound relationships for ' +
-                o.name +
-                '. Restoring access requires new grants.',
-              () => run(revoke),
-            )
-          }
-        >
-          Revoke connected resources
-        </button>
-      </div>
+      {live ? (
+        <p className="muted">
+          Purchases and authenticated integrations are already blocked. The communication hold also prevents new
+          draft proposals.
+        </p>
+      ) : (
+        <>
+          <Toggle
+            label="Suspend spending"
+            checked={!!o.settings.suspendSpending}
+            onChange={(v) => run((org) => suspend(org, 'spending', v))}
+          />
+          <div className="ops-limit">
+            <span>Reset access grants</span>
+            <button
+              className="btn danger"
+              onClick={() =>
+                confirmAction(
+                  'Revoke connected resources?',
+                  'Disconnect all integrations, clear vault and file grants and revoke outbound relationships for ' +
+                    o.name +
+                    '. Restoring access requires new grants.',
+                  () => run(revoke),
+                )
+              }
+            >
+              Revoke connected resources
+            </button>
+          </div>
+        </>
+      )}
     </>
   )
 }
@@ -221,6 +251,16 @@ const fields: Record<string, [string, string, ('flag' | 'number' | 'text')?, str
 }
 function Settings({ section }: { section: string }) {
   const o = useOrg()
+  const live = usesHermes(o)
+  const currentFields: (typeof fields)[string] =
+    live && section === 'Approvals'
+      ? [
+          ['approveDelegation', 'Require approval before delegation', 'flag'],
+          ['approveFiles', 'Require approval for new text files', 'flag'],
+        ]
+      : live && section === 'Communications'
+        ? [['suspendCommunication', 'Suspend external draft proposals', 'flag']]
+        : fields[section]
   const [draft, set] = useState<Options>({})
   const [caps, setCaps] = useState<Record<string, string>>({})
   const [level, select] = useState(o.autonomy)
@@ -256,7 +296,7 @@ function Settings({ section }: { section: string }) {
         fail('')
         edit((org) => {
           for (const [key, value] of Object.entries(draft)) {
-            const type = fields[section]?.find(([name]) => name === key)?.[2]
+            const type = currentFields?.find(([name]) => name === key)?.[2]
             if (type === 'number' && value === '') delete org.settings[key]
             else
               org.settings[key] =
@@ -280,7 +320,11 @@ function Settings({ section }: { section: string }) {
         })
         set({})
         setCaps({})
-        toast('Governance settings saved.')
+        toast(
+          live
+            ? 'Settings saved locally. The service applies them on synchronization.'
+            : 'Governance settings saved.',
+        )
       }}
     >
       <div className="ops-head ops-save">
@@ -316,29 +360,54 @@ function Settings({ section }: { section: string }) {
           spending. Use commas to separate merchants and categories.
         </p>
       )}
-      {permission && (
+      {live && permission && (
+        <p className="muted">
+          Public research and external drafts always require approval. Draft approval records consent only. More
+          restrictive company or employee policies still apply.
+        </p>
+      )}
+      {live && section === 'Communications' && (
+        <p className="muted">
+          Employees can propose drafts for review. Sending messages and publishing are disabled.
+        </p>
+      )}
+      {!live && permission && (
         <p className="muted">
           Require your approval before these actions.{' '}
           {restricted && level + ' autonomy still requires review even if you turn an option off.'}
         </p>
       )}
-      {['Accounts', 'Computer access', 'Data access', 'Employee management', 'Communications'].includes(
-        section,
-      ) && (
-        <p className="muted">
-          Configure restrictions for this company. External accounts, network controls and provider quotas require
-          connected infrastructure. Separate list entries with commas.
-        </p>
-      )}
+      {!live &&
+        ['Accounts', 'Computer access', 'Data access', 'Employee management', 'Communications'].includes(
+          section,
+        ) && (
+          <p className="muted">
+            Configure restrictions for this company. External accounts, network controls and provider quotas
+            require connected infrastructure. Separate list entries with commas.
+          </p>
+        )}
       {section === 'Autonomy' && (
         <>
-          <p className="muted">Employee and conversation settings cannot exceed this level.</p>
+          <p className="muted">
+            {live
+              ? 'Advisory requires review of all supported employee operations. No level grants access to external tools, payments or delivery.'
+              : 'Employee and conversation settings cannot exceed this level.'}
+          </p>
           <fieldset>
             {levels.map((item, i) => (
               <label className="ops-toggle" key={item}>
                 <span>
                   {item}
-                  <small>{autonomy[i]}</small>
+                  <small>
+                    {live && i > 0
+                      ? [
+                          '',
+                          'Review protected operations before execution.',
+                          'Delegate within company and employee policies.',
+                          'Operate only within the restricted employee toolset.',
+                        ][i]
+                      : autonomy[i]}
+                  </small>
                 </span>
                 <input type="radio" name="autonomy" checked={level === item} onChange={() => select(item)} />
               </label>
@@ -347,7 +416,7 @@ function Settings({ section }: { section: string }) {
         </>
       )}
       <div>
-        {fields[section]?.map(([key, label, type, hint]) => {
+        {currentFields?.map(([key, label, type, hint]) => {
           const value = settings[key]
           if (type === 'flag')
             return (
@@ -356,7 +425,8 @@ function Settings({ section }: { section: string }) {
                 label={label}
                 checked={
                   value == null
-                    ? key.startsWith('approve') || ['isolated', 'managedEmail', 'excludePrivate'].includes(key)
+                    ? (!live && key.startsWith('approve')) ||
+                      ['isolated', 'managedEmail', 'excludePrivate'].includes(key)
                     : !!value
                 }
                 onChange={(v) => set({ ...draft, [key]: v })}

@@ -116,6 +116,12 @@ export async function load() {
       ws = blank()
       await repo.save(ws)
     }
+    if (!secondary && ws.orgs.some((o) => !o.settings.execution)) {
+      ws = produce(ws, (d) => {
+        for (const o of d.orgs) o.settings.execution ||= 'demo'
+      })
+      await repo.save(ws)
+    }
     if (!secondary && ws.ready && !ws.onboarding && ws.prefs.restore === false) {
       const defaultId = ws.prefs.defaultOrg
       const org = ws.orgs.find((o) => o.id === defaultId) ?? ws.orgs[0]
@@ -313,12 +319,18 @@ export async function importWorkspace() {
       const ws = validate(raw.workspace)
       delete ws.prefs.locked
       delete ws.prefs.biometric
+      delete ws.prefs.background
+      if (ws.prefs.closeBehavior === 'Background') ws.prefs.closeBehavior = 'Quit'
       ws.providers.forEach((p) => {
         if (p.data) delete p.data.ref
       })
       ws.prefs.provider = 'RunOrgs Demo'
       for (const o of ws.orgs) {
-        o.settings.provider = 'RunOrgs Demo'
+        for (const doc of o.knowledge) if (doc.data) delete doc.data.hermesShare
+        if (!o.demo && o.settings.execution === 'hermes') {
+          o.paused = true
+          delete o.settings.provider
+        } else o.settings.provider = 'RunOrgs Demo'
         for (const i of o.integrations) if (i.data?.status === 'Connected') i.data.status = 'Needs configuration'
         for (const pc of o.computers) pc.controlled = false
       }
@@ -329,7 +341,7 @@ export async function importWorkspace() {
         (ws.active && !ws.tabs.includes(ws.active))
       )
         throw Error('The workspace contains an invalid organization tab.')
-      if (ws.onboarding && ws.onboarding.step > 8) throw Error('Unknown setup step.')
+      if (ws.onboarding && ws.onboarding.step > 10) throw Error('Unknown setup step.')
       const apply = () => {
         void installWorkspace(ws)
           .then(() => toast('Workspace opened.'))

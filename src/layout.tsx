@@ -176,8 +176,13 @@ function OrgTab({ o, active }: { o: Org; active: boolean }) {
     />
   )
 }
+import { live, useRuntimeIssue, useRuntimeConnected } from './runtime/client'
 export function TopBar() {
   const w = useApp((s) => s.ws)
+  const current = w.orgs.find((o) => o.id === w.active)
+  const real = current && live(current)
+  const issue = useRuntimeIssue()
+  const connected = useRuntimeConnected()
   return (
     <TitleArea>
       <div
@@ -211,10 +216,18 @@ export function TopBar() {
       <div className="ro-drag" />
       <button
         className="ro-demo-label"
-        title="Employee actions are simulated locally"
-        onClick={() => open('help')}
+        title={real ? issue || 'Open execution service status' : 'Employee actions are simulated locally'}
+        onClick={() => (real ? open('settings', undefined, 'Execution') : open('help'))}
       >
-        {w.prefs.stopSimulation ? 'Simulation paused' : 'Demo'}
+        {real
+          ? current.paused
+            ? 'Paused'
+            : connected
+              ? 'Hermes'
+              : 'Offline'
+          : w.prefs.stopSimulation
+            ? 'Simulation paused'
+            : 'Demo'}
       </button>
       <IconButton label="Search and commands" onClick={() => open('palette')}>
         <Search size={18} />

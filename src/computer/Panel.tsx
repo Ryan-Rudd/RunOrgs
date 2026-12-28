@@ -20,6 +20,9 @@ import { edit, useApp, useOrg, confirmAction, detach, pauseEmployee, toast } fro
 import { Avatar, Dialog, IconButton, Menu, type MenuItem } from '../ui'
 import { services } from '../services'
 import { Browser } from './Browser'
+import { live } from '../runtime/client'
+import { LivePanel } from './Live'
+
 import { activityFor, available, opening } from './provider'
 import './computer.css'
 
@@ -180,6 +183,35 @@ export function ComputerPanel({ id, detached, focused, onSelect }: PanelProps) {
     edit((o) => {
       o.panel = false
     })
+  if (live(org)) {
+    const surface =
+      pc && person ? (
+        <LivePanel
+          key={JSON.stringify([org.id, person.id])}
+          org={org}
+          pc={pc}
+          person={person}
+          fullscreen={fullscreen}
+          setFullscreen={setFullscreen}
+          choose={choose}
+          close={!focused && !detached ? close : undefined}
+          detached={detached}
+        />
+      ) : (
+        <div className="ro-pc">
+          {!focused && !detached && (
+            <IconButton label="Close computer" onClick={close}>
+              <X />
+            </IconButton>
+          )}
+          <div className="empty">
+            <Monitor />
+            No active browser identity. Select an active employee.
+          </div>
+        </div>
+      )
+    return surface
+  }
   if (!pc)
     return (
       <div className="ro-pc">

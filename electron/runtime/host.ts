@@ -1,0 +1,284 @@
+import { app, dialog, shell, utilityProcess, type BrowserWindow, type UtilityProcess } from 'electron'
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { z } from 'zod'
+import type { Workspace } from '../../src/model'
+import { usesHermes } from '../../src/operations/execution'
+import { modelEndpoint } from '../discovery'
+import { selectKnowledge } from './knowledge'
+import { methods } from './types'
+import { call } from './transport'
+
+function project(w: Workspace) {
+  return w.orgs
+    .filter(usesHermes)
+    .map(({ id, name, settings, employees, timezone, policies, autonomy, paused, objective, knowledge }) => ({
+      knowledge: selectKnowledge({ id, settings, knowledge }),
+      id,
+      name,
+      timezone,
+      policies,
+      autonomy,
+      paused,
+      objective,
+      settings: Object.fromEntries(
+        Object.entries(settings).filter(([k]) =>
+          [
+            'execution',
+            'knowledgeLimit',
+            'maxChildren',
+            'approveDelegation',
+            'approveFiles',
+            'suspendCommunication',
+            'monthlyBudget',
+            'workerLimit',
+          ].includes(k),
+        ),
+      ),
+      employees: employees.map(
+        ({
+          id,
+          name,
+          department,
+          role,
+          managerId,
+          schedule,
+          autonomy,
+          paused,
+          archived,
+          permissions,
+          profile,
+        }) => ({
+          id,
+          name,
+          department,
+          role,
+          managerId,
+          schedule,
+          autonomy,
+          paused,
+          archived,
+          permissions,
+          status: 'Idle',
+          profile: Object.fromEntries(
+            Object.entries(profile || {}).filter(([k]) =>
+              [
+                'purpose',
+                'responsibilities',
+                'communication',
+                'escalation',
+                'timezone',
+                'days',
+                'start',
+                'end',
+              ].includes(k),
+            ),
+          ),
+        }),
+      ),
+    }))
+}
+
+export class RuntimeHost {
+  private readonly root = process.env.RUNORGS_HOME || join(app.getPath('userData'), 'execution')
+  private child?: UtilityProcess
+  private boot?: Promise<void>
+  private closing = false
+  private saved = ''
+  private retry?: NodeJS.Timeout
+  private sending = Promise.resolve()
+  private readonly remote = !!process.env.RUNORGS_REMOTE_HOST
+  constructor(private readonly read: () => Workspace | undefined | null) {}
+  private async start() {
+    if (this.closing) throw Error('Application is closing.')
+    if (this.remote) return
+    if (this.boot) return this.boot
+    this.boot = (async () => {
+      try {
+        await call(this.root, 'health')
+        return
+      } catch {
+        /* Start the managed service only when needed. */
+      }
+      if (this.closing) throw Error('Application is closing.')
+      const env: NodeJS.ProcessEnv = { RUNORGS_HOME: this.root }
+      for (const name of [
+        'PATH',
+        'HOME',
+        'USERPROFILE',
+        'SYSTEMROOT',
+        'APPDATA',
+        'LOCALAPPDATA',
+        'LANG',
+        'TMPDIR',
+        'TEMP',
+        'TMP',
+        'RUNORGS_HERMES_CHECKOUT',
+        'RUNORGS_CHROME',
+      ])
+        if (process.env[name]) env[name] = process.env[name]
+      const child = utilityProcess.fork(join(__dirname, 'runorgsd.cjs'), [], {
+        serviceName: 'runorgsd',
+        env,
+        stdio: 'inherit',
+      })
+      this.child = child
+      child.once('exit', () => {
+        if (this.child === child) {
+          this.child = undefined
+          this.boot = undefined
+          this.saved = ''
+        }
+      })
+      for (let i = 0; i < 70; i++) {
+        await sleep(100)
+        try {
+          await call(this.root, 'health')
+          return
+        } catch {
+          if (this.child !== child) break
+        }
+      }
+      throw Error('Could not start runorgsd. Check the private execution directory and retry.')
+    })()
+    return this.boot
+  }
+  private async rpc(method: string, data: unknown) {
+    await this.start()
+    try {
+      return await call(this.root, method, data)
+    } catch (error) {
+      if (!this.child && !this.remote) this.boot = undefined
+      if (method === 'snapshot' || method === 'sync') this.saved = ''
+      throw error
+    }
+  }
+  private sync() {
+    const send = async () => {
+      const w = this.read()
+      if (!w || this.closing) return
+      const projection = project(w)
+      // An empty list is an authoritative revocation too.
+      clearTimeout(this.retry)
+      const key = JSON.stringify(projection)
+      if (key === this.saved) return
+      await this.rpc('sync', projection)
+      this.saved = key
+    }
+    const pending = this.sending.then(send)
+    this.sending = pending.catch(() => {
+      if (!this.closing)
+        this.retry = setTimeout(() => {
+          void this.sync().catch(() => {})
+        }, 5000)
+    })
+    return pending
+  }
+  changed() {
+    if (this.saved || this.retry || this.read()?.orgs.some(usesHermes)) void this.sync().catch(() => {})
+  }
+  async request(win: BrowserWindow, primary: boolean, input: unknown, payload: unknown) {
+    const method = z.enum(methods).parse(input)
+    if (this.read()?.prefs.locked) throw Error('Unlock the workspace first.')
+    if (
+      !primary &&
+      !['snapshot', 'enqueue', 'decision', 'control', 'browser', 'config', 'emergency', 'health'].includes(method)
+    )
+      throw Error('Use the main RunOrgs window.')
+    // A stop must remain available even if a workspace revision fails to sync.
+    if (
+      (method === 'emergency' && z.object({ paused: z.literal(true) }).safeParse(payload).success) ||
+      (method === 'control' && z.object({ action: z.literal('stop') }).safeParse(payload).success) ||
+      (method === 'browser' &&
+        z.object({ action: z.enum(['stop', 'abandon', 'release']) }).safeParse(payload).success)
+    )
+      return this.rpc(method, payload)
+    if (method === 'openDevice') {
+      if (this.remote) throw Error('Device authorization requires a local service.')
+      return shell.openExternal('https://auth.openai.com/codex/device')
+    }
+    if (method === 'choose') {
+      if (this.remote) throw Error('Installation selection requires a local service.')
+      const directory = await dialog.showOpenDialog(win, {
+        title: 'Choose a trusted Hermes checkout',
+        properties: ['openDirectory'],
+      })
+      const checkout = directory.filePaths[0]
+      if (!checkout) return ''
+      const choice = await dialog.showMessageBox(win, {
+        type: 'warning',
+        message: 'Run the Python environment in this directory?',
+        detail: checkout + '\nOnly continue if you trust this installation and its dependencies.',
+        buttons: ['Cancel', 'Trust and check'],
+        cancelId: 0,
+        defaultId: 0,
+      })
+      if (choice.response !== 1) return ''
+      return this.rpc('select', { checkout })
+    }
+    if (method === 'configure') {
+      const data = z
+        .object({ provider: z.string(), endpoint: z.string().optional(), model: z.string().max(300) })
+        .parse(payload)
+      const endpoint =
+        data.provider === 'Custom OpenAI-compatible endpoint'
+          ? modelEndpoint('Custom', data.endpoint)
+          : data.provider === 'Ollama'
+            ? modelEndpoint('Ollama', data.endpoint)
+            : undefined
+      const local =
+        data.provider === 'Ollama' &&
+        endpoint &&
+        ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(endpoint).hostname)
+      if (!local || this.remote) {
+        const choice = await dialog.showMessageBox(win, {
+          type: 'question',
+          message: 'Connect live employees to ' + data.provider + '?',
+          detail:
+            (this.remote ? 'Remote service at ' + process.env.RUNORGS_REMOTE_HOST + '\n' : '') +
+            (endpoint || data.provider) +
+            '\nModel ' +
+            data.model +
+            '\nThe service will use this connection for live companies. Work may consume provider quota or incur charges.',
+          buttons: ['Cancel', 'Connect'],
+          defaultId: 0,
+          cancelId: 0,
+        })
+        if (choice.response !== 1 || this.read()?.prefs.locked) throw Error('Connection cancelled.')
+      }
+    }
+    if (
+      [
+        'snapshot',
+        'decision',
+        'control',
+        'enqueue',
+        'browser',
+        'schedule',
+        'schedules',
+        'configure',
+        'emergency',
+        'health',
+      ].includes(method)
+    )
+      await this.sync()
+    return this.rpc(method, payload ?? {})
+  }
+  async close() {
+    this.closing = true
+    clearTimeout(this.retry)
+    const child = this.child
+    if (!child) return
+    await new Promise<void>((resolve) => {
+      const timeout = setTimeout(() => {
+        child.kill()
+        resolve()
+      }, 6500)
+      child.once('exit', () => {
+        clearTimeout(timeout)
+        resolve()
+      })
+      child.postMessage('quit')
+    })
+  }
+}

@@ -22,11 +22,14 @@ import {
   X,
 } from 'lucide-react'
 import { levels, log, type Conversation, type Message, type Org, type Task } from '../model'
-import { edit, go, toast, update, useApp } from '../store'
+import { edit, go, open, toast, update, useApp } from '../store'
 import { Avatar, Dialog, Menu, OrgIcon } from '../ui'
 import { isRelationshipActive, relationshipAvailable } from '../operations/policy'
 import { canAttach, canRead } from '../resources/decisions'
 import { readUpload } from '../resources/files'
+import { live, sendLive, useLiveJobs, useRuntimeIssue, type LiveJob } from '../runtime/client'
+import { forThread, TurnAction } from './LiveActivity'
+import { busy, liveThreadProblem } from './liveTasks'
 import { services } from '../services'
 import { Voice } from './Voice'
 import { Picker, type Choice } from './Picker'
@@ -43,7 +46,30 @@ type Props = {
   sent: () => void
 }
 
-export function Composer({ org, thread, reply, dismissReply, running, sent }: Props) {
+export function Composer(props: Props) {
+  return live(props.org) ? <LiveComposer {...props} /> : <ComposeBox {...props} />
+}
+
+function LiveComposer(props: Props) {
+  const job = useLiveJobs(props.org.id).find((j) => forThread(j, props.org, props.thread) && busy(j.status))
+  const issue = useRuntimeIssue()
+  return <ComposeBox {...props} job={job} issue={issue} />
+}
+
+function ComposeBox({
+  org,
+  thread,
+  reply,
+  dismissReply,
+  running,
+  sent,
+  job,
+  issue,
+}: Props & { job?: LiveJob; issue?: string }) {
+  const connected = live(org)
+  const submitting = useRef(false)
+  const problem = connected ? liveThreadProblem(org, thread.id) : ''
+
   const input = useRef<HTMLTextAreaElement>(null)
   const insertedAt = useRef<number | undefined>(undefined)
   const upload = useRef<HTMLInputElement>(null)
@@ -65,7 +91,7 @@ export function Composer({ org, thread, reply, dismissReply, running, sent }: Pr
   const relation = org.relationships.find((r) => r.id === thread.relationId)
   const target = companies.find((o) => o.id === (thread.sourceId || relation?.targetId))
   const editable = !thread.archived && !members.some((e) => e.archived)
-  const canSend = editable && !loading && !record && (!!draft.trim() || attached.length > 0)
+  const canSend = editable && !problem && !job && !loading && !record && (!!draft.trim() || attached.length > 0)
 
   function patch(changes: Partial<Conversation>) {
     edit((o) => {
@@ -99,7 +125,7 @@ export function Composer({ org, thread, reply, dismissReply, running, sent }: Pr
         update((w) => {
           const current = w.orgs.find((o) => o.id === orgId)
           const c = current?.conversations.find((t) => t.id === threadId)
-          if (current && c && !c.archived && !c.relationId) {
+          if (current && !live(current) && c && !c.archived && !c.relationId) {
             current.files.push(...items)
             c.attachments = [...(c.attachments || []), ...items.map((x) => x.id)]
             log(
@@ -132,8 +158,29 @@ export function Composer({ org, thread, reply, dismissReply, running, sent }: Pr
     upload.current.click()
   }
 
-  function submit() {
-    if (!canSend) return
+  async function submit() {
+    if (!canSend || submitting.current) return
+    if (connected) {
+      submitting.current = true
+      setLoading(true)
+      setError('')
+      try {
+        await sendLive(orgId, lead.id, threadId, draft.trim())
+        update((w) => {
+          const current = w.orgs.find((o) => o.id === orgId)
+          const original = current?.conversations.find((c) => c.id === threadId)
+          if (current && live(current) && original?.draft === draft) original.draft = ''
+        })
+        dismissReply()
+        sent()
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'No response from the execution service. Your draft is saved.')
+      } finally {
+        submitting.current = false
+        setLoading(false)
+      }
+      return
+    }
     if (attached.some((id) => !org.files.some((f) => f.id === id && canAttach(f, org)))) {
       setError('Remove unavailable attachments before sending.')
       return
@@ -142,7 +189,7 @@ export function Composer({ org, thread, reply, dismissReply, running, sent }: Pr
       update((w) => {
         const current = w.orgs.find((o) => o.id === org.id)
         const c = current?.conversations.find((t) => t.id === thread.id)
-        if (!current || !c || (c.draft ?? '') !== draft) return
+        if (!current || live(current) || !c || (c.draft ?? '') !== draft) return
         const message = services.work.send(
           current,
           c.id,
@@ -184,14 +231,14 @@ export function Composer({ org, thread, reply, dismissReply, running, sent }: Pr
     if (mention) {
       for (const e of org.employees) if (!e.archived) add(e.id, e.name, e.role, <Avatar person={e} size={24} />)
       for (const d of org.departments) add(d.id, d.name, 'Department', <UsersRound />)
-      if (!external) {
+      if (!external && !connected) {
         for (const c of companies)
           if (isRelationshipActive(org, c.id, lead.id))
             add(c.id, c.name, 'Share via relationship', <OrgIcon org={c} size={20} />)
         for (const obj of org.objectives) add(obj.id, obj.name, 'Objective', <ClipboardList />)
       }
     }
-    if (!external && (mention || picker === 'Files' || picker === 'Folders')) {
+    if (!connected && !external && (mention || picker === 'Files' || picker === 'Folders')) {
       for (const f of org.files) {
         const folder = f.type === 'folder'
         if (!canAttach(f, org) || (!mention && folder !== (picker === 'Folders'))) continue
@@ -210,14 +257,14 @@ export function Composer({ org, thread, reply, dismissReply, running, sent }: Pr
         )
       }
     }
-    if (!external && (mention || picker === 'Knowledge')) {
+    if (!connected && !external && (mention || picker === 'Knowledge')) {
       for (const doc of org.knowledge)
         if (members.every((e) => canRead(doc, e))) add(doc.id, doc.name, 'Knowledge', <BookOpen />)
     }
-    if (!external && (mention || picker === 'Tasks')) {
+    if (!connected && !external && (mention || picker === 'Tasks')) {
       for (const t of org.tasks) add(t.id, t.title, 'Task', <ClipboardList />)
     }
-    if (!external && picker === 'Computer sessions') {
+    if (!connected && !external && picker === 'Computer sessions') {
       for (const pc of org.computers) add(pc.id, pc.name, pc.status, <Monitor />)
     }
     return options
@@ -234,6 +281,15 @@ export function Composer({ org, thread, reply, dismissReply, running, sent }: Pr
     )
   if (!editable)
     return <div className="ro-offline">A participant has been archived. This history is read-only.</div>
+  if (connected && (external || thread.sourceId || thread.members.length !== 1))
+    return (
+      <div className="ro-offline">
+        Hermes supports one employee per conversation.
+        <button className="btn" onClick={() => open('newChat', lead.id)}>
+          New conversation
+        </button>
+      </div>
+    )
   if (thread.sourceId)
     return (
       <div className="ro-offline">
@@ -259,10 +315,24 @@ export function Composer({ org, thread, reply, dismissReply, running, sent }: Pr
 
   return (
     <div className="ro-composer-wrap">
+      {connected && (
+        <div className="ro-composer-info">
+          <span>
+            {problem ||
+              issue ||
+              (loading
+                ? 'Submitting to Hermes…'
+                : job
+                  ? 'Stop requests cannot undo actions already submitted.'
+                  : 'Hermes · Text only. Files and voice notes stay local.')}
+          </span>
+          <button onClick={() => open('settings', undefined, 'Infrastructure')}>Provider settings</button>
+        </div>
+      )}
       {error && (
         <div className="ro-offline" role="alert">
           {error}
-          <button className="btn" onClick={submit}>
+          <button className="btn" disabled={!canSend} onClick={submit}>
             Retry
           </button>
         </div>
@@ -277,6 +347,10 @@ export function Composer({ org, thread, reply, dismissReply, running, sent }: Pr
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault()
+          if (connected) {
+            toast('Hermes accepts text only. The files were not attached.')
+            return
+          }
           if (!external && !loading) void attach(Array.from(e.dataTransfer.files))
         }}
       >
@@ -309,20 +383,22 @@ export function Composer({ org, thread, reply, dismissReply, running, sent }: Pr
                 </button>
               )
             })}
-            {loading && <small>Attaching…</small>}
+            {loading && !connected && <small>Attaching…</small>}
           </div>
         )}
-        <input
-          hidden
-          style={{ display: 'none' }}
-          type="file"
-          multiple
-          ref={upload}
-          onChange={(e) => {
-            void attach(Array.from(e.target.files || []))
-            e.target.value = ''
-          }}
-        />
+        {!connected && (
+          <input
+            hidden
+            style={{ display: 'none' }}
+            type="file"
+            multiple
+            ref={upload}
+            onChange={(e) => {
+              void attach(Array.from(e.target.files || []))
+              e.target.value = ''
+            }}
+          />
+        )}
         <textarea
           ref={input}
           rows={1}
@@ -348,6 +424,11 @@ export function Composer({ org, thread, reply, dismissReply, running, sent }: Pr
             if (e.key === 'Escape' && reply) dismissReply()
           }}
           onPaste={(e) => {
+            if (connected && e.clipboardData.files.length) {
+              e.preventDefault()
+              toast('Paste plain text to send it to Hermes.')
+              return
+            }
             if (external || loading || !e.clipboardData.files.length) return
             e.preventDefault()
             void attach(Array.from(e.clipboardData.files))
@@ -357,7 +438,7 @@ export function Composer({ org, thread, reply, dismissReply, running, sent }: Pr
           <Voice cancel={() => setRecord(false)} attach={voiceNote} />
         ) : (
           <div className="ro-controls">
-            {!external && (
+            {!connected && !external && (
               <Menu
                 trigger={
                   <button title="Attach or reference" aria-label="Attach or reference" disabled={loading}>
@@ -424,32 +505,43 @@ export function Composer({ org, thread, reply, dismissReply, running, sent }: Pr
                 </Popover.Content>
               </Popover.Portal>
             </Popover.Root>
-            <Menu
-              trigger={
-                <button
-                  className="ro-autonomy"
-                  title="Conversation autonomy"
-                  aria-label={'Conversation autonomy · ' + level}
-                >
-                  <ShieldCheck />
-                  {level}
-                  <ChevronDown />
-                </button>
-              }
-              items={levels.map((value, i) => ({
-                label: value + (i > levels.indexOf(cap) ? ' · Restricted' : ''),
-                icon: value === level ? Check : ShieldCheck,
-                disabled: i > levels.indexOf(cap),
-                onSelect: () => patch({ autonomy: value }),
-              }))}
-            />
+            {connected ? (
+              <button
+                className="ro-autonomy"
+                title="Employee permissions"
+                onClick={() => open('employee', lead.id, 'Permissions')}
+              >
+                <ShieldCheck />
+                {level}
+              </button>
+            ) : (
+              <Menu
+                trigger={
+                  <button
+                    className="ro-autonomy"
+                    title="Conversation autonomy"
+                    aria-label={'Conversation autonomy · ' + level}
+                  >
+                    <ShieldCheck />
+                    {level}
+                    <ChevronDown />
+                  </button>
+                }
+                items={levels.map((value, i) => ({
+                  label: value + (i > levels.indexOf(cap) ? ' · Restricted' : ''),
+                  icon: value === level ? Check : ShieldCheck,
+                  disabled: i > levels.indexOf(cap),
+                  onSelect: () => patch({ autonomy: value }),
+                }))}
+              />
+            )}
             <span className="grow" />
-            {!external && (
+            {!connected && !external && (
               <button title="Record voice note" aria-label="Record voice note" onClick={() => setRecord(true)}>
                 <Mic />
               </button>
             )}
-            {running.length > 0 && !canSend && (
+            {!connected && running.length > 0 && !canSend && (
               <button
                 title="Pause current tasks"
                 aria-label="Pause current tasks"
@@ -463,15 +555,19 @@ export function Composer({ org, thread, reply, dismissReply, running, sent }: Pr
                 <Square fill="currentColor" />
               </button>
             )}
-            <button
-              className="ro-send"
-              title={enterToSend ? 'Send · Enter' : 'Send · Shift + Enter'}
-              aria-label="Send message"
-              disabled={!canSend}
-              onClick={submit}
-            >
-              <ArrowUp />
-            </button>
+            {job ? (
+              <TurnAction org={org} taskId={job.taskId} state={job.status} compact />
+            ) : (
+              <button
+                className="ro-send"
+                title={enterToSend ? 'Send · Enter' : 'Send · Shift + Enter'}
+                aria-label="Send message"
+                disabled={!canSend}
+                onClick={submit}
+              >
+                <ArrowUp />
+              </button>
+            )}
           </div>
         )}
       </div>

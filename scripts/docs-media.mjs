@@ -36,7 +36,7 @@ async function cover(social) {
     <main><aside></aside><img alt="" src="${office}">
       <header>${symbol} RunOrgs</header>
       <h1>One desktop for<br>your AI teams<em>.</em></h1>
-      <footer>Open source<i></i>Local simulation<i></i>Apache 2.0</footer>
+      <footer>Open source<i></i>On-demand agents<i></i>Apache 2.0</footer>
     </main></html>`)
   await page.evaluate(() => document.fonts.ready)
   const shot = await page.screenshot()

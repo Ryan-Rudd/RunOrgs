@@ -9,10 +9,11 @@ import { newEmployee, templates, teamFor, withoutEmployee, type Template } from 
 interface TeamProps {
   employees: Employee[]
   current: string
+  hermes?: boolean
   onChange: (employees: Employee[], template?: Template) => void
 }
 
-export function Team({ employees, current, onChange }: TeamProps) {
+export function Team({ employees, current, onChange, hermes }: TeamProps) {
   const [expanded, setExpanded] = useState('')
   const branches = reportingTree(employees)
 
@@ -23,7 +24,7 @@ export function Team({ employees, current, onChange }: TeamProps) {
   function renderBranch(parent = '', depth = 0): React.ReactNode {
     return branches.get(parent)?.map((e) => {
       const workdays = Array.isArray(e.profile?.days) ? e.profile.days : days.slice(0, 5)
-      const receivesComputer = e.profile?.computer !== 'None'
+      const receivesComputer = !hermes && e.profile?.computer !== 'None'
       return (
         <div className="ob-employee" key={e.id}>
           <button
@@ -85,15 +86,17 @@ export function Team({ employees, current, onChange }: TeamProps) {
                     maxLength={100}
                   />
                 </label>
-                <label className="field">
-                  Model
-                  <input
-                    value={e.model || ''}
-                    placeholder="Company default"
-                    onChange={(event) => patch(e, { model: event.target.value })}
-                    maxLength={200}
-                  />
-                </label>
+                {!hermes && (
+                  <label className="field">
+                    Model
+                    <input
+                      value={e.model || ''}
+                      placeholder="Company default"
+                      onChange={(event) => patch(e, { model: event.target.value })}
+                      maxLength={200}
+                    />
+                  </label>
+                )}
                 <label className="field">
                   Schedule
                   <select
@@ -156,18 +159,22 @@ export function Team({ employees, current, onChange }: TeamProps) {
                 </>
               )}
               <div className="row">
-                <label className="row grow">
-                  <input
-                    type="checkbox"
-                    checked={receivesComputer}
-                    onChange={(event) =>
-                      patch(e, {
-                        profile: { ...e.profile, computer: event.target.checked ? 'Dedicated' : 'None' },
-                      })
-                    }
-                  />
-                  Assign computer
-                </label>
+                {hermes ? (
+                  <span className="grow ob-hint">Browser allocated on demand</span>
+                ) : (
+                  <label className="row grow">
+                    <input
+                      type="checkbox"
+                      checked={receivesComputer}
+                      onChange={(event) =>
+                        patch(e, {
+                          profile: { ...e.profile, computer: event.target.checked ? 'Dedicated' : 'None' },
+                        })
+                      }
+                    />
+                    Assign computer
+                  </label>
+                )}
                 <button
                   type="button"
                   className="danger"
@@ -190,30 +197,35 @@ export function Team({ employees, current, onChange }: TeamProps) {
   return (
     <div className="ob-team">
       <div className="ob-options">
-        {(Object.keys(templates) as Template[]).map((name) => (
-          <div key={name} className="ob-option">
-            <button
-              className="ob-choice"
-              type="button"
-              aria-pressed={name === current}
-              onClick={() => {
-                if (name !== current) {
-                  onChange(teamFor(name), name)
-                  setExpanded('')
-                }
-              }}
-            >
-              <span className="grow">
-                <strong>
-                  {name}
-                  {templates[name][1] > 0 && <span className="subtle"> · {templates[name][1]}</span>}
-                </strong>
-                <small>{templates[name][0]}</small>
-              </span>
-              <span className="ob-check">{name === current && <Check />}</span>
-            </button>
-          </div>
-        ))}
+        {(Object.keys(templates) as Template[])
+          .filter((name) => hermes || name !== 'Founding team')
+          .map((name) => (
+            <div key={name} className="ob-option">
+              <button
+                className="ob-choice"
+                type="button"
+                aria-pressed={name === current}
+                onClick={() => {
+                  if (name !== current) {
+                    onChange(
+                      hermes ? teamFor(name).map((e) => ({ ...e, schedule: 'On demand' })) : teamFor(name),
+                      name,
+                    )
+                    setExpanded('')
+                  }
+                }}
+              >
+                <span className="grow">
+                  <strong>
+                    {name}
+                    {templates[name][1] > 0 && <span className="subtle"> · {templates[name][1]}</span>}
+                  </strong>
+                  <small>{templates[name][0]}</small>
+                </span>
+                <span className="ob-check">{name === current && <Check />}</span>
+              </button>
+            </div>
+          ))}
       </div>
       <div className="ob-hierarchy">
         <div className="row">
@@ -223,6 +235,7 @@ export function Team({ employees, current, onChange }: TeamProps) {
             className="ob-link"
             onClick={() => {
               const next = newEmployee(employees)
+              if (hermes) next.schedule = 'On demand'
               onChange([...employees, next])
               setExpanded(next.id)
             }}

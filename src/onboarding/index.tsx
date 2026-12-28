@@ -16,6 +16,11 @@ import { Autonomy } from './autonomy'
 import { defaultPolicy } from './policy'
 import { Review } from './review'
 import { localZone } from './options'
+import { ExecutionEnvironment, HermesSetup, type Destination } from '../runtime/Setup'
+import { Intelligence } from './Intelligence'
+import { createHermesOrganization } from './live'
+import { useRemoteHost } from './runtime-types'
+import { Modes, Access } from './modes'
 import './onboarding.css'
 
 export { ProfileFields, OrganizationFields, ProviderFields, EnvironmentFields, profileSchema, orgSchema }
@@ -34,6 +39,8 @@ const steps = [
   ['How independently should your team operate?', 'Your policies and spending limits always apply.'],
   ['Connect your tools.', 'Choose the tools your employees can use. You can do this later.'],
   ['Review your organization.', 'Confirm your team and operating rules before creating the workspace.'],
+  ['Choose workspace mode', 'Choose where you want to run your employees.'],
+  ['Set up Hermes Agent', 'Hermes powers the employees that operate your organizations.'],
 ]
 
 function patchOrg(patch: Partial<Org>) {
@@ -52,8 +59,11 @@ function changeStep(w: Workspace, step: number, reviewing = false) {
     setup.draft.currency ||= 'USD'
   }
   if (step === 5 && !setup.data.template) {
-    setup.data.template = setup.draft.employees.length > 0 ? 'Custom' : 'Startup'
-    if (!setup.draft.employees.length) setup.draft.employees = teamFor('Startup')
+    const hermes = setup.draft.settings.execution === 'hermes'
+    const template = hermes ? 'Founding team' : 'Startup'
+    setup.data.template = setup.draft.employees.length > 0 ? 'Custom' : template
+    if (!setup.draft.employees.length)
+      setup.draft.employees = teamFor(template).map((e) => (hermes ? { ...e, schedule: 'On demand' } : e))
   }
 }
 
@@ -64,7 +74,11 @@ function Welcome({ enterDemo, start }: { enterDemo: () => void; start: () => voi
       <div className="ob-welcome">
         <Logo size={60} />
         <h1>{steps[0][0]}</h1>
-        <p>{steps[0][1]}</p>
+        <p>
+          {window.desktop
+            ? steps[0][1]
+            : 'Explore simulated organizations in this browser. Use RunOrgs Desktop to run Hermes employees.'}
+        </p>
         <button type="button" className="primary" onClick={start}>
           Get started <ArrowRight />
         </button>
@@ -117,7 +131,25 @@ export function Onboarding() {
   const ws = useApp((s) => s.ws)
   const setup = ws.onboarding
   const first = !ws.ready
-  const step = setup?.step ?? 0
+  const desktop = !!window.desktop
+  const rawStep = setup?.step ?? 0
+  const step = desktop && rawStep && !setup?.data?.mode ? 9 : rawStep
+  const live = setup?.data?.mode === 'hermes'
+  const remote = useRemoteHost(live && step === 3)
+  const mode = setup?.data?.mode
+  const destination = String(setup?.data?.destination || 'local') as Destination
+  const host = remote ? 'server' : 'local'
+  const [busy, setBusy] = useState(false)
+  const flow = live
+    ? [9, 10, 2, 3, ...(first ? [1] : []), 4, 5, 6, 7, 8]
+    : mode === 'demo'
+      ? [9, ...(first ? [1] : []), 4, 5, 6, 7, 8]
+      : first
+        ? [1, 2, 3, 4, 5, 6, 7, 8]
+        : [4, 5, 6, 7, 8]
+  const position = flow.indexOf(step)
+  const next = flow[position + 1] ?? 8
+  const previous = flow[position - 1] ?? 0
   const draft = setup?.draft
   const editing = !!setup?.data?.reviewing
   const heading = useRef<HTMLHeadingElement>(null)
@@ -130,13 +162,37 @@ export function Onboarding() {
   const committing = useRef(false)
 
   function navigate(target: number, reviewing = false) {
-    setDirection(target < step ? -1 : 1)
+    setDirection(flow.indexOf(target) < position ? -1 : 1)
     setError('')
     setChoice(provider)
+    setBusy(false)
     update((w) => {
       changeStep(w, target, reviewing)
     })
     requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }))
+  }
+
+  function setDestination(value: Destination) {
+    update((w) => {
+      if (w.onboarding) w.onboarding.data = { ...w.onboarding.data, destination: value }
+    })
+  }
+
+  function choose(value: Destination | 'demo') {
+    const real = value !== 'demo'
+    setError('')
+    setBusy(false)
+    setDirection(1)
+    update((w) => {
+      const current = w.onboarding
+      if (!current) return
+      current.data = { ...current.data, mode: real ? 'hermes' : 'demo', destination: real ? value : 'local' }
+      current.draft.settings.execution = real ? 'hermes' : 'demo'
+      current.draft.demo = false
+      delete current.draft.settings.provider
+      if (real) current.draft.integrations = []
+      changeStep(w, real ? 10 : first ? 1 : 4)
+    })
   }
 
   async function create(explore = false) {
@@ -154,21 +210,28 @@ export function Onboarding() {
           providers: current.providers,
         })
       } else if (draft) {
-        const org = structuredClone(draft)
-        org.name = org.name.trim()
-        org.currency ||= 'USD'
-        org.stage ||= 'Idea'
-        org.timezone ||= current.owner.timezone || localZone
-        org.settings = { ...defaultPolicy, ...org.settings, provider }
-        prepareTeam(org.employees, org.timezone)
-        const team = new Set(org.employees.map((e) => e.id))
-        const departments = new Set(org.employees.map((e) => e.department))
-        for (const { data } of org.integrations) {
-          if (Array.isArray(data?.employees)) data.employees = data.employees.filter((id) => team.has(id))
-          if (Array.isArray(data?.departments))
-            data.departments = data.departments.filter((name) => departments.has(name))
+        const org = live ? createHermesOrganization(draft, current.owner.timezone) : structuredClone(draft)
+        if (!live) {
+          org.name = org.name.trim()
+          org.currency ||= 'USD'
+          org.stage ||= 'Idea'
+          org.timezone ||= current.owner.timezone || localZone
+          org.settings = {
+            ...defaultPolicy,
+            ...org.settings,
+            provider: mode === 'demo' ? demoProvider : provider,
+            execution: 'demo',
+          }
+          prepareTeam(org.employees, org.timezone)
+          const team = new Set(org.employees.map((e) => e.id))
+          const departments = new Set(org.employees.map((e) => e.department))
+          for (const { data } of org.integrations) {
+            if (Array.isArray(data?.employees)) data.employees = data.employees.filter((id) => team.has(id))
+            if (Array.isArray(data?.departments))
+              data.departments = data.departments.filter((name) => departments.has(name))
+          }
+          initialize(org, current.owner)
         }
-        initialize(org, current.owner)
         setMilestone('Saving your organization…')
         await installWorkspace({
           ...current,
@@ -201,10 +264,10 @@ export function Onboarding() {
         w.owner.language ||= 'English'
       })
     }
-    if (step === 2 && !skip && choice !== provider) {
+    if (!live && step === 2 && !skip && choice !== provider) {
       return setError('Save this connection or use “Skip for now” to continue with the demo.')
     }
-    if (step === 3)
+    if (!live && step === 3)
       update((w) => {
         w.environment = { ...defaultEnvironment, ...w.environment }
       })
@@ -214,15 +277,15 @@ export function Onboarding() {
       patchOrg(identity.data)
     }
     if (step === 5 && teamError(draft.employees)) return setError(teamError(draft.employees))
-    if (step === 6 && policyError(draft.settings)) return setError(policyError(draft.settings))
+    if (!live && step === 6 && policyError(draft.settings)) return setError(policyError(draft.settings))
     if (step === 8) {
       if (!orgSchema.safeParse(draft).success) return navigate(4, true)
       if (teamError(draft.employees)) return navigate(5, true)
-      if (policyError(draft.settings)) return navigate(6, true)
+      if (!live && policyError(draft.settings)) return navigate(6, true)
       return void create()
     }
 
-    if (skip && step === 2) {
+    if (!live && skip && step === 2) {
       setChoice(demoProvider)
       update((w) => {
         w.prefs.provider = demoProvider
@@ -231,7 +294,7 @@ export function Onboarding() {
       setError('')
       return
     }
-    navigate(editing ? 8 : step + 1)
+    navigate(editing ? 8 : next)
   }
 
   function cancel() {
@@ -240,9 +303,26 @@ export function Onboarding() {
     })
   }
 
-  const title = step === 4 && !first ? 'Create an organization.' : steps[step]?.[0]
-  const firstStep = first ? 1 : 4
-  const stepIndex = Math.max(1, step - firstStep + 1)
+  const title =
+    live && step === 3
+      ? 'Where should your employees run?'
+      : live && step === 7
+        ? 'Connect services'
+        : step === 4 && !first
+          ? 'Create an organization.'
+          : steps[step]?.[0]
+  const subtitle =
+    mode === 'demo' && step === 4
+      ? 'Employees and computers in this organization will be simulated.'
+      : live && step === 3
+        ? 'Choose execution infrastructure. You can configure cloud access later.'
+        : live && step === 6
+          ? 'Choose the level of oversight for work proposed by Hermes.'
+          : live && step === 7
+            ? 'Choose who can request tools and delegate work.'
+            : steps[step]?.[1]
+  const stepIndex = Math.max(1, position + 1)
+  const total = step === 9 ? (first ? 10 : 9) : flow.length
   return (
     <div className="ob-root">
       <header className="ob-top" data-mac={window.desktop?.platform === 'darwin'}>
@@ -257,12 +337,12 @@ export function Onboarding() {
               aria-label="Organization setup"
               aria-valuemin={1}
               aria-valuenow={stepIndex}
-              aria-valuemax={9 - firstStep}
+              aria-valuemax={total}
             >
-              <span style={{ width: (stepIndex / (9 - firstStep)) * 100 + '%' }} />
+              <span style={{ width: (stepIndex / total) * 100 + '%' }} />
             </div>
             {!first && (
-              <button type="button" className="ob-link" onClick={cancel}>
+              <button disabled={busy} type="button" className="ob-link" onClick={cancel}>
                 Cancel
               </button>
             )}
@@ -276,7 +356,7 @@ export function Onboarding() {
         </div>
       ) : !draft || !step ? (
         <>
-          <Welcome start={() => navigate(1)} enterDemo={() => void create(true)} />
+          <Welcome start={() => navigate(desktop ? 9 : 1)} enterDemo={() => void create(true)} />
           {error && <p role="alert">{error}</p>}
         </>
       ) : (
@@ -294,7 +374,31 @@ export function Onboarding() {
             <h1 ref={heading} tabIndex={-1}>
               {title}
             </h1>
-            <p className="ob-subtitle">{steps[step]?.[1]}</p>
+            <p className="ob-subtitle">{subtitle}</p>
+            {step === 9 && (
+              <Modes
+                first={first}
+                choose={(choice) => {
+                  if (choice === 'demo' && first) {
+                    void create(true)
+                    return
+                  }
+                  choose(choice)
+                }}
+              />
+            )}
+            {step === 10 && (
+              <HermesSetup
+                onInstalling={setBusy}
+                onDemo={() => choose('demo')}
+                onRemote={() => {
+                  setDestination('server')
+                  navigate(3)
+                }}
+              />
+            )}
+            {live && step === 2 && <Intelligence onBusy={setBusy} />}
+            {live && step === 3 && <ExecutionEnvironment selected={destination} onSelect={setDestination} />}
             {step === 1 && (
               <ProfileFields
                 value={ws.owner}
@@ -305,7 +409,7 @@ export function Onboarding() {
                 }
               />
             )}
-            {step === 2 && (
+            {!live && step === 2 && (
               <ProviderFields
                 onSelect={(name) => {
                   setError('')
@@ -313,7 +417,7 @@ export function Onboarding() {
                 }}
               />
             )}
-            {step === 3 && <EnvironmentFields />}
+            {!live && step === 3 && <EnvironmentFields />}
             {step === 4 && (
               <OrganizationFields
                 value={{ ...draft, timezone: draft.timezone || ws.owner.timezone }}
@@ -323,6 +427,7 @@ export function Onboarding() {
             )}
             {step === 5 && (
               <Team
+                hermes={live}
                 employees={draft.employees}
                 current={String(setup?.data?.template || 'Custom')}
                 onChange={(employees, template) =>
@@ -336,36 +441,73 @@ export function Onboarding() {
               />
             )}
             {step === 6 && <Autonomy org={draft} onChange={patchOrg} />}
-            {step === 7 && (
+            {live && step === 7 && <Access org={draft} onChange={patchOrg} />}
+            {!live && step === 7 && (
               <Connections
                 org={draft}
                 value={draft.integrations}
                 onChange={(integrations) => patchOrg({ integrations })}
               />
             )}
-            {step === 8 && <Review org={draft} provider={provider} edit={(target) => navigate(target, true)} />}
+            {step === 8 && (
+              <Review
+                org={draft}
+                provider={mode === 'demo' ? demoProvider : provider}
+                edit={(target) => navigate(target, true)}
+              />
+            )}
             <div className="ob-actions">
               {error && <p role="alert">{error}</p>}
               <div className="row">
-                {step > firstStep || first || editing ? (
-                  <button className="ob-link" type="button" onClick={() => navigate(editing ? 8 : step - 1)}>
+                {position > 0 || first || editing ? (
+                  <button
+                    className="ob-link"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => navigate(editing ? 8 : previous)}
+                  >
                     <ArrowLeft /> Back
                   </button>
                 ) : (
-                  <button type="button" className="ob-link" onClick={cancel}>
+                  <button disabled={busy} type="button" className="ob-link" onClick={cancel}>
                     Back
                   </button>
                 )}
                 <span className="grow" />
-                {(step === 2 || step === 7) && (
+                {live && (step === 10 || step === 2) && (
+                  <button type="button" disabled={busy} className="ob-link" onClick={() => advance(true)}>
+                    Set up later
+                  </button>
+                )}
+                {!live && (step === 2 || step === 7) && (
                   <button type="button" className="ob-link" onClick={() => advance(true)}>
                     Skip for now
                   </button>
                 )}
-                <button type="button" className="primary" onClick={() => advance()}>
-                  {step === 8 ? 'Create organization' : editing ? 'Return to review' : 'Continue'}
-                  {step !== 8 && <ArrowRight />}
-                </button>
+                {step !== 9 && (
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy}
+                    onClick={() => {
+                      if (live && step === 3 && destination !== host) setDestination(host)
+                      advance()
+                    }}
+                  >
+                    {step === 8
+                      ? 'Create organization'
+                      : editing
+                        ? 'Return to review'
+                        : live && step === 3 && destination !== host
+                          ? remote === undefined
+                            ? 'Use configured service'
+                            : remote
+                              ? 'Use self-hosted service'
+                              : 'Continue locally'
+                          : 'Continue'}
+                    {step !== 8 && <ArrowRight />}
+                  </button>
+                )}
               </div>
             </div>
           </motion.div>

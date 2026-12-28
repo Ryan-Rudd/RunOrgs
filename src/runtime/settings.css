@@ -1,0 +1,118 @@
+.rt-settings {
+  min-width: 0;
+}
+.rt-settings .ob-hint {
+  margin: 0;
+}
+.rt-settings [role='alert'] {
+  color: var(--danger);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.rt-settings summary {
+  color: var(--muted);
+  cursor: pointer;
+  padding-block: 5px;
+  font-size: 13px;
+}
+.rt-settings summary:hover {
+  color: var(--text);
+}
+.rt-check {
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.rt-check input {
+  margin-top: 2px;
+}
+.rt-check small {
+  display: block;
+  margin-top: 3px;
+}
+.rt-diagnostics {
+  margin-top: 6px;
+  font-size: 12.5px;
+}
+.rt-diagnostics > div {
+  display: grid;
+  grid-template-columns: minmax(130px, 35%) 1fr;
+  gap: 16px;
+  padding: 6px 0;
+}
+.rt-diagnostics dt {
+  color: var(--muted);
+}
+.rt-diagnostics dd {
+  overflow-wrap: anywhere;
+}
+.rt-measure,
+.rt-status-line {
+  display: flex;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  gap: 12px;
+}
+.rt-measure > svg {
+  color: var(--muted);
+}
+.rt-measure > span:last-child {
+  color: var(--muted);
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.rt-measure > span[data-ready='true'] svg {
+  color: var(--success);
+}
+.rt-measure > span[data-ready='false'] svg {
+  color: var(--warning);
+}
+.rt-tabs {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.rt-tabs button {
+  padding: 7px 9px;
+  background: transparent;
+  color: var(--muted);
+}
+.rt-tabs button[aria-pressed='true'] {
+  background: var(--selected);
+  color: var(--text);
+}
+.rt-status-line {
+  padding-top: 0;
+}
+.rt-status-line p {
+  margin-top: 4px;
+}
+.rt-controls {
+  border-block: 1px solid var(--line);
+  padding: 14px 0;
+}
+.rt-signin code {
+  user-select: all;
+  font-size: 18px;
+  padding: 7px 12px;
+  background: var(--input);
+  border-radius: 8px;
+}
+.rt-signin small {
+  color: var(--muted);
+}
+.rt-settings .ob-choice[aria-expanded='true'] > svg:last-child {
+  transform: rotate(90deg);
+}
+.rt-settings .ob-choice > svg {
+  color: var(--muted);
+}
+.ob-step[data-step='3']:has(.rt-settings) {
+  max-width: 640px;
+}

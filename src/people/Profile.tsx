@@ -15,9 +15,12 @@ import {
 } from '../store'
 import { Dialog, IconButton } from '../ui'
 import { progressLabel } from '../simulation'
+import { live } from '../runtime/client'
+import { stateLabel, taskState } from '../chat/liveTasks'
 import { active, computer, currentTask, Details, Find, Identity, list, personName, Tabs } from './common'
 import { Editor } from './Editor'
-import { retire, saveEmployee, validateEmployee } from './records'
+import { archiveProblem, retire, saveEmployee, validateEmployee } from './records'
+import { RuntimeModel, RuntimeUsage } from './RuntimeModel'
 
 const tabs = [
   'Overview',
@@ -39,6 +42,7 @@ const aliases: Record<string, string> = {
 }
 
 function Memory({ employee }: { employee: Employee }) {
+  const connected = live(useOrg())
   const [search, find] = useState('')
   const [note, change] = useState<Item>()
   const memory = (employee.memory ?? [])
@@ -49,7 +53,13 @@ function Memory({ employee }: { employee: Employee }) {
       const e = o.employees.find((p) => p.id === employee.id)
       if (!e) return
       e.memory = (e.memory || []).filter((m) => m.id !== item.id)
-      if (!remove) e.memory.unshift({ ...item, name: item.name.trim(), at: Date.now() })
+      if (!remove)
+        e.memory.unshift({
+          ...item,
+          name: item.name.trim(),
+          at: Date.now(),
+          data: { ...item.data, source: 'Owner' },
+        })
       log(o, remove ? 'Removed memory' : 'Updated memory', 'Employee', e.id)
     })
   }
@@ -84,7 +94,9 @@ function Memory({ employee }: { employee: Employee }) {
           </select>
         </label>
         <p className="pe-hint">
-          This label describes the source. No other organization will receive this information.
+          {connected
+            ? 'This label organizes your local notes. Notes are separate from the Hermes conversation history.'
+            : 'This label describes the source. No other organization will receive this information.'}
         </p>
         <div className="row">
           <button className="btn" type="button" onClick={() => change(undefined)}>
@@ -105,13 +117,22 @@ function Memory({ employee }: { employee: Employee }) {
           Add memory
         </button>
       </div>
+      {connected && (
+        <p className="pe-hint">
+          These local notes stay in this profile. Hermes uses the history of each conversation separately.
+        </p>
+      )}
       {!memory.length && <p className="muted">{search ? 'No matching facts.' : 'No saved memories yet.'}</p>}
       {memory.map((m) => (
         <div key={m.id} className="row pe-line">
           <button className="pe-copy grow" onClick={() => change(m)}>
             <span>{m.name}</span>
             {m.text && <span className="muted">{m.text}</span>}
-            <small>{m.type || 'Personal employee memory'}</small>
+            <small>
+              {[m.type || 'Personal employee memory', m.data?.source, m.at && new Date(m.at).toLocaleDateString()]
+                .filter(Boolean)
+                .join(' · ')}
+            </small>
           </button>
           <IconButton
             label={m.pinned ? 'Unpin' : 'Pin'}
@@ -138,21 +159,24 @@ function Memory({ employee }: { employee: Employee }) {
 
 function Tasks({ employee }: { employee: Employee }) {
   const org = useOrg()
+  const connected = live(org)
+  const states = connected
+    ? ['All', 'Running', 'Queued', 'Completed', 'Blocked', 'Failed', 'Cancelled', 'Waiting', 'Delegated']
+    : ['All', 'Working', 'Queued', 'Complete', 'Blocked', 'Paused', 'Waiting for approval', 'Delegated']
   const [filter, set] = useState('All')
   const tasks = org.tasks.filter((t) =>
     filter === 'Delegated'
       ? t.by === employee.id
-      : t.employeeId === employee.id && (filter === 'All' || t.status === filter),
+      : t.employeeId === employee.id &&
+        (filter === 'All' || (connected ? stateLabel(taskState(t)) : t.status) === filter),
   )
   return (
     <div className="stack">
       <div className="row">
         <select className="grow" aria-label="Task status" value={filter} onChange={(e) => set(e.target.value)}>
-          {['All', 'Working', 'Queued', 'Complete', 'Blocked', 'Paused', 'Waiting for approval', 'Delegated'].map(
-            (s) => (
-              <option key={s}>{s}</option>
-            ),
-          )}
+          {states.map((s) => (
+            <option key={s}>{s}</option>
+          ))}
         </select>
         <button className="btn" onClick={() => open('assign', employee.id)}>
           <Plus />
@@ -164,7 +188,11 @@ function Tasks({ employee }: { employee: Employee }) {
         <button key={t.id} className="pe-line" onClick={() => open('task', t.id)}>
           <span className="grow">{t.title}</span>
           <span className="muted">
-            {(employee.paused || org.paused) && t.status === 'Working' ? 'Paused' : progressLabel(t)}
+            {connected
+              ? stateLabel(taskState(t))
+              : (employee.paused || org.paused) && t.status === 'Working'
+                ? 'Paused'
+                : progressLabel(t)}
           </span>
         </button>
       ))}
@@ -173,9 +201,13 @@ function Tasks({ employee }: { employee: Employee }) {
 }
 
 function archive(id: string, remove = false) {
+  let problem = ''
   edit((o) => {
+    problem = archiveProblem(o, id)
+    if (problem) return
     retire(o, id, remove)
   })
+  if (problem) return toast(problem)
   close()
   toast(remove ? 'Employee removed.' : 'Employee archived.')
 }
@@ -186,17 +218,27 @@ const archiveDetail =
 export function EmployeeProfile({ id, tab = 'Overview' }: { id: string; tab?: string }) {
   const org = useOrg()
   const person = org.employees.find((e) => e.id === id)
+  const issue = archiveProblem(org, id)
   if (!person || person.profile?.removed)
     return <Dialog title="Employee unavailable">This profile was removed.</Dialog>
   if (tab === 'Archive')
     return (
       <Dialog title={'Archive ' + person.name + '?'}>
-        <p className="muted">{archiveDetail}</p>
+        <p className="muted">
+          {live(org)
+            ? 'Direct conversations will be archived and reports will move up one level. Task records and Hermes history will be retained.'
+            : archiveDetail}
+        </p>
+        {issue && (
+          <p role="alert" className="danger">
+            {issue}
+          </p>
+        )}
         <div className="dialog-actions">
           <button className="btn" onClick={close}>
             Cancel
           </button>
-          <button className="btn danger" onClick={() => archive(id)}>
+          <button className="btn danger" disabled={!!issue} onClick={() => archive(id)}>
             Archive employee
           </button>
         </div>
@@ -207,6 +249,7 @@ export function EmployeeProfile({ id, tab = 'Overview' }: { id: string; tab?: st
 
 function Profile({ person, tab }: { person: Employee; tab: string }) {
   const org = useOrg()
+  const connected = live(org)
   const id = person.id
   const [current, select] = useState(aliases[tab] || (tabs.includes(tab) ? tab : 'Overview'))
   const [settings, preference] = useState(tab === 'Intelligence' ? 'Intelligence' : 'Identity')
@@ -253,6 +296,7 @@ function Profile({ person, tab }: { person: Employee; tab: string }) {
           {current === 'Overview' && (
             <>
               <Identity org={org} person={person} size={50} />
+              {connected && <small className="muted">Employee ID · {id}</small>}
               <div className="pe-actions">
                 <button className="primary" onClick={() => message(id)}>
                   <MessageSquare />
@@ -323,15 +367,17 @@ function Profile({ person, tab }: { person: Employee; tab: string }) {
                 <Details
                   rows={[
                     ['Computer', device.name],
-                    ['Environment', 'Demo'],
+                    ['Environment', connected ? 'Isolated Chromium' : 'Demo'],
                     ['Activity', device.activity],
                     [
                       'Session',
-                      device.controlled
-                        ? 'Owner controlling'
-                        : person.paused || org.paused
-                          ? 'Paused'
-                          : device.status,
+                      connected
+                        ? device.status
+                        : device.controlled
+                          ? 'Owner controlling'
+                          : person.paused || org.paused
+                            ? 'Paused'
+                            : device.status,
                     ],
                   ]}
                 />
@@ -342,13 +388,21 @@ function Profile({ person, tab }: { person: Employee; tab: string }) {
               </>
             ) : (
               <>
-                <p className="muted">No computer assigned.</p>
-                <button className="btn" onClick={() => navigate('Tools')}>
-                  Assign computer
+                <p className="muted">
+                  {connected ? 'A browser will be allocated on demand.' : 'No computer assigned.'}
+                </p>
+                <button className="btn" onClick={() => (connected ? viewComputer(id) : navigate('Tools'))}>
+                  {connected ? 'View computer' : 'Assign computer'}
                 </button>
               </>
             ))}
-          {current === 'Usage' && (
+          {current === 'Usage' && connected && (
+            <>
+              <RuntimeModel settings />
+              <RuntimeUsage orgId={org.id} employeeId={id} />
+            </>
+          )}
+          {current === 'Usage' && !connected && (
             <>
               <Details
                 rows={[
@@ -397,23 +451,25 @@ function Profile({ person, tab }: { person: Employee; tab: string }) {
                   {error}
                 </p>
               )}
-              <div className="row pe-save">
-                {changes && (
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => {
-                      change(undefined)
-                      warn('')
-                    }}
-                  >
-                    Discard
+              {(!connected || changes || !['Intelligence', 'Working environment'].includes(editor)) && (
+                <div className="row pe-save">
+                  {changes && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        change(undefined)
+                        warn('')
+                      }}
+                    >
+                      Discard
+                    </button>
+                  )}
+                  <button type="submit" className="primary" disabled={!changes}>
+                    Save changes
                   </button>
-                )}
-                <button type="submit" className="primary" disabled={!changes}>
-                  Save changes
-                </button>
-              </div>
+                </div>
+              )}
             </form>
           )}
           {current === 'Settings' && (
@@ -427,19 +483,21 @@ function Profile({ person, tab }: { person: Employee; tab: string }) {
               <button className="btn danger" onClick={() => open('employee', id, 'Archive')}>
                 Archive employee
               </button>
-              <button
-                className="btn danger"
-                onClick={() =>
-                  confirmAction(
-                    'Remove employee?',
-                    archiveDetail +
-                      ' Profile details and memory will be permanently removed. Historical entries will remain.',
-                    () => archive(id, true),
-                  )
-                }
-              >
-                Remove
-              </button>
+              {!connected && (
+                <button
+                  className="btn danger"
+                  onClick={() =>
+                    confirmAction(
+                      'Remove employee?',
+                      archiveDetail +
+                        ' Profile details and memory will be permanently removed. Historical entries will remain.',
+                      () => archive(id, true),
+                    )
+                  }
+                >
+                  Remove
+                </button>
+              )}
             </div>
           )}
         </div>
