@@ -20,6 +20,7 @@ export const inputSchema = z.object({
   examples: z.boolean().optional(),
   alternatives: z.boolean().optional(),
   specificity: z.boolean().optional(),
+  conciseOperational: z.boolean().optional(),
   history: z
     .record(
       z.string(),

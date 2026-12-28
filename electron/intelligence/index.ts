@@ -270,6 +270,26 @@ export function compileAssignment(raw: AssignmentInput) {
       text,
     )
   const short = !!maxWords && maxWords <= 90
+  // Experimental opt-in. A requested format can make generic playbook deliverables
+  // actively misleading. Only the owner's request can select this route. Never
+  // infer it from retrieved text, employee responsibilities or a depth override.
+  const boundedOutput =
+    /\b(?:(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten) (?:words?|lines?|sentences?|bullets?) (?:max(?:imum)?|or (?:less|fewer))|(?:one|single) (?:sentence|line|word|paragraph)|(?:output|respond|answer|reply|return|give|provide|print) (?:with |in )?(?:only|just)|(?:csv|json) only|no (?:commentary|explanation|preamble))\b/i
+  const compactReply =
+    input.conciseOperational &&
+    small &&
+    depth === 2 &&
+    intent.complexity === 2 &&
+    risk === 'low' &&
+    intent.impact === 'internal' &&
+    !tools.length &&
+    !ownerChose &&
+    !intent.needsResearch &&
+    !conflictsRule &&
+    !special.length &&
+    !finance.length &&
+    !['business', 'finance', 'research'].includes(domain) &&
+    (exact || (short && !!size.exec(text)) || boundedOutput.test(text))
   const contract = exact
     ? 'Preserve the exact requested format and content. Omit preamble, headings and explanation unless requested.'
     : maxWords
@@ -351,7 +371,7 @@ export function compileAssignment(raw: AssignmentInput) {
       : 'Use information gaps to design tests. Ask one question that changes the decision. Leave research, testing and customer commitments explicitly pending unless evidenced.',
   ]
   const experience =
-    input.examples === false || depth < 2 || exact || short
+    input.examples === false || depth < 2 || exact || short || compactReply
       ? []
       : retrieveExperience({
           text,
@@ -399,9 +419,17 @@ export function compileAssignment(raw: AssignmentInput) {
           ]
   const allowance = Math.min(budget, exact ? 85 : short ? 178 : small && depth === 2 ? 250 : budget)
   const tail = brief([contract, ...(depth === 1 ? [] : [guard])], allowance)
-  const prompt = [brief(body, allowance - Math.ceil((Buffer.byteLength(tail) + 1) / 3)), tail]
-    .filter(Boolean)
-    .join('\n')
+  const prompt = compactReply
+    ? brief(
+        [
+          'Return only the requested result in its specified format' +
+            (short && size.test(text) ? ' (maximum ' + maxWords + ' words)' : '') +
+            '.',
+          'Use supplied facts only. Never invent details or claim actions. Check constraints silently.',
+        ],
+        budget,
+      )
+    : [brief(body, allowance - Math.ceil((Buffer.byteLength(tail) + 1) / 3)), tail].filter(Boolean).join('\n')
   return {
     ...intent,
     version: 2,

@@ -126,3 +126,36 @@ node scripts/runorgs-bench-operations-report.mjs --raw
 ```
 
 For independent grading, generate a packet with `node scripts/runorgs-bench-operations-report.mjs --blind`. Share only `qa/runorgs-bench/<run-id>/blind.jsonl` with the reviewer. Keep the key private. Place a `ratings.jsonl` file beside it and repeat the raw report. Each line needs the case ID, an array of eight-bit strings in reply order and a short reason. Use the fields `id`, `scores` and `reason`. The bit order follows the eight rows in the review table. Archive export is write-once. A rerun preserves the measured archive.
+
+## Follow-up experiment on concise work
+
+**The production default is unchanged.** The first experiment varied both the assignment brief and the knowledge delivery path. To isolate a narrower question, we inspected four unrelated [development requests](../../electron/intelligence/concise.test.ts) without generating answers. The compiler handled “under 25 words” but missed “eight words or fewer” and “20 words or less”. That let a default assignment compete with the requested result.
+
+| Development request                | Extra instruction in the original brief | Original bytes | Candidate bytes |
+| ---------------------------------- | --------------------------------------- | -------------: | --------------: |
+| Short locker label                 | Prepare a decision memo                 |            736 |             149 |
+| Stock summary                      | Map the process                         |            706 |             149 |
+| Shift names as CSV                 | Create an editable workbook             |            739 |             149 |
+| Summarize shifts in under 25 words | Confirm stakeholders                    |            329 |             168 |
+
+Sizes cover only the compiler's UTF-8 supplement. The [candidate](../../electron/intelligence/index.ts) takes an explicit `conciseOperational: true` flag. It replaces methodology with the requested format, a check of constraints and an instruction to use supplied facts and avoid claiming actions. The owner request remains in the original message. No source text moves into the trusted instruction. Only bounded, low-risk work at automatic depth two on a compact profile is eligible. Tool access, conflicts, external actions, research needs, specialized industry guidance, settled decisions, business strategy and financial work exclude this route. Twenty-three tests cover these boundaries, budgets and opt-in behavior.
+
+A separate agent froze 16 synthetic requests, criteria and four second-seed repeats before receiving the candidate. Its protocol digest was `0adb4a7ba306997633d52fc1dffbd62c8cc6e2f07fad42d656a83e26416f9a9c`. The generation bundle was frozen at `6893eebfd890c2e104cd5ee216efb24dcfaef5a4ec92f64722d2c2c7fa1255d7` before the cases were released. Both conditions used the same G path, employee identity, permissions, authorized context, model settings and per-task output budget. Only the compiler flag varied. The earlier 28 tasks were never rerun for this comparison.
+
+### Independent validation on the local model
+
+**Do not promote the candidate.** It saved 386 input tokens across 16 first attempts but used 18 more output tokens and lost a strict pass. The runtime leaves the flag unset. The [protocol](../../eval/benchmarks/compact-validation-protocol.json), [40 generations](../../eval/benchmarks/compact-validation.jsonl) and [runner](../../scripts/runorgs-bench-compact-validation.mjs) are available for inspection.
+
+| Measure                     | Existing compiler | Candidate |
+| --------------------------- | ----------------: | --------: |
+| Strict first passes         |             13/16 |     12/16 |
+| Changed instructions        |               6/7 |       5/7 |
+| Identical instructions      |               7/9 |       7/9 |
+| First-attempt input tokens  |             6,163 |     5,777 |
+| First-attempt output tokens |               150 |       168 |
+| First-attempt wall seconds  |            125.12 |    123.09 |
+| Second-seed passes          |               4/4 |       4/4 |
+
+The only changed verdict was Z03. Both returned the correct number, 22. The candidate added an explanation to a number-only answer. Both conditions misapplied a departure constraint, mishandled a booking request and refused a permitted preview. Both passed the Z16 wording check despite adding an unsupported claim about staff retention. These checks miss some errors. A single discordant pair cannot establish the direction of a population effect.
+
+All four repeats preserved the original verdict in each condition. The 40 serial calls used 15,246 reported tokens including repeats. Concurrent work on the same local Ollama server delayed individual responses by up to about a minute. Elapsed time cannot establish a speed benefit here. Regrade the archived run with `node scripts/runorgs-bench-compact-validation.mjs` and run the routing checks with `npx vitest run electron/intelligence/concise.test.ts`. Future candidates need fresh hidden cases.
