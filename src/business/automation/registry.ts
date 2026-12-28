@@ -1,4 +1,5 @@
 import { log, uid, type Org } from '../../model'
+import { canAttach } from '../../resources/decisions'
 import { bodySchema, emptyAutomation, runSchema, skillSchema, type Body, type Run, type Skill } from './schema'
 import { canRun, fileStep, newRun, perform, validateBody } from './procedure'
 
@@ -245,11 +246,17 @@ export function observe(org: Org, now = Date.now()) {
       if (!org.employees.some((e) => e.id === s.body.employeeId && !e.archived && e.permissions?.files !== false))
         continue
       for (const f of org.files)
-        if (!f.trashed && (type === 'New document' || f.sheets))
+        if (
+          (f.employeeId === s.body.employeeId || f.shared?.includes(s.body.employeeId)) &&
+          f.type !== 'folder' &&
+          canAttach(f, org) &&
+          (type === 'New document' || f.sheets)
+        )
           deliver(f.id + (type === 'New document' ? '' : ':' + f.at), f.at)
     } else if (type === 'Approval decision') {
       for (const a of org.approvals)
-        if (a.status !== 'Pending') deliver(a.id + ':' + a.status, Number(a.data?.decidedAt || a.at), a.status)
+        if (a.employeeId === s.body.employeeId && a.status !== 'Pending')
+          deliver(a.id + ':' + a.status.replaceAll(' ', '-'), Number(a.data?.decidedAt || a.at), a.status)
     } else if (type === 'Employee submission') {
       for (const ev of org.events.slice(0, 200)) if (ev.type === 'Completed') deliver(ev.id, ev.at)
     } else if (type === 'Deadline approaching') {

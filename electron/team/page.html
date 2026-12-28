@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Project review · RunOrgs</title>
+    <link rel="stylesheet" href="/companion.css" />
+    <script src="/companion.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <b><span class="mark">R</span> RunOrgs</b><span id="mode">Project review</span>
+      </div>
+    </header>
+    <main>
+      <section id="welcome">
+        <h1>Review a project</h1>
+        <p>Paste your one-time invitation from the project owner. Only the reports they selected will appear.</p>
+        <form id="join" autocomplete="off">
+          <label for="code">Invitation code</label>
+          <input
+            type="password"
+            required
+            aria-describedby="note"
+            minlength="43"
+            maxlength="43"
+            autocomplete="off"
+            spellcheck="false"
+            id="code"
+          />
+          <button class="primary" type="submit">Open reports</button>
+        </form>
+        <small id="note"
+          >Access ends when you sign out or after 15 minutes of inactivity. A page reload clears this session from
+          the browser.</small
+        >
+      </section>
+      <section id="workspace" hidden>
+        <div class="heading">
+          <h1>Shared reports</h1>
+          <div><button id="refresh">Refresh</button><button id="leave">Sign out</button></div>
+        </div>
+        <p id="identity"></p>
+        <p id="scope">
+          Notes are shared with people invited to the same report. Feedback cannot authorize an employee action.
+        </p>
+        <div id="reports"></div>
+      </section>
+      <p aria-live="polite" role="status" id="status"></p>
+    </main>
+  </body>
+</html>

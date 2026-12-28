@@ -142,6 +142,9 @@ describe('Skill Studio', () => {
     const { org, skill } = await published({ ...workflow('On new document', 'staff'), retries: 1 })
     setActive(org, skill, true, 10)
     org.files = [{ name: 'Private name', id: 'one', at: 12, text: 'Sensitive contents' }]
+    observe(org, 13)
+    expect(org.automation?.runs.some((r) => r.kind === 'Event')).toBe(false)
+    org.files[0].shared = ['staff']
     observe(org, 15)
     observe(org, 16)
     expect(org.automation?.runs.filter((r) => r.kind === 'Event')).toHaveLength(1)
