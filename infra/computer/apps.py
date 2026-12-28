@@ -1,4 +1,4 @@
-"""Install only the two first-party applications shipped with this read-only image."""
+"""Install only the first-party applications shipped with this read-only image."""
 from contextlib import contextmanager
 import fcntl
 import os
@@ -12,6 +12,10 @@ CATALOG = {
     "image-tools": ("Image Tools", "1.0.0", "image_tools.py"),
     "text-diff": ("Text Diff", "1.0.0", "text_diff.py"),
 }
+if os.getenv('RUNORGS_FLAVOR') == 'headless':
+    CATALOG.clear()
+elif os.getenv('RUNORGS_FLAVOR'):
+    CATALOG['structured-data'] = ('Structured Data', '1.0.0', 'structured_data.py')
 BUNDLES = Path("/opt/runorgs/bundles")
 INSTALL_DIR = "/home/employee/.runorgs-apps"
 

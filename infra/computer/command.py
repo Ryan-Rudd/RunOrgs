@@ -8,7 +8,9 @@ import re
 import subprocess as sp
 import sys
 import time
-from PIL import ImageGrab, ImageDraw
+flavor = os.getenv('RUNORGS_FLAVOR')
+if flavor != 'headless':
+    from PIL import ImageGrab, ImageDraw
 from apps import CATALOG, launch_app, manage_app, optional_apps
 
 home = Path.home()
@@ -17,7 +19,10 @@ for _ in range(160):
     if Path("/tmp/runtime/ready").exists():
         break
     time.sleep(.05)
-os.environ["DBUS_SESSION_BUS_ADDRESS"] = Path("/tmp/runtime/bus").read_text()
+else:
+    raise SystemExit("Session unavailable")
+if flavor != 'headless':
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = Path("/tmp/runtime/bus").read_text()
 
 def launch(*args):
     sp.Popen(args, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL, start_new_session=True)
@@ -29,6 +34,27 @@ def command(q):
     op = q["op"]
     if op == "ping":
         return {"ready": True}
+    if flavor:
+        from health import inventory, status
+        if op == 'health':
+            return status()
+        if op == 'apps':
+            return {'apps':inventory()}
+        if op == 'transformCsv':
+            from bundles.structured_data import transform
+            if not any(a['id']=='structured-data' and a['ready'] for a in inventory()):
+                raise ValueError("Install Structured Data first.")
+            return transform(q)
+        if flavor == 'headless' and op not in ('list','read','write'):
+            raise ValueError("Desktop not available.")
+        if op == 'buildTypeScript' and flavor in ('development','data'):
+            from project import build
+            return build(q)
+        if op == 'app' and q['app'] in ('terminal','vector'):
+            if not any(a['id']==q['app'] and a['ready'] for a in inventory()):
+                raise ValueError("Application unavailable.")
+            launch('xterm' if q['app']=='terminal' else 'inkscape')
+            return {}
     if op == "apps":
         apps = []
         for app, package, title in [

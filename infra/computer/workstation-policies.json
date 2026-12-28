@@ -1,0 +1,33 @@
+{
+  "policies": {
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
+    "DontCheckDefaultBrowser": true,
+    "PasswordManagerEnabled": false,
+    "DisableTelemetry": true,
+    "DisableFirefoxStudies": true,
+    "DisablePocket": true,
+    "Proxy": {
+      "Mode": "manual",
+      "Locked": true,
+      "HTTPProxy": "127.0.0.1:17717",
+      "SSLProxy": "127.0.0.1:17717",
+      "Passthrough": "127.0.0.1, localhost"
+    },
+    "DNSOverHTTPS": {"Enabled": false, "Locked": true},
+    "Preferences": {
+      "network.http.http2.enabled": {"Value": false, "Status": "locked"},
+      "network.http.http3.enable": {"Value": false, "Status": "locked"},
+      "network.dns.echconfig.enabled": {"Value": false, "Status": "locked"},
+      "network.dns.http3_echconfig.enabled": {"Value": false, "Status": "locked"},
+      "network.dns.disablePrefetch": {"Value": true, "Status": "locked"},
+      "network.prefetch-next": {"Value": false, "Status": "locked"},
+      "network.predictor.enabled": {"Value": false, "Status": "locked"},
+      "network.http.speculative-parallel-limit": {"Value": 0, "Status": "locked"},
+      "network.captive-portal-service.enabled": {"Value": false, "Status": "locked"},
+      "network.connectivity-service.enabled": {"Value": false, "Status": "locked"},
+      "browser.urlbar.speculativeConnect.enabled": {"Value": false, "Status": "locked"},
+      "datareporting.healthreport.uploadEnabled": {"Value": false, "Status": "locked"}
+    }
+  }
+}

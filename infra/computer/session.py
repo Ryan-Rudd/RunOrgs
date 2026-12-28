@@ -33,6 +33,15 @@ for folder in ("Desktop", "Documents", "Downloads", "Pictures", "Projects", "Wor
         if original.suffix.lower() in (".ods",".odt",".odp") and original.is_file() and not original.is_symlink():
             clear_lock(lock)
 Path(os.environ["XDG_RUNTIME_DIR"]).mkdir(exist_ok=True)
+flavor = os.getenv('RUNORGS_FLAVOR')
+if flavor == 'headless':
+    from health import inventory
+    if not all(app['ready'] for app in inventory()):
+        raise SystemExit("Headless worker unavailable")
+    Path("/tmp/runtime/ready").touch()
+    while not Path("/tmp/runtime/logout").exists():
+        time.sleep(.25)
+    raise SystemExit(0)
 Path("/tmp/runtime/bus").write_text(os.environ["DBUS_SESSION_BUS_ADDRESS"])
 display = sp.Popen(["Xvfb", ":99", "-screen", "0", "1280x800x24", "-nolisten", "tcp", "-noreset"])
 for _ in range(80):
@@ -43,8 +52,14 @@ else:
     raise SystemExit("Display failed")
 sp.call(["xsetroot", "-solid", "#25354c", "-cursor_name", "left_ptr"])
 wm = sp.Popen(["openbox"])
+if os.getenv('RUNORGS_ENVIRONMENT') == 'runorgs' and not (home/'.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml').exists():
+    sp.run(['xfconf-query','-c','xfce4-desktop','-p','/backdrop/screen0/monitorscreen/workspace0/last-image',
+            '-n','-t','string','-s','/opt/runorgs/workspace.png'], timeout=3)
 sp.Popen(["xfdesktop"])
 sp.Popen(["xfce4-panel", "--disable-wm-check"])
+if flavor:
+    from health import interaction
+    interaction()
 Path("/tmp/runtime/ready").touch()
 
 def shutdown(*_):
