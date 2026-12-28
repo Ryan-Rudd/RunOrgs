@@ -50,9 +50,11 @@ export const directions = {
       'Open beside a ruled service index. Place the mechanical drawing alongside the work order on wider screens.',
     benefit: 'The service index lets someone identify the repair before writing up the symptoms.',
     tradeoff: 'Mechanical imagery is inappropriate for work unrelated to tools or machinery.',
+    // A workshop can be a class or a business session. Require a physical
+    // trade or an explicit visual preference for the mechanical drawing.
     subject:
-      /\b(automotive|automobile|cars?|garage|engine|motor\w*|bicycles?|bikes?|auto|fabrication|machin\w*|metalwork|mechanic\w*|manufactur\w*|workshop)\b/i,
-    preference: /\b(industrial|workshop|mechanical)\b/i,
+      /\b(automotive|automobile|cars?|garage|engine|motor\w*|bicycles?|bikes?|auto|fabrication|machin\w*|metalwork|mechanic\w*|manufactur\w*)\b/i,
+    preference: /\b(industrial|workshop[- ](?:manual|style|inspired)|mechanical)\b/i,
   },
   advisory: {
     title: 'Correspondence',
@@ -65,7 +67,7 @@ export const directions = {
     benefit: 'A familiar reading order helps visitors frame a considered request before sharing any details.',
     tradeoff: 'Text takes priority over visual demonstrations.',
     subject:
-      /\b(financ\w*|account\w*|advis\w*|planning|tax|law\w*|legal|consult\w*|education|medical|care|therapy|dent\w*|health\w*)\b/i,
+      /\b(financ\w*|account\w*|advis\w*|planning|tax|law\w*|legal|consult\w*|education|medical|care|therapy|dent\w*|health\w*|positioning|offer reviews?|strategy|coaching|facilitation|training|seminars?|workshops?)\b/i,
     preference: /\b(advisory|traditional|formal|literary)\b/i,
   },
   studio: {

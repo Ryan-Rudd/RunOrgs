@@ -90,6 +90,22 @@ describe('Website discovery', () => {
     expect(design({ ...approved, preferences: ['Include gradients'] })).toMatchObject({ flat: false })
     expect(design(deriveBrief(request, 'Other', ''))).toMatchObject({ compact: false, flat: false })
   })
+  it('distinguishes business workshops and writing advice from a mechanical workshop', () => {
+    const brief = deriveBrief(
+      'Build a professional website for my workshop business. Services: Positioning workshops, Offer reviews. Audience: Small business owners.',
+      company,
+      '',
+    )
+    brief.preferences = ['Lead workshop recommendations with one measurable decision. Use short plain sentences.']
+    expect(directionOptions(brief).key).toBe('advisory')
+    const html = renderSite({ brief, copy: story, compact: false })
+    expect(html).toContain('Prepare a consultation note')
+    expect(html).not.toMatch(/precision bearing|Start a work order/i)
+    const garage = { ...brief, services: ['Automotive workshop', 'Brake service'] }
+    expect(directionOptions(garage).key).toBe('workshop')
+    expect(renderSite({ brief: garage, copy: story, compact: false })).toContain('precision bearing')
+    expect(directionOptions({ ...brief, preferences: ['Use a workshop manual style.'] }).key).toBe('workshop')
+  })
   it('honors an explicit direction, avoids rejected alternatives and never shares style state', () => {
     const options = directionOptions({
       ...approved,

@@ -8,12 +8,14 @@ import { dirname, join } from 'node:path'
 import { newOrg } from '../src/model.ts'
 
 const website = process.argv.includes('--website')
+const revision = process.argv.includes('--revision')
+const promptProfile = website ? 'compact' : 'reasoning'
 const endpoint = process.env.RUNORGS_TEST_OLLAMA
 const model = process.env.RUNORGS_TEST_MODEL || 'qwen3:4b-instruct'
 if (endpoint && (!/^http:\/\/127\.0\.0\.1:\d{1,5}\/?$/.test(endpoint) || !Number(new URL(endpoint).port)))
   throw Error('Use an explicit loopback Ollama origin.')
 if (/(?:[-:]cloud\b|@|\/\/)/i.test(model)) throw Error('Choose a local model without a cloud suffix.')
-const output = 'docs/media/intelligence'
+const output = revision ? 'docs/media/judgment/native' : 'docs/media/intelligence'
 await mkdir(output, { recursive: true })
 const profile = await realpath(await mkdtemp(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'ro-intel-')))
 const env = { RUNORGS_DATA: profile, RUNORGS_HOME: join(profile, 'execution'), VITE_DEV_SERVER_URL: '' }
@@ -74,7 +76,7 @@ const errors = []
 try {
   app = await _electron.launch({ args: ['.'], env, timeout: 45000 })
   const p = await app.firstWindow({ timeout: 45000 })
-  p.setDefaultTimeout(15000)
+  p.setDefaultTimeout(revision ? 30000 : 15000)
   p.on('pageerror', (error) => errors.push(error.name))
   await p.route(/^https?:\/\//, (route) => {
     errors.push('Unexpected renderer request')
@@ -86,6 +88,8 @@ try {
     p.evaluate(([m, data]) => window.desktop.runtime(m, data), [method, payload])
   const intel = (request) => rpc('intelligence', { organizationId: org.id, ...request })
   const shot = async (name) => {
+    // Both paths run the same company setup. Keep one copy of those screens.
+    if (revision && website && !name.startsWith('website-')) return
     await expect(p.locator('.ro-notice')).toHaveCount(0, { timeout: 8000 })
     await p.evaluate(() => document.fonts.ready)
     await p.screenshot({ path: join(output, name + '.png'), animations: 'disabled', scale: 'css' })
@@ -100,13 +104,38 @@ try {
   await expect.poll(() => rpc('health'), { timeout: 20000 }).toMatchObject({ identities: 1, calls: 0 })
   await btn('Intelligence').click()
   await btn('Intelligence settings').click()
-  await field('Execution quality').selectOption('2')
-  await expect(field('Execution quality')).toHaveValue('2')
-  await shot('settings')
+  const depth = revision ? '3' : '2'
+  await field('Execution quality').selectOption(depth)
+  await expect(field('Execution quality')).toHaveValue(depth)
+  if (revision) {
+    for (const name of [
+      'Retrieve professional examples',
+      'Consider alternative approaches',
+      'Check for generic responses',
+    ]) {
+      const control = p.getByRole('switch', { name, exact: true })
+      await expect(control).toBeChecked()
+      await control.click()
+      await expect(control).not.toBeChecked()
+      await control.click()
+      await expect(control).toBeChecked()
+    }
+    await shot('capabilities')
+    await expect(field('Prompt profile')).toHaveValue('automatic')
+    await field('Prompt profile').selectOption(promptProfile)
+    await expect(field('Prompt profile')).toHaveValue(promptProfile)
+    await field('Prompt profile').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await shot(website ? 'website-profile' : 'profile')
+  }
+  if (!revision) await shot('settings')
   await p.getByText('Review criteria and weights', { exact: true }).click()
   await field('Validation and decision').fill('24')
   await field('Validation and decision').blur()
   await expect(btn('Reset all weights')).toBeVisible()
+  if (revision) {
+    await field('Validation and decision').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await shot('settings')
+  }
   await btn('Reset all weights').click()
   await btn('Back').click()
   await btn('Preferences').click()
@@ -141,6 +170,11 @@ try {
   await shot('experiment-plan')
   await btn('Experiments').click()
   await btn('Company').click()
+  if (revision) {
+    await expect(btn('Add to Positioning')).toBeVisible()
+    await expect(btn('Add to Brand preferences')).toBeVisible()
+    await expect(p.getByText('A workshop for small business owners', { exact: true })).toBeVisible()
+  }
   await shot('company')
   await btn('Library').click()
   await expect(p.locator('.intel-module summary').first()).toBeVisible()
@@ -150,12 +184,71 @@ try {
   await first.uncheck()
   await expect(first).not.toBeChecked()
   await first.check()
+  if (revision) {
+    await p.getByText('Prompt versions', { exact: true }).click()
+    await expect(p.getByText(/No versions yet/)).toBeVisible()
+    await expect(btn('Propose version')).toBeDisabled()
+    await btn('Refresh versions').click()
+    await expect(btn('Refresh versions')).toBeEnabled()
+    expect(await intel({ action: 'optimization', operation: 'list' })).toMatchObject({
+      versions: [],
+      deficiencies: [],
+    })
+    await p.locator('.ro-page').evaluate((el) => (el.scrollTop = 0))
+    await shot('prompt-versions')
+    await p.getByText('Prompt versions', { exact: true }).click()
+    const modules = await intel({ action: 'library' })
+    const counts = {}
+    for (const kind of ['case', 'industry', 'example', 'rubric']) {
+      const records = modules.filter((item) => item.kind === kind)
+      counts[kind] = records.length
+      expect(records.length).toBeGreaterThan(0)
+      await field('Module type').selectOption(kind)
+      await expect(p.locator('.intel-module')).toHaveCount(records.length)
+      const item = p.locator('.intel-module').first()
+      await expect(item.locator('strong')).toHaveText(records[0].title)
+      const enabled = item.getByRole('checkbox')
+      if (kind === 'rubric') {
+        await expect(enabled).toHaveCount(0)
+        await expect(item.getByText('Read only', { exact: true })).toBeVisible()
+      } else {
+        await enabled.uncheck()
+        await expect(enabled).not.toBeChecked()
+        await enabled.check()
+      }
+      await field('Search library').fill(records[0].title)
+      await item.locator('summary').click()
+      await expect(item.getByText('Checks', { exact: true })).toBeVisible()
+      await field('Search library').evaluate((el) => el.scrollIntoView({ block: 'start' }))
+      await shot('library-' + kind)
+      await field('Search library').fill('')
+    }
+    await field('Module type').selectOption('')
+    console.log(
+      'Native catalog, read-only rubric, optional module toggles and empty version history passed.',
+      JSON.stringify(counts),
+    )
+  }
   await btn('Casey Hill options').click()
   await p.getByRole('menuitem', { name: 'View profile' }).click()
   await btn('Expertise').click()
   await p.getByText('Knowledge packs and playbooks', { exact: true }).click()
   await expect(p.getByRole('dialog').locator('.intel-module').first()).toBeVisible()
   await shot('employee-expertise')
+  if (revision) {
+    const dialog = p.getByRole('dialog')
+    const filter = dialog.getByLabel('Module type')
+    for (const kind of ['case', 'industry', 'example', 'rubric']) {
+      await filter.selectOption(kind)
+      await expect(dialog.locator('.intel-module').first()).toBeVisible()
+      await expect(dialog.locator('.intel-module input[type=checkbox]')).toHaveCount(0)
+    }
+    await filter.selectOption('pack')
+    const choose = dialog.locator('.intel-module input[type=checkbox]').first()
+    await choose.check()
+    await expect(choose).toBeChecked()
+    await choose.uncheck()
+  }
   await btn('Close').click()
   await p.reload()
   await btn('Preferences').click()
@@ -170,7 +263,16 @@ try {
     status: 'approved',
     experimentOutcome: 'planned',
   })
-  expect((await p.evaluate(() => window.desktop.load())).orgs[0].settings.intelligenceDepth).toBe(2)
+  const settings = (await p.evaluate(() => window.desktop.load())).orgs[0].settings
+  expect(settings.intelligenceDepth).toBe(Number(depth))
+  if (revision)
+    expect(settings).toMatchObject({
+      intelligenceProfile: promptProfile,
+      intelligenceExamples: true,
+      intelligenceSpecificity: true,
+      intelligenceAlternatives: true,
+      intelligenceDisabledModules: [],
+    })
   console.log('Native settings, preference approval, persistence, experiment plan, library and expertise passed.')
   if (endpoint) {
     await p.locator('.ro-person').getByText('Casey Hill', { exact: true }).click()
@@ -209,7 +311,7 @@ try {
             throw Error('Local task ended in ' + job.status + ' ' + (job.error || ''))
           return job?.status
         },
-        { timeout: 255000, intervals: [200, 500, 1200] },
+        { timeout: revision ? 360000 : 255000, intervals: [200, 500, 1200] },
       )
       .toBe('completed')
     expect(job.orgId).toBe(org.id)
@@ -224,6 +326,48 @@ try {
     await btn('Task details').click()
     await p.getByText('Assignment details', { exact: true }).click()
     await expect(p.getByText('View specification', { exact: true })).toBeVisible()
+    if (revision) {
+      const inspector = p.locator('.intel-assignment')
+      const prefix = website ? 'website-' : 'assignment-'
+      async function inspect(name, values, file) {
+        const header = inspector.getByText(name, { exact: true })
+        await header.click()
+        const region = header.locator('..')
+        for (const value of values) await expect(region).toContainText(value)
+        await header.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+        await shot(prefix + file)
+        await header.click()
+      }
+      const judgment = [...(details.judgment ?? []), ...(details.alternatives ?? []), ...(details.examples ?? [])]
+      console.log(
+        'Live projection',
+        JSON.stringify({
+          profile: details.route?.[0],
+          version: details.promptVersion,
+          judgment: details.judgment?.length,
+          alternatives: details.alternatives?.length,
+          examples: details.examples?.length,
+          quality: details.quality?.length,
+          needsReview: !!job.needsReview,
+          reviews: details.reviews.length,
+          usage: job.usage,
+        }),
+      )
+      expect(details.route?.[0]).toContain(promptProfile + ' · Owner preference')
+      expect(details.promptVersion).toBeTruthy()
+      expect(judgment.length).toBeGreaterThan(0)
+      expect(details.quality?.length).toBeGreaterThan(0)
+      if (website) {
+        expect(details.judgment?.length).toBeGreaterThan(0)
+        expect(details.alternatives?.length).toBeGreaterThan(0)
+        // Positioning workshops are professional services, even with a saved workshop preference.
+        expect(details.judgment.join(' ')).not.toMatch(/Workshop manual|identify the repair/i)
+        expect(job.artifact.text).not.toContain('Start a work order')
+      }
+      await inspect('Approach and alternatives', judgment, 'judgment')
+      await inspect('Quality review', details.quality, 'quality')
+      await inspect('Model and prompt details', [...details.route, details.promptVersion], 'route')
+    }
     if (website) {
       const download = btn('Download index.html')
       await expect(download).toBeVisible()
