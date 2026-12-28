@@ -24,3 +24,10 @@ build/icon.iconset/
 *.token
 *.sock
 infra/secrets/
+
+# Employee backup archives, virtual disks and local guest caches
+*.rorg
+*.qcow2
+*.vmdk
+*.raw
+__pycache__/

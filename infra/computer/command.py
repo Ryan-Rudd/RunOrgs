@@ -9,6 +9,7 @@ import subprocess as sp
 import sys
 import time
 from PIL import ImageGrab, ImageDraw
+from apps import CATALOG, launch_app, manage_app, optional_apps
 
 home = Path.home()
 os.umask(0o077)
@@ -28,6 +29,19 @@ def command(q):
     op = q["op"]
     if op == "ping":
         return {"ready": True}
+    if op == "apps":
+        apps = []
+        for app, package, title in [
+            ("browser","firefox-esr","Firefox ESR"), ("writer","libreoffice-writer","LibreOffice Writer"),
+            ("calc","libreoffice-calc","LibreOffice Calc"), ("impress","libreoffice-impress","LibreOffice Impress"),
+            ("files","thunar","Thunar"), ("editor","mousepad","Mousepad"), ("calculator","galculator","Calculator"),
+            ("pdf","evince","Document Viewer"), ("archive","xarchiver","Xarchiver"),
+            ("screenshot","xfce4-screenshooter","Screenshot")]:
+            metadata = sp.check_output(["dpkg-query","-W","-f=${Version}\\n${Installed-Size}\\n${Maintainer}",package]).decode().splitlines()
+            apps.append(dict(id=app,name=title,version=metadata[0],size=int(metadata[1])*1024,publisher=metadata[2].split("<")[0].strip()))
+        return {"apps":apps + optional_apps()}
+    if op in ("installApp", "removeApp"):
+        return manage_app(op, q["app"])
     if op == "frame":
         screen = ImageGrab.grab(xdisplay=":99")
         pos = x("getmouselocation", "--shell").splitlines()
@@ -52,8 +66,13 @@ def command(q):
         else:
             raise ValueError()
     elif op == "app":
+        if q["app"] in CATALOG:
+            return launch_app(q["app"])
+        if q["app"] in ("writer","calc","impress"):
+            from office import launch_office
+            return launch_office(q["app"])
         launch({"editor":"mousepad","files":"thunar","browser":"firefox-esr","calculator":"galculator",
-                "writer":"lowriter","calc":"localc","impress":"loimpress","pdf":"evince","archive":"xarchiver",
+                "pdf":"evince","archive":"xarchiver",
                 "screenshot":"xfce4-screenshooter"}[q["app"]])
     elif op in ("list","read","write","open"):
         name = q["path"]

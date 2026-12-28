@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 import { tmpdir } from 'node:os'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { build } from 'esbuild'
@@ -35,6 +35,17 @@ it.skipIf(process.env.RUNORGS_TEST_CHROME !== '1')(
       bundle: true,
       write: false,
       platform: 'browser',
+      // Match Vite's URL imports for the worker used by the shared file picker.
+      plugins: [
+        {
+          name: 'asset-urls',
+          setup(builder) {
+            builder.onLoad({ filter: /\.mjs$/ }, async ({ path, suffix }) =>
+              suffix === '?url' ? { contents: await readFile(path), loader: 'file' } : undefined,
+            )
+          },
+        },
+      ],
       jsx: 'automatic',
       outdir: root,
       define: { 'process.env.NODE_ENV': '"production"' },

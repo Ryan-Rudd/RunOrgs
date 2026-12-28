@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { discoverModels, modelEndpoint } from './discovery'
+import { discoverModels, modelEndpoint, ollamaVision } from './discovery'
 
 test('only HTTPS or loopback server model catalogs are allowed', () => {
   expect(modelEndpoint('Ollama')).toBe('http://127.0.0.1:11434/api/tags')
@@ -40,4 +40,20 @@ test('do not relay provider error bodies and require confirmation for custom ser
   await expect(discoverModels({ name: 'OpenAI', key: 'fake-test-key' }, deny, request)).rejects.toThrow(
     /^Model catalog returned HTTP 401\. Check your key and permissions\.$/,
   )
+})
+
+test('Ollama capability detection uses metadata alone and leaves absent or invalid metadata unknown', async () => {
+  const request = vi.fn(async () => Response.json({ capabilities: ['completion', 'vision'] }))
+  expect(await ollamaVision('employee-model', 'http://localhost:1111/path/api/tags', request)).toBe(true)
+  expect(request).toHaveBeenCalledWith(
+    'http://localhost:1111/path/api/show',
+    expect.objectContaining({ body: '{"model":"employee-model"}', credentials: 'omit', redirect: 'error' }),
+  )
+  expect(
+    await ollamaVision('employee-model', undefined, async () => Response.json({ capabilities: ['completion'] })),
+  ).toBe(false)
+  expect(await ollamaVision('vision-by-name', undefined, async () => Response.json({}))).toBeUndefined()
+  expect(
+    await ollamaVision('vision-by-name', undefined, async () => new Response('', { status: 503 })),
+  ).toBeUndefined()
 })

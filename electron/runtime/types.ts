@@ -47,6 +47,7 @@ export type Connection = {
   model: string
   endpoint?: string
   ready: boolean
+  vision?: boolean
   verifiedAt?: number
 }
 export type EventRow = {

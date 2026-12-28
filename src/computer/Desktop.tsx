@@ -477,8 +477,9 @@ export function DesktopCard({
     (j) => j.employeeId === person.id && ['running', 'queued', 'waiting', 'blocked'].includes(j.status),
   )
   const status = s?.state || (issue ? 'Unavailable' : 'Checking…')
-  const cpu = s ? s.cpu.toFixed(1) + '%' : '—'
-  const memory = s ? bytes(s.memory) : '—'
+  const measured = s && (!s.running || s.memory > 0)
+  const cpu = measured ? s.cpu.toFixed(1) + '%' : '—'
+  const memory = measured ? bytes(s.memory) : '—'
   const storage = s ? bytes(s.storage) : '—'
   const open = () => focus(false)
   const name = 'Open computer for ' + person.name

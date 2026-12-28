@@ -351,6 +351,16 @@ export function Intelligence({ onBusy }: Props) {
                   ? 'Service unavailable'
                   : 'Checking provider…'}
           </p>
+          {active?.ready && (
+            <p className="ob-hint">
+              {active.vision === true
+                ? 'Model reports image support. '
+                : active.vision === false
+                  ? 'Model reports no image support. '
+                  : 'Image support unverified. '}
+              Employee desktops share approved text and cells. Only the owner sees the screen.
+            </p>
+          )}
           {active?.verifiedAt && (
             <small className="ob-hint">Last verified {new Date(active.verifiedAt).toLocaleString()}</small>
           )}

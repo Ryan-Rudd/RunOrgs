@@ -1,7 +1,7 @@
 import { Computers } from './computers'
 import { z } from 'zod'
 import { org } from '../validate'
-import { discoverModels } from '../discovery'
+import { discoverModels, ollamaVision } from '../discovery'
 import { Coordinator, id } from './coordinator'
 import { discover, install } from './discovery'
 import { BrowserManager } from './browser'
@@ -133,9 +133,10 @@ export class Service {
       const catalog = await discoverModels({ name, key, endpoint }, async () => true)
       if (!catalog.includes(model)) throw Error('Model not found in this provider catalog. Use its exact ID.')
     }
+    const vision = provider === 'Ollama' ? await ollamaVision(model, endpoint) : undefined
     if (generation !== this.generation || this.closing) throw Error('Connection changed. Try again.')
     this.key = key
-    this.route = { provider, model, endpoint, ready: true, verifiedAt: Date.now() }
+    this.route = { provider, model, endpoint, vision, ready: true, verifiedAt: Date.now() }
     this.coordinator.ledger.set('connection', this.route)
     return this.route
   }

@@ -181,8 +181,8 @@ export function DesktopSettings({
               {detail('Status', s.state)}
               {detail('Provider', s.provider)}
               {detail('Computer', desktopModes[s.hardware.mode])}
-              {detail('CPU', s.cpu.toFixed(1) + '%')}
-              {detail('Memory', bytes(s.memory))}
+              {detail('CPU', s.running && !s.memory ? 'Measuring…' : s.cpu.toFixed(1) + '%')}
+              {detail('Memory', s.running && !s.memory ? 'Measuring…' : bytes(s.memory))}
               {detail('Persistent storage', bytes(s.storage))}
               {s.state === 'Unprovisioned' && (
                 <button className="btn" disabled={locked} onClick={() => void submit({ op: 'provision' })}>

@@ -27,6 +27,7 @@ export type Probe = {
   }
 }
 export type ActiveConnection = {
+  vision?: boolean
   verifiedAt?: number
   provider: string
   model: string

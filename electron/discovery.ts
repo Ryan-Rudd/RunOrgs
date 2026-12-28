@@ -119,3 +119,37 @@ export async function discoverModels(
   }
   throw new Error('This endpoint did not return a model catalog.')
 }
+
+// Ask only the verified Ollama server about the selected model. Do not infer
+// vision support from a name, send test images, or retain model templates.
+export async function ollamaVision(
+  model: string,
+  endpoint?: string,
+  request: typeof fetch = fetch,
+): Promise<boolean | undefined> {
+  try {
+    const url = modelEndpoint('Ollama', endpoint).replace(/\/api\/tags$/, '/api/show')
+    const details = await responseJson(
+      await request(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model }),
+        credentials: 'omit',
+        redirect: 'error',
+        signal: AbortSignal.timeout(3000),
+      }),
+    )
+    if (
+      !details ||
+      typeof details !== 'object' ||
+      !('capabilities' in details) ||
+      !Array.isArray(details.capabilities) ||
+      !details.capabilities.length ||
+      !details.capabilities.every((c) => typeof c === 'string')
+    )
+      return
+    return details.capabilities.includes('vision')
+  } catch {
+    return undefined
+  }
+}

@@ -15,5 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     evince xarchiver galculator xfce4-screenshooter ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 USER 1000:1000
-COPY *.py /opt/runorgs/
+COPY policies.json /etc/firefox/policies/policies.json
+COPY bundles/common.py bundles/image_tools.py bundles/text_diff.py /opt/runorgs/bundles/
+COPY apps.py command.py office.py session.py /opt/runorgs/
 ENTRYPOINT ["/usr/bin/tini","--","dbus-run-session","--","python3","/opt/runorgs/session.py"]

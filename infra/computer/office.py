@@ -100,7 +100,7 @@ def _connect():
 
     context = uno.getComponentContext()
     resolver = context.ServiceManager.createInstanceWithContext("com.sun.star.bridge.UnoUrlResolver", context)
-    for attempt in range(120):
+    for attempt in range(260):
         try:
             remote = resolver.resolve("uno:" + PIPE)
             return remote.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", remote), remote
@@ -277,3 +277,23 @@ def office(req):
             return _read_sheet(doc, remote)
         _window(doc)
         return {"name": name}
+
+def _logout():
+    # Connect only to a running instance. Do not start Office at shutdown.
+    import uno
+    context = uno.getComponentContext()
+    resolver = context.ServiceManager.createInstanceWithContext("com.sun.star.bridge.UnoUrlResolver", context)
+    remote = resolver.resolve("uno:" + PIPE)
+    desktop = remote.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", remote)
+    docs = desktop.Components.createEnumeration()
+    while docs.hasMoreElements():
+        doc = docs.nextElement()
+        if doc.hasLocation() and not doc.isReadonly() and doc.isModified():
+            doc.store()
+    desktop.terminate()
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["logout"]:
+        _logout()
