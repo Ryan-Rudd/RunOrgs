@@ -130,7 +130,8 @@ export type ComputerCommand =
   | { op: 'reviewFrame'; taskId: string; reviewId: string }
   | { op: 'restore' | 'deleteSnapshot'; id: string }
   | { op: 'frame'; width?: number; quality?: number; lease?: string }
-  | { op: 'return' | 'heartbeat'; lease: string }
+  | { op: 'heartbeat'; lease: string }
+  | { op: 'return'; lease: string; shareOnce?: { taskId: string; origin: string; destination: string } }
   | { op: 'private'; enabled: boolean; lease: string }
   | {
       op: 'input'

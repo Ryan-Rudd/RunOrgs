@@ -242,6 +242,8 @@ export class Service {
       case 'limits':
         l.set('limits', limits.parse(data))
         return c.health()
+      case 'pauseRoutine':
+        return c.pauseRoutine(data)
       case 'schedule':
         return c.schedule(data)
       case 'schedules': {

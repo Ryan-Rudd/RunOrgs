@@ -7,6 +7,7 @@ import { usesHermes } from '../../src/operations/execution'
 import { modelEndpoint } from '../discovery'
 import { selectKnowledge } from './knowledge'
 import { methods } from './types'
+import { checkedSchedule } from './routine'
 import { workstationKeys } from '../../src/workstations/plan'
 import { runtimeDepartment, runtimeKeys } from './adapters/preferences'
 import { call } from './transport'
@@ -63,6 +64,7 @@ function project(w: Workspace) {
                 'desktopDomains',
                 'computerPublic',
                 'computerScratch',
+                'workStyle',
                 'knowledgeLimit',
                 'maxChildren',
                 'approveDelegation',
@@ -241,9 +243,11 @@ export class RuntimeHost {
     password: string,
     lease: string,
     login?: { origin: string; username: string; taskId: string },
+    guard?: () => void,
   ) {
     if (this.remote || this.read()?.prefs.locked) throw Error('Unlock a local workspace to enter private values.')
     await this.sync()
+    guard?.()
     await this.rpc('privateInput', { orgId, employeeId, password, lease, login })
   }
   async request(win: BrowserWindow, primary: boolean, input: unknown, payload: unknown) {
@@ -440,6 +444,7 @@ export class RuntimeHost {
         'drive',
         'schedule',
         'schedules',
+        'pauseRoutine',
         'configure',
         'localFallback',
         'emergency',
@@ -447,6 +452,7 @@ export class RuntimeHost {
       ].includes(method)
     )
       await this.sync()
+    if (method === 'schedule') return this.rpc(method, checkedSchedule(this.read(), payload))
     return this.rpc(method, payload ?? {})
   }
   async close() {

@@ -189,3 +189,21 @@ it('changes the runtime approval stamp on every grant and revocation', () => {
   org.settings.computerScratch = 'blocked'
   expect(() => policy(org, employee, draft)).toThrow()
 })
+
+it('lets an employee inherit or override work style without bypassing explicit restrictions', () => {
+  org.settings.workStyle = 'independent'
+  expect(decide('search')).toBe('automatic')
+  expect(decide('scratch')).toBe('automatic')
+  employee.permissions = { workStyle: 'supervised' }
+  expect(decide('scratch')).toBe('ask')
+  org.settings.workStyle = 'supervised'
+  employee.permissions.workStyle = 'independent'
+  expect(decide('search')).toBe('automatic')
+  org.settings.computerPublic = 'ask'
+  expect(decide('search')).toBe('ask')
+  employee.permissions.computerScratch = 'blocked'
+  expect(decide('scratch')).toBe('blocked')
+  clearComputerGrants(employee.permissions)
+  expect(employee.permissions.workStyle).toBeUndefined()
+  expect(employee.permissions.computerScratch).toBe('blocked')
+})

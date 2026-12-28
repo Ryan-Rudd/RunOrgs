@@ -15,6 +15,10 @@ let cancelVisit = () => {}
 export function useComputerVisit(orgId: string, employeeId?: string) {
   return visits((s) => (s.current?.orgId === orgId && s.current.employeeId === employeeId ? s.current : undefined))
 }
+export function privateWait(reason: unknown) {
+  return typeof reason === 'string' && reason.startsWith('Private control active')
+}
+
 function eligible(visit: Visit) {
   const { orgId, employeeId, taskId, signIn } = visit
   const { ws, locked } = useApp.getState()
@@ -216,9 +220,16 @@ function project(o: Org, j: LiveJob, all: LiveJob[]) {
   if (!employee) return
   const previous = o.tasks.find((t) => t.id === j.id)
   const needsReview = j.status === 'completed' && j.needsReview === true
+  const queueReason =
+    j.status === 'blocked' && j.budgetHeld
+      ? 'Budget on hold · Review the company budget'
+      : j.status === 'blocked' || j.status === 'queued'
+        ? displayText(j.queueReason || '', '')
+        : ''
   if (
     previous?.data?.updated === j.updated &&
     previous.data.runtimeStatus === j.status &&
+    previous.data.queueReason === queueReason &&
     previous.data.computerStage === (j.desktop?.stage || '') &&
     previous.data.computerSteps === (j.desktop?.steps || 0) &&
     (previous.data.needsReview === true) === needsReview
@@ -251,7 +262,22 @@ function project(o: Org, j: LiveJob, all: LiveJob[]) {
       signIn: j.desktop?.stage === 'signin' && j.status === 'waiting',
       needsReview,
       computerStage: j.desktop?.stage || '',
+      computerSheet:
+        j.status === 'completed' &&
+        j.desktop?.stage === 'appControl' &&
+        j.desktop.sheet &&
+        /^Documents\/Task-[a-f0-9-]+\.ods$/.test(j.desktop.sheet)
+          ? j.desktop.sheet
+          : '',
+      computerFile:
+        j.status === 'completed' &&
+        j.desktop?.stage === 'appControl' &&
+        j.desktop.id &&
+        /^Documents\/Task-[a-f0-9-]+\.od[st]$/.test(j.desktop.id)
+          ? j.desktop.id
+          : '',
       computerSteps: j.desktop?.steps || 0,
+      queueReason,
       computerProgress: j.desktop && j.summary ? displayText(j.summary, '').slice(0, 240) : '',
       error: j.error ? displayText(j.error, 'The service could not complete this task.') : '',
       attempt: j.attempt,
@@ -370,18 +396,26 @@ export function reconcile(snapshot: Snapshot) {
   if (locked || modal || confirm || org?.page !== 'Chat' || typeof document === 'undefined' || document.hidden)
     return
   for (const job of snapshot.jobs) {
+    const handoff = job.status === 'waiting' && job.desktop?.stage === 'signin'
+    const held = job.source === 'owner' && job.desktop && job.status === 'queued' && privateWait(job.queueReason)
     if (
       job.orgId !== org.id ||
       job.conversationId !== org.chatId ||
-      job.status !== 'waiting' ||
-      job.desktop?.stage !== 'signin' ||
-      previous.some((j) => j.id === job.id && j.status === 'waiting' && j.desktop?.stage === 'signin') ||
+      (!handoff && !held) ||
+      (held && org.panel) ||
+      previous.some(
+        (j) =>
+          j.id === job.id &&
+          (handoff
+            ? j.status === 'waiting' && j.desktop?.stage === 'signin'
+            : j.status === 'queued' && privateWait(j.queueReason)),
+      ) ||
       (org.panel && !org.computers.some((c) => c.id === org.computerId && c.employeeId === job.employeeId))
     )
       continue
     const task = org.tasks.find((t) => t.id === job.id)
     if (task) {
-      visitComputer(org.id, task, true, true)
+      visitComputer(org.id, task, handoff, true)
       break
     }
   }

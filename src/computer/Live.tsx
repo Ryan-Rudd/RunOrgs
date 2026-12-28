@@ -1,3 +1,4 @@
+import { closeComputerPanel, usePanelReturn } from './closePanel'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -372,8 +373,14 @@ export function LivePanel({
         ? 'Browser access is disabled for this employee.'
         : ''
   const toggle = () => command({ action: paused ? 'resume' : 'pause' })
+  usePanelReturn(!!close, org.id, pc.id, async () => {
+    if (busy) return false
+    return !state.mine || command({ action: 'release' })
+  })
   const text = state.mine
-    ? "You're controlling this computer."
+    ? close
+      ? 'Closing this panel returns control'
+      : "You're controlling this computer."
     : controlled
       ? 'Controlled in another window'
       : state.state === 'Reading'
@@ -427,7 +434,7 @@ export function LivePanel({
           {fullscreen ? <Minimize /> : <Maximize />}
         </IconButton>
         {close && !fullscreen && (
-          <IconButton label="Close computer" onClick={close}>
+          <IconButton label="Close computer" disabled={!!busy} onClick={closeComputerPanel}>
             <X />
           </IconButton>
         )}

@@ -132,6 +132,55 @@ describe('Hermes company resources', () => {
     expect(org().approvals).toEqual([])
   })
 
+  it('offers saved sign-in only for one employee with a saved site and account', async () => {
+    const orgId = org().id
+    org().settings.employeeDesktop = true
+    org().employees[0].permissions = { browse: true }
+    org().vault.push({
+      id: 'login',
+      type: 'Logins',
+      name: 'Team Portal',
+      data: { website: 'https://login.example.invalid/', username: 'fixture' },
+    })
+    const computerVault = vi
+      .fn()
+      .mockResolvedValueOnce({ grants: [], history: [] })
+      .mockResolvedValueOnce({
+        grants: [
+          {
+            employeeId: 'analyst',
+            expiresAt: Date.now() + 3600000,
+            automaticOrigin: 'https://login.example.invalid',
+          },
+        ],
+        history: [],
+      })
+    Object.defineProperty(window, 'desktop', {
+      configurable: true,
+      value: { computerVault, info: async () => ({ secure: true }), hasSecret: async () => true },
+    })
+    render(
+      <Tooltip.Provider>
+        <Vault />
+      </Tooltip.Provider>,
+    )
+    click(/Team Portal/)
+    const employee = await screen.findByLabelText('Employee computer')
+    fireEvent.change(employee, { target: { value: 'company' } })
+    expect(screen.queryByLabelText(/Submit this login/)).toBeNull()
+    fireEvent.change(employee, { target: { value: 'id:analyst' } })
+    fireEvent.click(screen.getByLabelText(/Submit this login/))
+    click('Grant access')
+    expect(await screen.findByText(/Saved sign-in · https/)).toBeDefined()
+    expect(computerVault).toHaveBeenLastCalledWith({
+      action: 'autoGrant',
+      orgId,
+      itemId: 'login',
+      employeeId: 'analyst',
+      hours: 24,
+    })
+  })
+
   it('manages real computer grants separately from exported login metadata', async () => {
     const orgId = org().id
     org().settings.employeeDesktop = true

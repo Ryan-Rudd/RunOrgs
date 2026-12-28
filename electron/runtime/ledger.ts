@@ -85,6 +85,8 @@ export class Ledger {
       .map((r) => JSON.parse(String(r.data)))
   }
   write(j: LiveJob, type: string, detail: string) {
+    // A wait belongs only to this dispatch. Never carry it across stops, retries or new attempts.
+    if (j.status !== 'queued' && j.status !== 'blocked') delete j.queueReason
     j.updated = Date.now()
     this.db
       .prepare(

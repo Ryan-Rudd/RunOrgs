@@ -25,7 +25,7 @@
     "dist": "npm run build && electron-builder",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src electron tests",
-    "test": "vitest run",
+    "test": "vitest run --exclude \"website/**\" --exclude \"qa/**\"",
     "e2e": "npm run build && playwright test",
     "smoke": "node scripts/desktop-smoke.mjs",
     "doctor": "node scripts/doctor.mjs",

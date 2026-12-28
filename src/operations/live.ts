@@ -184,7 +184,7 @@ export function computerReview(a: Approval) {
       title: 'Open Firefox for private sign-in',
       hosts,
       notice:
-        'Open the sign-in page for up to 15 minutes. Check the address in Firefox and enter credentials only in private control. Return control to continue.' +
+        'Open Firefox for up to 15 minutes. If you enabled saved sign-in for this site, Vault may submit it once. Verify the address and account before returning control.' +
         access,
     }
   return {

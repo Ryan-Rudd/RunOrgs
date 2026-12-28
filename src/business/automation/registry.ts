@@ -20,6 +20,7 @@ export function saveSkill(org: Org, body: Body, old?: Skill) {
     id: previous?.id ?? uid(),
     version: (previous?.version ?? 0) + 1,
     ownerId: 'owner',
+    sourceTaskId: previous?.sourceTaskId,
     body: next,
     at: Date.now(),
     status: 'Draft',
@@ -110,6 +111,11 @@ export function handoff(skill: Skill) {
     b.name + ' · v' + skill.version,
     b.description,
     'Use approved sources only. If an input or authorization is missing, state the blocker. Never claim a step ran without evidence. Submit a proposal for owner review. Do not send, publish, pay, share or change external records.',
+    ...(b.trigger === 'Recurring'
+      ? [
+          'Verify the result against current evidence. Stop on a change of account or recipient. Report anything you cannot confirm.',
+        ]
+      : []),
     ...b.procedure.map((s, i) => i + 1 + '. ' + s.kind + (s.value ? ' — ' + s.value : '')),
     ...(b.acceptance ? ['Acceptance check — ' + b.acceptance] : []),
     ...(b.applicability ? ['Applicable contexts — ' + b.applicability] : []),
@@ -127,6 +133,15 @@ export function scheduleInput(org: Org, skill: Skill, now = Date.now()) {
     !['Supervised', 'Delegated'].includes(b.mode)
   )
     throw Error('Approve a supervised recurring responsibility first.')
+  if (b.useDesktop) {
+    const employee = canRun(org, b, saved.id)
+    if (
+      org.settings.employeeDesktop !== true ||
+      employee.permissions?.computer === false ||
+      employee.profile?.desktopMode === 'none'
+    )
+      throw Error('Enable desktop access for this employee before scheduling.')
+  }
   if (b.procedure.some(fileStep))
     throw Error('Document replay requires live owner control. Schedule a separate review instead.')
   if (b.due <= now || !Number.isFinite(b.due)) throw Error('Choose a start time in the future.')
@@ -140,6 +155,15 @@ export function scheduleInput(org: Org, skill: Skill, now = Date.now()) {
     interval: b.intervalMinutes * 60000,
     missed: b.missed,
     text: handoff(saved),
+    routine: {
+      skillId: saved.id,
+      version: saved.version,
+      zone: b.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      maxRuns: b.maxRuns ?? 10,
+      minutes: b.runMinutes ?? 15,
+      turns: b.runTurns ?? 20,
+      desktop: b.useDesktop === true,
+    },
   }
 }
 export function exportBody(s: Skill) {
@@ -152,6 +176,7 @@ export function exportBody(s: Skill) {
     prerequisites: _prerequisites,
     mode: _mode,
     allowDocuments: _allow,
+    useDesktop: _desktop,
     ...definition
   } = s.body
   return JSON.stringify({ format: 'runorgs-procedure-1', definition }, null, 2)
@@ -164,6 +189,7 @@ export function importBody(data: string, employeeId: string) {
     ...packageData.definition,
     employeeId,
     mode: 'Shadow',
+    useDesktop: false,
     allowDocuments: false,
     prerequisites: [],
     sample: '',

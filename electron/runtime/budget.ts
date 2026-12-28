@@ -86,6 +86,8 @@ function localModel(r: MeterRoute) {
     return false
   }
 }
+const overRoutineBudget =
+  'Routine model-turn limit reached. Review the partial results before scheduling more work.'
 const cost = "CASE WHEN measurement IN ('unknown','reserved') THEN boundCents ELSE amountCents END"
 const safe = (n: unknown) => {
   if (!Number.isSafeInteger(n)) throw Error('Cost total is out of range.')
@@ -105,6 +107,7 @@ export class BudgetLedger {
  usage INTEGER,sourceReference TEXT,currency TEXT NOT NULL DEFAULT 'USD', providerRef TEXT,
  UNIQUE(organizationId,provider,providerRef)) STRICT;
  CREATE INDEX IF NOT EXISTS by_company_cost ON model_budget(organizationId,occurredAt);
+ CREATE INDEX IF NOT EXISTS by_assignment_turn ON model_budget(organizationId,assignmentId);
  CREATE TABLE IF NOT EXISTS budget_audit(
  seq INTEGER PRIMARY KEY AUTOINCREMENT,org TEXT NOT NULL REFERENCES company(id),at INTEGER NOT NULL,
  detail TEXT NOT NULL,attempt TEXT,data TEXT NOT NULL CHECK(json_valid(data))) STRICT;
@@ -142,7 +145,7 @@ export class BudgetLedger {
       .get(...params)
     return { used: safe(row?.used ?? 0), unpriced: safe(row?.unpriced ?? 0) }
   }
-  private scope(j: LiveJob): Scope {
+  private scope(j: LiveJob): Scope & { routineTurns?: number } {
     const org = this.ledger.org(j.orgId)
     const employee = org.employees.find((e) => e.id === j.employeeId)
     if (!employee) throw new BudgetBlocked('Unrecognized employee.')
@@ -157,6 +160,7 @@ export class BudgetLedger {
       department: employee.department || null,
       projectId: root.projectId || j.projectId || null,
       assignmentId: root.id,
+      routineTurns: root.routineTurns,
     }
   }
   // Only a trusted in-process adapter may supply a guaranteed maximum. Owner API accepts no quotes.
@@ -183,6 +187,14 @@ export class BudgetLedger {
           .get(attempt, j.orgId, route.provider, q?.providerRef ?? null)
       )
         return stop('Duplicate dispatch or provider reference. Check the original charge.')
+      // All workers under the same assignment spend from one immutable cap.
+      // Count reserved and failed dispatches too, inside the existing writer lock.
+      if (scope.routineTurns !== undefined) {
+        const turns = this.db
+          .prepare('SELECT COUNT(*) AS n FROM model_budget WHERE organizationId=? AND assignmentId=?')
+          .get(j.orgId, scope.assignmentId)
+        if (Number(turns!.n) >= scope.routineTurns) return stop(overRoutineBudget)
+      }
       if (policy.strict && bound === null)
         return stop('Budget hold. This provider has no guaranteed per-call maximum.')
       for (const r of policy.rules) {
@@ -230,6 +242,8 @@ export class BudgetLedger {
         provider: route.provider,
       })
     })
+    // A per-run ceiling cannot be raised by resuming a billing hold.
+    if (denied === overRoutineBudget) throw Error(denied)
     if (denied) throw new BudgetBlocked(denied)
   }
   settle(j: LiveJob, report: Report) {

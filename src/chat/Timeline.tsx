@@ -354,9 +354,12 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
                     </button>
                   )}
                   {m.text && <MessageBody text={m.text} />}
-                  {!owner && live(org) && m.id.startsWith('answer-') && (
-                    <ComputerFile key={m.id} orgId={org.id} message={m} />
-                  )}
+                  {!owner &&
+                    live(org) &&
+                    m.id.startsWith('answer-') &&
+                    !(request && request.data?.computerFile) && (
+                      <ComputerFile key={m.id} orgId={org.id} message={m} />
+                    )}
                   {owner && !live(org) && m.text.includes('@') && (
                     <References org={org} thread={thread} text={m.text} />
                   )}

@@ -1,3 +1,4 @@
+import { WorkStyle } from './WorkStyle'
 import { useId, useState } from 'react'
 import { log, type Org, type Employee, type Options } from '../model'
 import { edit, toast } from '../store'
@@ -99,7 +100,7 @@ function PolicyFields({
                   Invalid · blocked
                 </option>
               )}
-              <option value="">{employee ? 'Inherit company' : 'Ask by default'}</option>
+              <option value="">{employee ? 'Inherit company' : 'Use work style'}</option>
               <option value="ask">{options.ask}</option>
               <option value="automatic" disabled={org.settings.employeeDesktop !== true || (!!employee && locked)}>
                 {options.automatic}
@@ -184,7 +185,7 @@ function CompanyFields({ org }: { org: Org }) {
           changes
             .map(({ label, key }) => {
               const value = pending[key]
-              return label + ' · ' + (value ? options[value] : 'Ask by default')
+              return label + ' · ' + (value ? options[value] : 'Use work style')
             })
             .join(' / '),
         'Computer',
@@ -200,12 +201,13 @@ function CompanyFields({ org }: { org: Org }) {
   }
   return (
     <div className="ro-interactive-editor">
+      <WorkStyle org={org} />
       {org.settings.employeeDesktop !== true && (
         <p>Desktop actions are off. You can review and revoke saved access here before enabling them.</p>
       )}
       <p>
-        Ask by default lets you grant exceptions in each employee’s Permissions. Always ask and Blocked apply to
-        everyone. Automatic skips review for eligible employees, including future hires.
+        Work style applies where no explicit permission is set. Always ask and Blocked apply to everyone. Automatic
+        skips review for eligible employees, including future hires.
       </p>
       <PolicyFields org={org} values={values} change={(key, value) => setPending({ ...pending, [key]: value })} />
       <div className="row">
@@ -225,7 +227,7 @@ function CompanyFields({ org }: { org: Org }) {
 export function CompanyComputerPolicy({ org }: { org: Org }) {
   const summary = scopes.map(({ key }) => {
     const value = valueFor(org.settings, key)
-    return value === 'invalid' ? 'Invalid · blocked' : value ? options[value] : 'Ask by default'
+    return value === 'invalid' ? 'Invalid · blocked' : value ? options[value] : 'Use work style'
   })
   return (
     <details className="ro-interactive">

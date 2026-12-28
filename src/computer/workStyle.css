@@ -1,0 +1,50 @@
+.ro-workstyle {
+  width: min(328px, calc(100vw - 24px));
+  max-height: var(--radix-popover-content-available-height);
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--line);
+  background: var(--elevated);
+  color: var(--text, CanvasText);
+  border-radius: 16px;
+  box-shadow: 0 12px 42px #0003;
+  z-index: 500;
+  font-size: 14px;
+}
+.ro-workstyle strong,
+.ro-workstyle p {
+  display: block;
+  margin: 8px 10px;
+  overflow-wrap: anywhere;
+}
+.ro-workstyle button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  padding: 9px 10px;
+  border-radius: 10px;
+  gap: 10px;
+  font-weight: 500;
+}
+.ro-workstyle button:hover,
+.ro-workstyle button[aria-pressed='true'] {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.ro-workstyle svg {
+  flex: none;
+}
+.ro-workstyle small,
+.ro-workstyle p {
+  display: block;
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.ro-workstyle p:empty {
+  display: none;
+}

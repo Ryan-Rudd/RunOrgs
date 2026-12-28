@@ -30,6 +30,16 @@ try {
     assert.equal(await submit(), false)
     assert.equal(await page.locator('input').first().inputValue(), '')
   }
+  for (const html of [
+    form.replace('name="user"', 'name="user" value="different-user"'),
+    form.replace('name="user"', `name="user" oninput="this.form.action='https://different.invalid/'"`),
+    form.replace('name="user"', `name="user" oninput="this.form.target='_blank'"`),
+    form.replace('name="user"', `name="user" oninput="this.form.elements.secret.type='text'"`),
+  ]) {
+    await page.setContent(html)
+    assert.equal(await submit(), false)
+    assert.equal(await page.locator('[name=secret]').inputValue(), '')
+  }
   await page.goto('https://different.invalid/')
   await page.setContent(form)
   assert.equal(await submit(), false)

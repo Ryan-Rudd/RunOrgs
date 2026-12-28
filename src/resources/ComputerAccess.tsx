@@ -24,6 +24,9 @@ export function ComputerAccess({ org, itemId }: { org: Org; itemId: string }) {
   const [employee, setEmployee] = useState('')
   const [hours, setHours] = useState<(typeof durations)[number][0]>(24)
   const [busy, setBusy] = useState(false)
+  const [automatic, setAutomatic] = useState(false)
+  const login = org.vault.find((entry) => entry.id === itemId)
+  const canBind = !!login?.data?.username && /^https:\/\//i.test(String(login?.data?.website))
   const [now, setNow] = useState(Date.now)
   const orgId = org.id
   useEffect(() => {
@@ -55,6 +58,7 @@ export function ComputerAccess({ org, itemId }: { org: Org; itemId: string }) {
       setAccess(await window.desktop.computerVault(data))
       setNow(Date.now())
       setEmployee('')
+      setAutomatic(false)
     } catch {
       setError('Access could not be updated. Reopen this item and check your system credential settings.')
     } finally {
@@ -73,6 +77,8 @@ export function ComputerAccess({ org, itemId }: { org: Org; itemId: string }) {
     id === null ? 'All eligible employees' : (org.employees.find((e) => e.id === id)?.name ?? 'Former employee')
   const grants = access?.grants ?? []
   const all = employee === 'company'
+  const selected = people.find((person) => person.id === employee.slice(3))
+  const canConnect = selected && !org.paused && !selected.paused && selected.permissions?.browse !== false
   return (
     <section className="vault-access" aria-label="Computer access">
       <div className="row">
@@ -90,16 +96,17 @@ export function ComputerAccess({ org, itemId }: { org: Org; itemId: string }) {
       {access && (
         <>
           <p className="res-caption">
-            You confirm each password entry in Private input. Expiry and revocation stop future entries. Sign out
-            on the computer to end an existing session.
+            Approve entries individually or allow saved sign-in for one employee on a specific site. Revoking stops
+            future entries. Sign out on the computer to end an existing session.
           </p>
           {grants.length > 0 && (
             <div className="res-picker-list">
-              {grants.map(({ employeeId, expiresAt }) => (
+              {grants.map(({ employeeId, expiresAt, automaticOrigin }) => (
                 <div key={employeeId} className="row res-line res-item">
                   <span className="grow truncate">
                     {name(employeeId)}
                     <small>
+                      {automaticOrigin ? 'Saved sign-in · ' + automaticOrigin + ' · ' : 'Manual · '}
                       {!people.some((e) => e.id === employeeId)
                         ? 'Inactive'
                         : expiresAt <= now
@@ -125,7 +132,10 @@ export function ComputerAccess({ org, itemId }: { org: Org; itemId: string }) {
                 aria-label="Employee computer"
                 value={employee}
                 disabled={busy}
-                onChange={(e) => setEmployee(e.target.value)}
+                onChange={(e) => {
+                  setEmployee(e.target.value)
+                  setAutomatic(false)
+                }}
               >
                 <option value="">Choose an employee</option>
                 <option value="company">All eligible employees</option>
@@ -151,7 +161,11 @@ export function ComputerAccess({ org, itemId }: { org: Org; itemId: string }) {
                 className="btn"
                 disabled={!employee || busy}
                 onClick={() =>
-                  update({ action: 'grant', orgId, itemId, employeeId: all ? null : employee.slice(3), hours })
+                  update(
+                    automatic && !all && canBind && canConnect
+                      ? { action: 'autoGrant', orgId, itemId, employeeId: employee.slice(3), hours }
+                      : { action: 'grant', orgId, itemId, employeeId: all ? null : employee.slice(3), hours },
+                  )
                 }
               >
                 Grant access
@@ -162,6 +176,23 @@ export function ComputerAccess({ org, itemId }: { org: Org; itemId: string }) {
               Enable a Linux desktop for an employee in Computers to grant access.
             </small>
           )}
+          {employee &&
+            !all &&
+            (!canConnect ? (
+              <small className="res-caption">Saved sign-in needs an active employee with browsing enabled.</small>
+            ) : canBind ? (
+              <label className="res-checkbox">
+                <input
+                  type="checkbox"
+                  checked={automatic}
+                  disabled={busy}
+                  onChange={(e) => setAutomatic(e.target.checked)}
+                />
+                Submit this login on approved private sign-in tasks. I’ll handle verification and return control.
+              </label>
+            ) : (
+              <small className="res-caption">Add an HTTPS website and username to enable saved sign-in.</small>
+            ))}
           {all && (
             <small className="res-caption">
               This replaces existing expiry times for the current team. New hires need a separate grant.

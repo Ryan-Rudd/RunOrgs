@@ -90,6 +90,43 @@ function renderChat() {
   return screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
 }
 
+it('shows a changing wait reason even for snapshots in the same millisecond, then clears it', () => {
+  edit((o) => {
+    o.settings.employeeDesktop = true
+  })
+  renderChat()
+  const turn = job({ desktop: { stage: 'assigned' }, status: 'queued' })
+  project(turn)
+  expect(screen.getByText('Starting')).toBeDefined()
+  project({ ...turn, queueReason: 'Waiting for memory on the host' })
+  expect(screen.getByText('Waiting for memory on the host')).toBeDefined()
+  project({ ...turn, queueReason: 'Computer paused · Choose Continue working on the desktop' })
+  expect(screen.queryByText('Waiting for memory on the host')).toBeNull()
+  expect(screen.getByText(/Computer paused/)).toBeDefined()
+  expect(screen.getByRole('button', { name: 'Open computer' })).toBeDefined()
+  const held = { ...turn, queueReason: 'Private control active · Return control when ready' }
+  project(held)
+  expect(screen.getByRole('button', { name: 'Review private session' })).toBeDefined()
+  expect(useApp.getState().ws.orgs[0].panel).toBeTruthy()
+  act(() =>
+    edit((o) => {
+      o.panel = false
+    }),
+  )
+  project(held)
+  expect(useApp.getState().ws.orgs[0].panel).toBeFalsy()
+  project({ ...turn, status: 'running', queueReason: 'Stale reason' })
+  expect(screen.queryByText(/Computer paused|Stale reason/)).toBeNull()
+  expect(screen.getByRole('button', { name: 'Watch computer' })).toBeDefined()
+})
+
+it('indicates blocked budget holds without showing tool output', () => {
+  renderChat()
+  project(job({ status: 'blocked', budgetHeld: true, summary: '{"action":"DO_NOT_SHOW"}' }))
+  expect(screen.getByText(/Budget on hold/)).toBeDefined()
+  expect(screen.getByRole('log').textContent).not.toMatch(/DO_NOT_SHOW|[{}]/)
+})
+
 it('watches the current task and shows only its confirmed steps without exposing protocol frames', async () => {
   edit((o) => {
     o.settings.employeeDesktop = true
@@ -129,11 +166,24 @@ it('watches the current task and shows only its confirmed steps without exposing
   expect(screen.queryByRole('button', { name: 'Watch computer' })).toBeNull()
 })
 
-it('takes private control from chat automatically, requires return confirmation and continues the same job', async () => {
+it.each([
+  [true, -1],
+  [false, -1],
+  [true, 0],
+  [false, 1],
+] as const)('returns private control (authorized=%s, close button=%s)', async (granted, closeIndex) => {
   edit((o) => {
     o.settings.employeeDesktop = true
   })
-  const turn = job({ status: 'waiting', desktop: { stage: 'signin' }, summary: 'Private sign-in required' })
+  const origin = 'https://login.example.invalid'
+  const computerVault = vi.fn().mockResolvedValue({ filled: granted })
+  const privateLogin = vi.fn()
+  vi.stubGlobal('desktop', { ...window.desktop, computerVault, privateLogin })
+  const turn = job({
+    status: 'waiting',
+    desktop: { stage: 'signin', loginOrigin: origin },
+    summary: 'Private sign-in required',
+  })
   project(turn)
   let status = {
     employeeId: 'lead',
@@ -173,6 +223,22 @@ it('takes private control from chat automatically, requires return confirmation 
   )
   expect((screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement).disabled).toBe(true)
   await screen.findByText(/Complete MFA manually/)
+  if (granted) {
+    await screen.findByText(/Vault submitted your login/)
+    expect(screen.queryByLabelText('Website password')).toBeNull()
+  } else {
+    await screen.findByLabelText('Website password')
+  }
+  expect(computerVault).toHaveBeenCalledExactlyOnceWith({
+    action: 'connect',
+    orgId: 'org',
+    employeeId: 'lead',
+    taskId: 'turn',
+    origin,
+    lease: 'private-lease',
+  })
+  expect(privateLogin).not.toHaveBeenCalled()
+  expect(screen.queryByText('Use Vault login')).toBeNull()
   expect(runtime).toHaveBeenCalledWith('computer', {
     orgId: 'org',
     employeeId: 'lead',
@@ -185,11 +251,24 @@ it('takes private control from chat automatically, requires return confirmation 
   expect(
     runtime.mock.calls.filter(([, d]) => d?.op === 'frame').every(([, d]) => d.lease === 'private-lease'),
   ).toBe(true)
-  fireEvent.click(screen.getByRole('button', { name: 'Return control' }))
-  const confirm = useApp.getState().confirm!
-  expect(confirm.title).toContain('private input')
-  expect(runtime.mock.calls.some(([, d]) => d?.op === 'return')).toBe(false)
-  act(() => confirm.action())
+  if (closeIndex === 1) {
+    runtime.mockRejectedValueOnce(Error('Transfer failed'))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close computer' })[1])
+    await screen.findByText(/Private action was not confirmed/)
+    expect(useApp.getState().ws.orgs[0].panel).toBe(true)
+  }
+  if (closeIndex >= 0) {
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close computer' })[Number(closeIndex)])
+    await waitFor(() => expect(useApp.getState().ws.orgs[0].panel).toBe(false))
+    expect(useApp.getState().confirm).toBeFalsy()
+    expect(runtime.mock.calls.filter(([, d]) => d?.op === 'return')).toHaveLength(closeIndex === 1 ? 2 : 1)
+  } else {
+    fireEvent.click(screen.getByRole('button', { name: 'Return control' }))
+    const confirm = useApp.getState().confirm!
+    expect(confirm.title).toContain('private input')
+    expect(runtime.mock.calls.some(([, d]) => d?.op === 'return')).toBe(false)
+    act(() => confirm.action())
+  }
   await waitFor(() =>
     expect(runtime).toHaveBeenCalledWith('computer', {
       orgId: 'org',
@@ -446,6 +525,37 @@ it('flags completed responses that still need human review without offering a re
   expect(screen.getByRole('button', { name: 'Revise instructions' })).toBeDefined()
   expect(screen.queryByRole('button', { name: /Retry task|Cancel task/ })).toBeNull()
 })
+it('waits for every nested assignment and its review before reporting completion', () => {
+  const lead = job({ status: 'completed' })
+  const child = job({
+    id: 'child',
+    taskId: 'child',
+    parentId: lead.id,
+    employeeId: 'analyst',
+    conversationId: 'other',
+    source: 'employee',
+    status: 'completed',
+  })
+  const nested = job({
+    ...child,
+    id: 'nested',
+    taskId: 'nested',
+    parentId: child.id,
+    status: 'queued',
+    queueReason: 'Employee paused',
+  })
+  project(lead, nested, child)
+  renderChat()
+  expect(screen.getByText('1 of 2 done')).toBeDefined()
+  expect(screen.getByText('Employee paused')).toBeDefined()
+  expect(screen.queryByText(/Completed by/)).toBeNull()
+  project({ ...nested, status: 'completed', needsReview: true })
+  expect(screen.queryByText(/Completed by/)).toBeNull()
+  project({ ...nested, status: 'completed', needsReview: false })
+  expect(screen.getByText('2 of 2 done')).toBeDefined()
+  expect(screen.getByText(/Completed by/)).toBeDefined()
+})
+
 it('distinguishes a delegated child from its manager and links to the parent record', () => {
   project(
     job({ status: 'completed' }),
@@ -741,4 +851,20 @@ it('lists connected models together without mixing API credentials into ChatGPT'
       orgId: 'org',
     }),
   )
+})
+
+it('keeps likely credential pastes out of saved drafts and dispatch', async () => {
+  const input = renderChat()
+  const sample = 'Sign in using synthetic-user and fixture-secret'
+  const event = fireEvent.paste(input, { clipboardData: { getData: () => sample, files: [] } })
+  expect(event).toBe(false)
+  expect(screen.getByText(/Keep credentials out of chat/)).toBeDefined()
+  expect(input.disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(input.disabled).toBe(false)
+  fireEvent.change(input, { target: { value: sample } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(input.value).toBe('')
+  expect(JSON.stringify(useApp.getState().ws)).not.toContain('fixture-secret')
+  expect(JSON.stringify(runtime.mock.calls)).not.toContain('fixture-secret')
 })

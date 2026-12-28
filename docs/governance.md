@@ -41,7 +41,7 @@ Documents start private. Write and save a new text document in **Knowledge**, re
 ## Resources and financial limits
 
 - **Integrations** checks the Hermes installation and provider configuration and previews employee access to the supported actions. External connectors, personal Hermes tools and MCP servers are disabled in the restricted profile.
-- **Vault** keeps descriptive metadata in the workspace. Metadata can appear in exports. Use the dedicated protected input for desktop secrets and check the indicated storage status. Employees cannot use these items. Payment entry and processing are unavailable in Hermes companies.
+- **Vault** keeps descriptive metadata in the workspace. Metadata can appear in exports. Use the dedicated protected input for desktop secrets and check the indicated storage status. On local employee computers, an owner can grant [manual access or site-specific saved sign-in](computers.md#reuse-a-saved-login) for a login. The credential broker submits the password during private control. Payment entry and processing are unavailable in Hermes companies.
 - **Files** displays workspace copies of employee artifacts with their originating task. Owner edits to the copy do not revise the task record. Employee grants and attaching workspace files to a live conversation are unavailable.
 - **Settings → Execution** governs daily worker attempts and concurrency. These limits do not impose a currency cap. Provider inference charges can apply. Business spending and employee provisioning of paid infrastructure are disabled. There is no payment processor, per-resource financial reservation system or consolidated billing ledger.
 

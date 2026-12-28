@@ -1,3 +1,4 @@
+import { closeComputerPanel } from './computer/closePanel'
 import { reportingTree } from './people/hierarchy'
 import { useEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent } from 'react'
 import {
@@ -554,10 +555,7 @@ export function togglePanel() {
   const o = useApp.getState().ws
   const org = o.orgs.find((i) => i.id === o.active)
   if (!org) return
-  if (org.panel && org.page === 'Chat')
-    edit((o) => {
-      o.panel = false
-    })
+  if (org.panel && org.page === 'Chat') void closeComputerPanel()
   else if (org.computerId && org.chatId)
     edit((o) => {
       o.panel = true

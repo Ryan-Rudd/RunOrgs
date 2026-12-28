@@ -454,10 +454,14 @@ function Responsibilities({ org }: { org: Org }) {
                 <p className="ob-hint">
                   {employee?.name || 'Unavailable employee'} · {cadence(s.interval)} ·{' '}
                   {!s.enabled
-                    ? 'Disabled · Recreate to use the current connection'
-                    : !s.route
-                      ? 'Waiting for the first connection'
-                      : 'Due ' + clock(s.due)}
+                    ? s.routine && s.routine.runs >= s.routine.maxRuns
+                      ? 'Run limit reached'
+                      : 'Disabled · Recreate after checking access'
+                    : s.routine?.paused
+                      ? 'Paused · Resume in Business → Automation'
+                      : !s.route
+                        ? 'Waiting for the first connection'
+                        : 'Due ' + clock(s.due)}
                 </p>
                 <small className="muted">
                   {s.missed === 'skip' ? 'Skip missed runs' : 'Run once after a missed run'}

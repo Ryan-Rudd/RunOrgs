@@ -29,6 +29,7 @@ export type SoftwareRun = (command: SoftwareCommand) => Promise<SoftwareReply>
 /** This adapter runs with the guest's identity. Each write and each input
  * must check the live control lease, even if the coordinator already checked. */
 export interface DesktopOperations {
+  blockReason?(ctx: DesktopContext): string
   isBlocked(ctx: DesktopContext): boolean
   withSoftware?<T>(
     ctx: DesktopContext,
@@ -162,6 +163,66 @@ export function proposed(text: string) {
 }
 export function reports(o: ExecutionOrg, e: Employee) {
   return o.employees.filter((r) => r.managerId === e.id && !r.archived && !r.paused && e.id !== r.id)
+}
+
+// Preserve the owner's per-person wording where a sentence names one
+// unambiguous recipient. This is planning context only. The model must still
+// propose the handoff, and the coordinator validates every recipient.
+function explicitParallelBrief(text: string, people: Employee[], available: string[][]) {
+  if (!/\b(?:in parallel|independently|simultaneously)\b/i.test(text)) return
+  const clauses = []
+  for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
+    const part = sentence.match(/^\s*(?:have|ask|tell|let)\s+([\p{L}\p{N}]+)\s+(?:to\s+)?(.+)$/iu)
+    if (!part || /^(?:and|or|&|with|work in parallel|work independently)\b/i.test(part[2])) continue
+    const indexes = people.flatMap((person, index) =>
+      person.name.trim().split(/\s+/)[0].toLowerCase() === part[1].toLowerCase() ? [String(index + 1)] : [],
+    )
+    if (indexes.length !== 1 || !available.some(([index]) => index === indexes[0])) return
+    clauses.push({ employee: indexes[0], instructions: part[2] })
+  }
+  if (clauses.length < 2 || clauses.length > 5 || new Set(clauses.map((c) => c.employee)).size !== clauses.length)
+    return
+  return JSON.stringify({ action: 'delegate', ...clauses[0], parallel: clauses.slice(1) })
+}
+
+/** A manager explicitly asked to coordinate multiple computers needs a planning
+ * turn before the normal browser/calculator shortcuts can run. Only examine an
+ * owner's initial message. Never route from a page or a report's output. */
+export function desktopTeamPlan(o: ExecutionOrg, e: Employee, j: LiveJob) {
+  if (j.source !== 'owner' || j.desktop?.stage !== 'assigned') return
+  const text = j.text.replace(/https?:\/\/\S+/gi, '')
+  if (/\b(?:do not delegate|don['’]t delegate|no delegation|work alone)\b/i.test(text)) return
+  const people = reports(o, e)
+  const words = new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu))
+  const named = new Set(
+    people.map((p) => p.name.trim().toLowerCase().split(/\s+/)[0]).filter((name) => words.has(name)),
+  )
+  if (
+    !/\b(?:(?:delegate|assign) (?:this|to|these)|(?:have|ask|let) (?:your team|both employees|your direct reports))\b/i.test(
+      text,
+    ) &&
+    !(
+      named.size >= 2 &&
+      /\b(?:have|ask|assign|delegate|in parallel|independently|simultaneously|on their (?:own )?computers)\b/i.test(
+        text,
+      )
+    )
+  )
+    return
+  operationRules(o, e, 'delegate')
+  const available = people.flatMap((person, index) =>
+    desktopEnabled(o, person) ? [[String(index + 1), person.name, person.role]] : [],
+  )
+  if (!available.length) throw Error('No direct report has an enabled computer for this assignment.')
+  const split = explicitParallelBrief(j.text, people, available)
+  const instructions = [
+    'Coordinate work on separate employee computers. Available direct reports [number,name,role]: ' +
+      JSON.stringify(available),
+    'Return ONE flat JSON object. Set "action" to "delegate", "employee" to the first report number as a string, "instructions" to the first complete assignment. Set "parallel" to an array of additional objects with only "employee" and "instructions" fields.',
+    'Use only the requested available employees. Omit parallel for one assignment. Use then instead of parallel for a dependent spreadsheet handoff requiring owner review. If a requested employee is unavailable, explain the gap without performing any action.',
+    'Each employee sees only their own instructions. Preserve exact requested app names, calculations, public URLs, expected results and owner constraints. Never include secrets, account data or private context. Never promise completion.',
+  ].join('\n')
+  return { instructions, split }
 }
 export function resolveReport(o: ExecutionOrg, e: Employee, ref: string) {
   const people = reports(o, e)
@@ -383,7 +444,7 @@ export function instructions(o: ExecutionOrg, e: Employee, j: LiveJob, hasDeskto
     ...(list.length
       ? [
           'Direct reports [number,name,role]: ' + JSON.stringify(list),
-          'To delegate: {"action":"delegate","employee":"1","instructions":"task"}. Optional second dependent assignment: add "then":{"employee":"2","instructions":"task using first result"} to the object. For independent non-desktop work instead add "parallel":[{"employee":"2","instructions":"another task"}] using up to four more distinct direct reports.',
+          'To delegate: {"action":"delegate","employee":"1","instructions":"task"}. Optional second dependent assignment: add "then":{"employee":"2","instructions":"task using first result"} to the object. For independent work instead add "parallel":[{"employee":"2","instructions":"another task"}] using up to four more distinct direct reports. Each works on a separate private computer. Never pass credentials or private account content in instructions.',
         ]
       : []),
     ...(guest

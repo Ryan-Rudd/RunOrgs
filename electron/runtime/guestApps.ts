@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { z } from 'zod'
+import { verifyArtifact, verifyNamedArtifact } from './guestAppsVerify'
 
 const documentApp = z.enum(['writer', 'calc'])
 const literal = (max: number) =>
@@ -19,6 +20,14 @@ export const guestAppAction = z
     z.strictObject({
       app: z.literal('calc'),
       op: z.literal('write'),
+      checkTotal: z
+        .strictObject({
+          column: z.int().min(1).max(20),
+          firstRow: z.int().min(1).max(200),
+          lastRow: z.int().min(1).max(200),
+          totalRow: z.int().min(1).max(200),
+        })
+        .optional(),
       rows: z
         .array(z.array(literal(256)).min(1).max(20))
         .min(1)
@@ -48,6 +57,11 @@ export const guestAppAction = z
     }),
   ])
   .refine((a) => a.op !== 'calculate' || a.operator !== '/' || a.right !== 0)
+  .refine((a) => {
+    if (a.app !== 'calc' || a.op !== 'write' || !a.checkTotal) return true
+    const { firstRow, lastRow, totalRow, column } = a.checkTotal
+    return firstRow <= lastRow && lastRow < totalRow && totalRow <= a.rows.length && column <= a.rows[0].length
+  })
 export type GuestAppAction = z.infer<typeof guestAppAction>
 export type GuestAppResult = {
   app: GuestAppAction['app']
@@ -80,7 +94,7 @@ const replySchema = z.strictObject({
     .optional(),
 })
 type Scratch = z.infer<typeof scratchSchema>
-const owners = new Map<string, Scratch>()
+const owners = new Map<string, { stamp: Scratch; content: string }>()
 const active = new Map<string, { container: string; revoked: boolean }>()
 // A human takeover must retire every scratch capability, even if the human
 // has only begun editing a formula bar and Office still reports a clean file.
@@ -109,11 +123,20 @@ export async function guestApp(
     throw Error('Invalid application session.')
   const checked = guestAppAction.safeParse(action)
   if (!checked.success) throw Error('Choose a supported application action and bounded literal data.')
-  const q = checked.data
-  const app = q.app
+  const requested = checked.data
+  const app = requested.app
   const scope = JSON.stringify([host, container])
   const key = JSON.stringify([host, container, taskId, app])
-  const owner = owners.get(key)
+  const existing = owners.get(key)
+  const owner = existing?.stamp
+  // A planner retry of the current version must verify that same file. Preserve
+  // previous drafts when content changes. Never reuse a revoked capability.
+  const content =
+    requested.op === 'write' ? createHash('sha256').update(JSON.stringify(requested)).digest('hex') : ''
+  const q =
+    content && content === existing?.content && requested.op === 'write'
+      ? ({ app: requested.app, op: 'verify' } as const)
+      : requested
   if (q.op !== 'write' && q.op !== 'calculate' && !owner) throw Error('Create this task’s scratch document first.')
   if (
     q.op === 'select' &&
@@ -159,7 +182,7 @@ export async function guestApp(
       const [height, width] = q.app === 'calc' ? [q.rows.length, q.rows[0].length] : [q.text.split('\n').length, 1]
       if (stamp.height !== height || stamp.width !== width) throw Error(unavailable)
       if (owners.size >= 1024) owners.delete(owners.keys().next().value!)
-      owners.set(key, stamp)
+      owners.set(key, { stamp, content })
     } else if (!owner || JSON.stringify(stamp) !== JSON.stringify(owner)) throw Error(unavailable)
     const path = 'Documents/Task-' + id + (app === 'writer' ? '.odt' : '.ods')
     const label = app === 'writer' ? 'Writer' : 'Calc'
@@ -169,14 +192,37 @@ export async function guestApp(
         : 'row ' + position + (q.op === 'select' && q.app === 'calc' ? ', column ' + q.column : '')
     const summary =
       q.op === 'write'
-        ? label + ' saved and verified ' + stamp.height + (app === 'writer' ? ' lines.' : ' rows.')
+        ? label +
+          ' saved, reopened and verified ' +
+          stamp.height +
+          (app === 'writer' ? ' lines.' : ' rows.') +
+          (q.app === 'calc' && q.checkTotal ? ' Total checked.' : '')
         : q.op === 'verify'
-          ? label + ' verified the saved scratch file.'
+          ? label + ' reopened and verified the saved scratch file.'
           : label + ' selected ' + point + '.'
     return { ...common, app, path, summary, position }
   } finally {
     active.delete(scope)
   }
+}
+
+export async function checkNamedArtifact(
+  docker: string,
+  host: string,
+  container: string,
+  q: Record<string, unknown>,
+  authorize: () => void,
+) {
+  if (!/^unix:\/\/\/[^\r\n\0]+$/.test(host) || !/^runorgs-[a-z0-9-]{1,90}$/.test(container))
+    throw Error('Invalid application session.')
+  authorize()
+  try {
+    const reply = await execute(docker, host, container, JSON.stringify(q), authorize, verifyNamedArtifact)
+    if (!z.strictObject({ verified: z.literal(true) }).safeParse(reply).success) throw Error(unavailable)
+  } catch {
+    throw Error('The file was saved but could not be verified. Inspect it in Documents before retrying.')
+  }
+  authorize()
 }
 
 function execute(
@@ -185,11 +231,12 @@ function execute(
   container: string,
   input: string,
   authorize: () => void,
+  program = bridge,
 ): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const child = spawn(
       docker,
-      ['--host', host, 'exec', '-i', '--user', '1000:1000', container, 'python3', '-I', '-u', '-c', bridge],
+      ['--host', host, 'exec', '-i', '--user', '1000:1000', container, 'python3', '-I', '-u', '-c', program],
       {
         stdio: ['pipe', 'pipe', 'ignore'],
         shell: false,
@@ -365,6 +412,7 @@ if app=="calculator":
 
 sys.path.insert(0,"/opt/runorgs")
 import office,uno
+${verifyArtifact}
 from com.sun.star.connection import NoConnectException
 sheet=app=="calc"
 name="Documents/Task-"+tag+(".ods" if sheet else ".odt")
@@ -373,12 +421,7 @@ path=office._location(name,op=="write")
 url=uno.systemPathToFileUrl(str(path))
 pipe="pipe,name=runorgs_"+tag.replace("-","")+";urp;StarOffice.ComponentContext"
 def digest():
-    target=office._location(name,False)
-    fd=os.open(target,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
-    with os.fdopen(fd,"rb") as stream:
-        stat=os.fstat(stream.fileno())
-        require(stat.st_nlink==1 and stat.st_size<4194304)
-        return hashlib.sha256(stream.read()).hexdigest()
+    return hashlib.sha256(artifact_bytes(name)).hexdigest()
 def connect():
     ctx=uno.getComponentContext()
     resolver=ctx.ServiceManager.createInstanceWithContext("com.sun.star.bridge.UnoUrlResolver",ctx)
@@ -397,6 +440,8 @@ def connect():
     raise ValueError("Task session expired")
 with office._office_lock():
     if owner:require(digest()==owner["digest"])
+    if not owner and sheet and q.get("checkTotal"):
+        checked_total(q["rows"],q["checkTotal"])
     desk=connect()
     if not owner:
         doc=office._load(desk,"private:factory/"+("scalc" if sheet else "swriter"))
@@ -442,6 +487,10 @@ with office._office_lock():
         head=doc.Text.createTextCursorByRange(cursor.Start)
         head.gotoStart(True)
         at=head.String.count("\n")
+    if op in ("write","verify"):
+        expected=table.getCellRangeByPosition(0,0,w-1,h-1).getDataArray() if sheet else content
+        reopen_artifact(desk,name,expected,sheet,owner["digest"],q.get("checkTotal"))
+        safe_doc()
     if op=="select":at=(q["row"] if sheet else q["line"])-1
     if op=="scroll":
         delta=(15 if sheet else 20)*(1 if q["direction"]=="down" else -1)

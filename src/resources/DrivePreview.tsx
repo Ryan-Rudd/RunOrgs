@@ -37,8 +37,13 @@ export function DrivePreview({
     }
   }, [content, name])
   const src = preview?.content || ''
+  const label = /^Task-[a-f0-9-]{36}\.od[st]$/i.test(name)
+    ? name.endsWith('.ods')
+      ? 'Calc spreadsheet'
+      : 'Writer document'
+    : name
   return (
-    <Dialog title={name} width={preview?.sheets ? 1060 : 760} onClose={onClose}>
+    <Dialog title={label} width={preview?.sheets ? 1060 : 760} onClose={onClose}>
       <div className="stack">
         {error ? (
           <p className="res-error" role="alert">

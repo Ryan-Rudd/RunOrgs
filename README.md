@@ -84,6 +84,26 @@ npm run workstation:build -- runorgs runorgs-development alpine
 npm run workstation:verify -- runorgs runorgs-development alpine
 ```
 
+### Give an employee a task and come back to the result
+
+In a live company, turn on **Computers → Linux desktops → Allow Hermes desktop actions**. Open the employee’s chat, click **Supervised** beside the model and choose **Independent**. Leave the viewer closed if you like. Keep the execution host running and awake.
+
+> Visit https://example.org/ in Firefox on your computer. Write the page title and the first sentence from the page in a new Writer document. Leave the document open.
+
+Open the result directly from chat. RunOrgs checks the saved document by reopening a read-only copy. Independent mode lets eligible employees browse public sites and create new local drafts without asking at every step. Existing approval rules still apply. Private data, account access, screenshots and external actions have separate controls.
+
+| Choose once in chat | Open the verified result |
+| --- | --- |
+| [![Work style menu in James’s chat](docs/media/independent-style.png)](docs/media/independent-style.png) | [![Verified Writer document opened from chat](docs/media/independent-document.png)](docs/media/independent-document.png) |
+
+- **For the team**, set the company default under **Computer approvals**. To use two computers, name the employees and their separate assignments in a message to their manager. Each employee gets a separate task. If one has to wait, chat explains why.
+- **For repeat work**, choose **Save as routine** after an eligible success. Check the procedure in **Business → Automation**, test it and approve the schedule. Set a time zone, a run limit and a budget in model turns. Pause the routine to prevent future launches.
+- **For access**, choose **Supervised** to review public browsing and new drafts. **Independent** leaves required reviews and blocked operations in place. Existing workspaces keep their settings until you change them.
+
+[![Two employees reporting independently verified results from separate computers](docs/media/independent-team.png)](docs/media/independent-team.png)
+
+[What ran in the packaged app, how to repeat it and current limits](docs/implementation/INDEPENDENT.md)
+
 ### Automatic website access
 
 Ask an employee to open a site. During an approved browser task, Firefox can load scripts, images and styles from other public HTTPS hosts automatically. You can choose **Always ask**, **Automatic** or **Blocked** for public browsing in **Computer approvals**. Private sign-in still requires approval.
@@ -102,7 +122,7 @@ In a live company, open **Computers → Linux desktops** and enable **Allow Herm
 
 > Go to Wikipedia on your computer, search for “Boca Raton, Florida,” open the article and click the History section. Tell me the year the city was incorporated. Leave the browser open there so I can check.
 
-Review **Browse in Firefox** and the listed sites before choosing **Allow once**. You can watch the search and inspect the source on the employee’s desktop. The configured model receives selected page text. Search terms also go to the website, so keep them public.
+In **Supervised** mode, review **Browse in Firefox** and the listed sites before choosing **Allow once**. You can watch the search and inspect the source on the employee’s desktop. The configured model receives selected page text. Search terms also go to the website, so keep them public.
 
 | [James’s Firefox window](docs/media/employee-firefox-history.png) | [His answer in chat](docs/media/employee-wikipedia-reply.png) |
 | --- | --- |
@@ -120,17 +140,25 @@ For a task without web access, ask the employee to calculate `37 × 23` in Calcu
 
 When an employee requests an app screenshot, check the preview and the model provider. **Share this screenshot** sends only that image. **Continue without screenshot** lets the employee use text alone. Login screens and private takeover stay out of screenshot sharing.
 
+### Take over and hand work back
+
+Open **Watch computer → Take control** to step in. Finish your edits, save your work and close any sensitive screens. **Close the computer panel** with the × or the monitor button in chat. RunOrgs returns control and the employee can continue the same task without a new message. If the handback fails, the panel stays open so you can retry.
+
+If chat says **Waiting for you to return control**, choose **Review private session**. Take control if needed, then close the panel. If another window has control, finish there. Losing the connection or quitting the app can leave the computer paused.
+
 ### Sign in privately from chat
 
 1. Ask the employee to open the login page and approve the address. The active chat opens private control automatically. If you switched away, choose **Take control privately**.
 2. Check the site in Firefox. For a supported single-page login, enter your credentials in the private **Sign in** form beside chat. RunOrgs submits them once to the approved HTTPS site. **Keep passwords and codes out of chat messages.** Complete MFA, redirects or multi-page logins directly in Firefox.
-3. Close sensitive screens and choose **Return control**. The original task resumes. If the employee needs to read the page, review **Allow signed-in text** separately. This can share account information with the configured model.
+3. Close sensitive screens, then close the panel to hand back control. To keep watching, choose **Return control** and confirm. If the employee needs to read the page, review **Allow signed-in text** separately. Eligible single-site tasks also offer **Return and share page text**. Confirm the active account and model destination before allowing private page content to go to that model for this task.
+
+To avoid retyping a password, open **Vault → Logins → Computer access**. Grant one employee access to a specific login for a limited period. The optional automatic submission applies once per approved private sign-in task on a matching form. Check the account and finish any verification before closing the panel. [Review or revoke saved login access](docs/computers.md#reuse-a-saved-login).
 
 | Private controls in chat | Permission to read after handoff |
 | --- | --- |
 | [![Empty private sign-in fields during the Example Domain test](docs/media/employee-private-sign-in.png)](docs/media/employee-private-sign-in.png) | [![Separate approval for reading page text after control returns](docs/media/employee-return-control.png)](docs/media/employee-return-control.png) |
 
-The screenshots show a disposable company using Example Domain with empty fields. [Review the sign-in safeguards and limitations](docs/computers.md#sign-in-and-return-control).
+In this packaged Mac test, closing the panel handed the same task back to James. After separate approval, Hermes read the Example Domain heading and the desktop returned to offline mode. The fields stayed empty throughout the test. [Review the sign-in safeguards and limitations](docs/computers.md#sign-in-and-return-control).
 
 <details>
 <summary>See hiring, desktop control, applications and resource management in the native app</summary>
@@ -241,6 +269,8 @@ The activity log shows Robin’s approved read, the file it produced and Sam’s
 </details>
 
 ## Run work in the background
+
+Different employees can work at the same time. RunOrgs defaults to four simultaneous workers on hosts with at least 16 GiB of memory and two on smaller hosts. Existing limits still apply. Each employee handles one active assignment at a time so tasks cannot compete for the same keyboard and mouse. If a computer stays paused after private control disconnects, open it and choose **Continue working** when you’re ready.
 
 In **Settings → Execution**, set the number of simultaneous workers, cap daily attempts, schedule responsibilities or pause an organization. Here, all three identities are available, the worker is idle and the draft is waiting for a human decision.
 

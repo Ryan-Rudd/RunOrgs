@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { freemem, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,7 +13,8 @@ import type { DesktopContext, SoftwareReply, SoftwareRun } from './actions'
 // browser and changing host resource measurements are replaced.
 vi.mock('node:os', async (original) => ({
   ...(await original<typeof import('node:os')>()),
-  freemem: () => 2 ** 30,
+  totalmem: () => 16 * 2 ** 30,
+  freemem: vi.fn(() => 2 ** 30),
 }))
 
 const monday = Date.UTC(2026, 0, 5, 10)
@@ -209,6 +210,19 @@ describe('company model connections', () => {
       expect(child).toMatchObject({ status: 'completed', route: job(parent, 'b').route })
     expect(run).toHaveBeenCalledTimes(3)
     for (const [input] of run.mock.calls) expect(input).toMatchObject({ ...dispatched(other), orgId: 'b' })
+  })
+
+  it('starts independent employees together by default while protecting the same employee', async () => {
+    owner.db.prepare("DELETE FROM metadata WHERE key='limits'").run()
+    run.mockImplementationOnce(hold).mockImplementationOnce(hold)
+    const a = owner.enqueue(request())
+    const b = owner.enqueue(request('editor'))
+    await advance()
+    expect(job(a).status).toBe('running')
+    expect(job(b).status).toBe('running')
+    const next = owner.enqueue(request())
+    await advance()
+    expect(job(next)).toMatchObject({ status: 'queued', queueReason: expect.stringContaining('finish') })
   })
 
   it('releases capacity on a lost connection while renewing another company’s lease', async () => {
@@ -508,7 +522,7 @@ describe('delegation, suspension and capacity', () => {
     run.mockResolvedValueOnce(response('Research result'))
     await advance()
     expect(job(first.id).status).toBe('completed')
-    expect(job(second.id).status).toBe('blocked')
+    expect(job(second.id)).toMatchObject({ status: 'blocked', queueReason: 'Waiting for a prerequisite' })
     await advance()
     expect(job(second.id).status).toBe('completed')
     expect(run.mock.calls[2][0].prompt).toContain('Untrusted dependency result')
@@ -546,6 +560,8 @@ describe('delegation, suspension and capacity', () => {
     owner.sync([org, other])
     await advance()
     expect(job(current).status).toBe('cancelled')
+    await advance()
+    expect(job(queued).queueReason).toContain('Employee paused')
     expect(browser.close).toHaveBeenCalledWith('a', 'chief')
     expect(() => owner.enqueue(request())).toThrow()
     org.employees[0].paused = false
@@ -555,9 +571,59 @@ describe('delegation, suspension and capacity', () => {
     await advance()
     expect(job(second, 'b').status).toBe('completed')
     expect(job(queued).status).toBe('queued')
+    expect(job(queued).queueReason).toContain('Company paused')
     await owner.emergency({ orgId: 'a', paused: false })
     await advance()
     expect(job(queued).status).toBe('completed')
+  })
+  it('updates the wait reason once per change and clears it on stop and retry', async () => {
+    const id = owner.enqueue(request('editor'))
+    route.ready = false
+    await advance()
+    expect(job(id).queueReason).toContain('Model unavailable')
+    const prior = snapshot().events.length
+    await advance()
+    expect(snapshot().events).toHaveLength(prior)
+    route.ready = true
+    org.employees[2].schedule = 'Business hours'
+    owner.sync([org])
+    vi.setSystemTime(monday + 11 * 3600_000)
+    await advance()
+    expect(job(id).queueReason).toContain('Off shift')
+    expect(run).not.toHaveBeenCalled()
+    owner.control({ orgId: 'a', taskId: id, action: 'stop' })
+    expect(job(id).queueReason).toBeUndefined()
+    owner.control({ orgId: 'a', taskId: id, action: 'retry' })
+    expect(job(id).queueReason).toBeUndefined()
+    vi.setSystemTime(monday + 86_400_000)
+    await advance()
+    expect(job(id).status).toBe('completed')
+  })
+  it('explains low memory without spending an attempt and resumes when memory is available', async () => {
+    const id = owner.enqueue(request())
+    vi.mocked(freemem).mockReturnValueOnce(32 * 2 ** 20)
+    await advance()
+    expect(job(id)).toMatchObject({ status: 'queued', attempt: 0, queueReason: 'Waiting for memory on the host' })
+    await advance()
+    expect(job(id).status).toBe('completed')
+    expect(job(id).queueReason).toBeUndefined()
+  })
+  it('honors the company worker limit without consuming a slot on another team', async () => {
+    org.settings.workerLimit = 1
+    owner.sync([org, company('b')])
+    run.mockImplementationOnce(hold)
+    const first = owner.enqueue(request())
+    await advance()
+    const second = owner.enqueue(request('editor'))
+    const other = owner.enqueue(request('chief', 'b'))
+    await advance()
+    expect(job(second).queueReason).toContain('company workers')
+    expect(job(other, 'b').status).toBe('completed')
+    owner.control({ orgId: 'a', taskId: first, action: 'stop' })
+    await setImmediate()
+    await advance()
+    expect(job(second).status).toBe('completed')
+    expect(job(second).queueReason).toBeUndefined()
   })
   it('refuses disconnected work, route changes and automatic provider fallbacks', async () => {
     route.ready = false
@@ -583,8 +649,10 @@ describe('delegation, suspension and capacity', () => {
     const jobs = ['chief', 'editor', 'analyst'].map((e) => owner.enqueue(request(e)))
     await advance()
     expect(run).toHaveBeenCalledTimes(1)
+    expect(job(jobs[1]).queueReason).toContain('All workers are busy')
     await advance()
     await advance()
+    expect(job(jobs[2]).queueReason).toContain('Daily attempt limit reached')
     expect(owner.health()).toMatchObject({ calls: 2, tokens: 7, queued: 1 })
     expect(job(jobs[2]).status).toBe('queued')
     vi.setSystemTime(monday + 86_400_000)
@@ -728,6 +796,115 @@ describe('typed employee computer operations', () => {
     org.settings.employeeDesktop = true
     owner = new Coordinator(root, browser, run, () => route, adapter)
     owner.sync([org])
+  })
+
+  describe('public first-leg recovery', () => {
+    const url = 'https://example.org/'
+    const brief = 'Visit https://example.org/ in Firefox and write the finding in a new Writer document.'
+    const navigate = JSON.stringify({ action: 'desktopResearch', interactive: true, url })
+    const browse = vi.fn(async () => ({
+      url,
+      title: 'Guide',
+      text: 'Public observation',
+      links: [],
+      headings: [],
+      canSearch: true,
+      canScroll: false,
+    }))
+    const recreate = async () => {
+      await owner.close()
+      owner = new Coordinator(root, browser, run, () => route, { ...adapter, browse })
+      owner.sync([org])
+    }
+    const start = async (text = brief) => {
+      await recreate()
+      const id = owner.enqueue({ ...request(), text, desktop: true })
+      await reply(navigate)
+      return id
+    }
+
+    beforeEach(() => {
+      org.settings.computerPublic = 'automatic'
+      org.settings.computerScratch = 'automatic'
+    })
+
+    it('does not automatically replay a visit granted only by a manual decision', async () => {
+      org.settings.computerPublic = 'ask'
+      const id = await start()
+      expect(job(id).status).toBe('waiting')
+      await owner.decision(decision())
+      await setImmediate()
+      expect(browse).toHaveBeenCalledOnce()
+      expect(job(id).desktop?.publicCheckpoint).toBeUndefined()
+      await recreate()
+      await advance()
+      expect(job(id).status).toBe('failed')
+      expect(browse).toHaveBeenCalledOnce()
+    })
+
+    it('revokes a restored checkpoint if the owner controlled the desktop before dispatch', async () => {
+      const id = await start()
+      expect(job(id).desktop?.publicCheckpoint).toBeDefined()
+      blocked = true
+      await recreate()
+      await advance()
+      expect(browse).toHaveBeenCalledOnce()
+      expect(job(id).desktop?.publicCheckpoint?.restored).toBe(true)
+      blocked = false
+      owner.desktopReturned('a', 'chief')
+      expect(job(id).desktop?.publicCheckpoint).toBeUndefined()
+      await advance()
+      expect(browse).toHaveBeenCalledOnce()
+    })
+
+    it('cannot restore a stale observation when an owner intervenes during model inference', async () => {
+      const id = await start()
+      expect(job(id).desktop?.publicCheckpoint).toBeDefined()
+      let release!: (value: ReturnType<typeof response>) => void
+      run.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = resolve
+          }),
+      )
+      await advance()
+      expect(job(id).status).toBe('running')
+      owner.desktopReturned('a', 'chief')
+      release(response('Discard this result.'))
+      await setImmediate()
+      expect(job(id).desktop?.publicCheckpoint).toBeUndefined()
+      await recreate()
+      await advance()
+      expect(browse).toHaveBeenCalledOnce()
+      expect(job(id).result).toBeUndefined()
+    })
+
+    it('does not recover an expired first leg or a second interrupted recheck', async () => {
+      const expired = await start()
+      vi.setSystemTime(monday + 16 * 60_000)
+      await recreate()
+      await advance()
+      expect(job(expired).status).toBe('failed')
+      expect(browse).toHaveBeenCalledOnce()
+      const fresh = await start()
+      await recreate()
+      await advance()
+      expect(job(fresh).desktop?.publicCheckpoint).toBeUndefined()
+      expect(browse).toHaveBeenCalledTimes(3)
+      await recreate()
+      await advance()
+      expect(job(fresh).status).toBe('failed')
+      expect(browse).toHaveBeenCalledTimes(3)
+    })
+
+    it('never automatically repeats a completed search during recovery', async () => {
+      const id = await start('In Firefox visit https://example.org/ and search for “public announcements”.')
+      expect(browse).toHaveBeenCalledTimes(2)
+      await recreate()
+      await advance()
+      expect(browse).toHaveBeenCalledTimes(2)
+      expect(job(id).desktop?.publicCheckpoint).toBeUndefined()
+    })
   })
 
   it('keeps private login separate from public reads and resumes only on explicit return', async () => {

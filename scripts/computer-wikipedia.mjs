@@ -13,6 +13,7 @@ import {
   digest,
   guestScreen,
   identifyDesktop,
+  inspectDocument,
   verifyStopped,
 } from './computer-acceptance-observe.mjs'
 
@@ -21,23 +22,28 @@ const checkout = process.env.RUNORGS_TEST_HERMES
 const executablePath = process.env.RUNORGS_TEST_APP
 const model = process.env.RUNORGS_TEST_MODEL || 'qwen3:4b-instruct'
 const vision = process.argv[2] === '--review-calculator'
+const independent = process.env.RUNORGS_TEST_INDEPENDENT === '1'
+if (independent && vision) throw Error('Image review needs explicit supervision')
 const calculator = vision || process.argv[2] === '--approve-calculator'
-const scenario = calculator ? 'calculator' : 'wikipedia'
+const draft = independent && process.argv[2] === '--approve-example-draft'
+const scenario = draft ? 'public-draft' : calculator ? 'calculator' : 'wikipedia'
 if (
   !checkout ||
   !/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(endpoint || '') ||
   !/^[\w./:-]+$/.test(model) ||
   /cloud|\/\//i.test(model) ||
   process.argv.length !== 3 ||
-  (!calculator && process.argv[2] !== '--approve-wikipedia')
+  (!draft && !calculator && process.argv[2] !== '--approve-wikipedia')
 )
   throw Error(
     'Set RUNORGS_TEST_HERMES, a loopback RUNORGS_TEST_OLLAMA and either --approve-wikipedia or --approve-calculator.',
   )
 
-const prompt = calculator
-  ? 'Open Calculator on your computer, calculate 37 * 23, and tell me the result. Leave Calculator open so I can verify it.'
-  : 'Go to Wikipedia on your computer, search for “Boca Raton, Florida,” open the article, click on the History section, and tell me the year the city was incorporated. Leave the browser open on that section so I can verify it.'
+const prompt = draft
+  ? 'Visit https://example.org/ in Firefox on your computer. Write the page title and the first sentence from the page in a new Writer document. Leave the document open.'
+  : calculator
+    ? 'Open Calculator on your computer, calculate 37 * 23, and tell me the result. Leave Calculator open so I can verify it.'
+    : 'Go to Wikipedia on your computer, search for “Boca Raton, Florida,” open the article, click on the History section, and tell me the year the city was incorporated. Leave the browser open on that section so I can verify it.'
 const workspace = acceptanceCompany()
 const org = workspace.orgs[0]
 const orgId = org.id
@@ -46,7 +52,7 @@ assert.equal(james.id, 'james')
 org.objective = 'Support the owner with general business operations.'
 manager.profile.responsibilities = 'Coordinate the team.'
 james.profile.responsibilities = 'Answer the owner’s questions and help with everyday research.'
-james.profile.desktopPreset = 'micro'
+if (!draft) james.profile.desktopPreset = 'micro'
 org.employees = [manager, james]
 org.conversations = org.conversations.filter((c) =>
   c.members.every((id) => org.employees.some((e) => e.id === id)),
@@ -103,7 +109,7 @@ async function waitFor(label, read, timeout = 240000) {
   throw Error('Timed out waiting for ' + label)
 }
 async function capture(label, bytes) {
-  const image = bytes ?? (await page.screenshot({ animations: 'disabled', timeout: 60000 }))
+  const image = bytes ?? (await page.screenshot({ scale: 'css', animations: 'disabled', timeout: 60000 }))
   const file = label + '.png'
   await writeFile(join(out, file), image, { mode: 0o600 })
   evidence.screens.push({ ms: Date.now() - started, file, sha256: digest(image) })
@@ -179,13 +185,14 @@ function validateRequest(review, job) {
 function verifyActions(state, job) {
   const log = state.events.filter((e) => e.taskId === job.id && e.orgId === orgId)
   const approved = log.find((e) => e.type === 'Decision')
-  assert(approved, 'No recorded owner decision')
+  if (independent) assert(!approved && !state.reviews.length, 'Unexpected approval')
+  else assert(approved, 'No recorded owner decision')
   // The Calculator driver compares pixels after entering the actual operation
   // with a reference rendering before producing this verified event.
   const observed = calculator
     ? /Calculator verified\s*37\s*\*\s*23\s*=\s*851\b/i
     : /Opened section [“"']?History\b/i
-  const step = log.find((e) => e.type === 'Computer' && e.seq > approved.seq && observed.test(e.detail))
+  const step = log.find((e) => e.type === 'Computer' && e.seq > (approved?.seq ?? 0) && observed.test(e.detail))
   assert(step, calculator ? 'Missing verified Calculator operation' : 'Missing approved visit to History')
   assert(
     log.some((e) => e.seq > step.seq && e.type === 'Runtime' && /initialized/i.test(e.detail)),
@@ -193,7 +200,7 @@ function verifyActions(state, job) {
   )
   if (calculator) return
   const actions = log
-    .filter((e) => e.type === 'Computer' && e.seq > approved.seq)
+    .filter((e) => e.type === 'Computer' && e.seq > (approved?.seq ?? 0))
     .map((e) => e.detail)
     .join('\n')
   assert.match(actions, /Opened (?:https:\/\/)?(?:www|en)\.wikipedia\.org/i)
@@ -214,7 +221,9 @@ async function checkProfile() {
   evidence.packaged = info.packaged
 }
 async function run() {
-  const target = executablePath ? { executablePath, args: ['--user-data-dir=' + root] } : { args: ['.'] }
+  const target = executablePath
+    ? { executablePath, args: ['--user-data-dir=' + root, '--use-mock-keychain'] }
+    : { args: ['.'] }
   app = await _electron.launch({ ...target, env, timeout: 60000 })
   page = await app.firstWindow({ timeout: 45000 })
   page.setDefaultTimeout(20000)
@@ -235,21 +244,33 @@ async function run() {
   assert.equal(initial.network.employee, undefined)
   assert.match(initial.container, /^runorgs-[0-9a-f]{32}$/)
   home = initial.container
+  if (independent) {
+    await button('Work style · Supervised').click()
+    await capture('00-work-style')
+    await page.getByRole('button', { name: /^Independent\b/ }).click()
+    await button('Work style · Independent').waitFor()
+    await page.reload()
+    await button('Work style · Independent').waitFor()
+    evidence.workStyle = 'independent'
+  }
   await message.fill(prompt)
   await button('Send message').click()
-  const review = await waitFor('interactive approval', async () => {
-    const { jobs, reviews } = await progress()
-    if (jobs[0]?.status === 'completed') throw Error('Completed without approval')
-    if (!reviews.length) return
-    validateRequest(reviews[0], jobs[0])
-    return reviews[0]
-  })
-  const panel = page.locator('.work-review').filter({ hasText: review.data.body })
-  const allow = panel.getByRole('button', { name: 'Allow once', exact: true })
-  await expect(allow).toBeEnabled({ timeout: 15000 })
-  for (const host of evidence.approval.hosts) await expect(panel).toContainText(host)
-  await capture('01-approval')
-  await allow.click()
+  let review
+  if (!independent) {
+    review = await waitFor('interactive approval', async () => {
+      const { jobs, reviews } = await progress()
+      if (jobs[0]?.status === 'completed') throw Error('Completed without approval')
+      if (!reviews.length) return
+      validateRequest(reviews[0], jobs[0])
+      return reviews[0]
+    })
+    const panel = page.locator('.work-review').filter({ hasText: review.data.body })
+    const allow = panel.getByRole('button', { name: 'Allow once', exact: true })
+    await expect(allow).toBeEnabled({ timeout: 15000 })
+    for (const host of evidence.approval.hosts) await expect(panel).toContainText(host)
+    await capture('01-approval')
+    await allow.click()
+  }
   if (vision) {
     const frame = await waitFor('separate image review', async () => {
       const { jobs, reviews } = await progress()
@@ -287,6 +308,10 @@ async function run() {
     'James to complete the approved assignment',
     async () => {
       const snapshot = await progress()
+      if (independent) {
+        assert.equal(snapshot.reviews.length, 0, 'Unexpected interruption')
+        return snapshot.jobs[0]?.status === 'completed' ? snapshot : undefined
+      }
       const decision = snapshot.reviews.find((r) => r.id === review.id)
       assert.equal(decision.id, review.id)
       assert(['Pending', 'Approved'].includes(decision.status), 'The requested approval was not granted')
@@ -298,9 +323,12 @@ async function run() {
     360000,
   )
   const [job] = state.jobs
-  evidence.approval.status = state.reviews.find((r) => r.id === review.id).status
-  assert.equal(evidence.approval.status, 'Approved')
-  assert.equal(job.desktop?.stage, calculator ? 'appControl' : 'browsing')
+  evidence.interventions = state.reviews.length
+  if (!independent) {
+    evidence.approval.status = state.reviews.find((r) => r.id === review.id).status
+    assert.equal(evidence.approval.status, 'Approved')
+  }
+  assert.equal(job.desktop?.stage, calculator || draft ? 'appControl' : 'browsing')
   assert(!job.localOnly)
   const current = await status()
   assert(current.running && !current.private)
@@ -310,7 +338,11 @@ async function run() {
   assert.equal(current.network.status?.state, 'offline')
   desktop = await identifyDesktop(home)
   assert.equal(desktop.volume, home)
-  const expectedWindow = calculator ? /\bgalculator\b/i : /Boca Raton, Florida.*Wikipedia.*Firefox/i
+  const expectedWindow = draft
+    ? /Writer/i
+    : calculator
+      ? /\bgalculator\b/i
+      : /Boca Raton, Florida.*Wikipedia.*Firefox/i
   const title = await waitFor(
     calculator ? 'Galculator on the visible desktop' : 'Boca Raton Wikipedia article in Firefox',
     async () => {
@@ -319,7 +351,7 @@ async function run() {
     },
     15000,
   )
-  evidence[calculator ? 'calculator' : 'browser'] = {
+  evidence[draft ? 'writer' : calculator ? 'calculator' : 'browser'] = {
     title: clean(title),
     image: current.actual?.image,
     digest: current.actual?.digest,
@@ -334,6 +366,32 @@ async function run() {
   // dates. Keep the expected year only in the assertions, never in the fixture.
   const answer = job.summary || job.result || ''
   evidence.answer = clean(answer)
+  if (draft) {
+    assert(!job.needsReview)
+    assert.match(job.desktop.id, /^Documents\/Task-[a-f0-9-]+\.odt$/)
+    const content = (await pc('read', { path: job.desktop.id })).content
+    const doc = await inspectDocument(page, content, 'text')
+    assert.match(doc.paragraphs.join(' '), /Example Domain/i)
+    assert.deepEqual(doc.paragraphs.filter(Boolean), [
+      'Example Domain',
+      'This domain is for use in documentation examples without needing permission.',
+    ])
+    evidence.draftSha256 = doc.sha256
+    await writeFile(join(out, 'Example Domain.odt'), Buffer.from(content, 'base64'), { mode: 0o600, flag: 'wx' })
+    await button('Open document').click()
+    await page
+      .locator('.res-read')
+      .filter({ hasText: /documentation/i })
+      .waitFor()
+    await capture('04-preview')
+    assert(
+      state.events.some(
+        (e) => e.taskId === job.id && e.type === 'Computer' && /Opened example.org/.test(e.detail),
+      ),
+    )
+    console.log('PASS · James read Example Domain and saved a verified Writer document without an approval.')
+    return
+  }
   const expected = calculator ? /\b851\b/ : /\b1925\b/
   assert.match(answer, expected, calculator ? 'Missing Calculator result' : 'Missing incorporation year')
   await expect(reply).toContainText(expected, { useInnerText: true })

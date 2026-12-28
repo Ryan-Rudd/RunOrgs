@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { browserUrl } from './browserReader'
 import type { DesktopContext, DesktopOperations, DesktopProposal } from './actions'
@@ -32,6 +33,23 @@ export function browserIntent(text: string) {
     /\b(?:browse to|navigate to|visit https?:|click (?:on )?the .{1,60} link)\b/i.test(text)
   )
 }
+// Limit cross-application work to an explicit new draft from a public page.
+// The destination comes from the assignment alone, never from a website.
+export function publicDraft(text: string) {
+  const brief = text.replace(/\b(?:don't|don’t|do not|never) (?:send|publish)(?: anything| it)?\b/gi, '')
+  if (
+    !browserIntent(brief) ||
+    /\b(?:private|signed.in|existing|overwrite|replace|upload|don't|don’t|do not|never|no files)\b/i.test(brief)
+  )
+    return
+  const instruction = brief.replace(/https?:\/\/\S+/gi, '')
+  if (!/\b(?:make|create|put|save|write|draft|prepare|summarize|record|collect|export)\b/i.test(instruction))
+    return
+  const calc = /\b(?:spreadsheet|calc|workbook)\b/i.test(instruction)
+  const writer = /\b(?:writer|document)\b/i.test(instruction)
+  if (calc !== writer) return calc ? 'calc' : 'writer'
+}
+
 export function appIntent(text: string) {
   if (/\b(?:do not|don't|don’t|never) (?:open|launch|use)\b/i.test(text)) return false
   return /\b(?:in|open|launch|use|using|with) (?:an? |the |your )?(?:libreoffice )?(?:calculator|galculator|writer|calc)\b/i.test(
@@ -39,13 +57,39 @@ export function appIntent(text: string) {
   )
 }
 
+// Copy requests can use the observed passage verbatim. A verified save
+// alone would not catch a paraphrase or an extra sentence from the planner.
+export function quotedOpening(text: string, view: GuestBrowserView): Scratch | undefined {
+  const brief = text.replace(/https?:\/\/\S+/gi, '')
+  if (
+    !/\b(?:page |website )?title and (?:the |its )?first sentence\b/i.test(brief) ||
+    /\b(?:translate|rewrite|paraphrase|summarize|section|search|click)\b/i.test(brief)
+  )
+    return
+  const first = view.firstParagraph
+  const sentence =
+    first && [...new Intl.Segmenter('en', { granularity: 'sentence' }).segment(first)][0]?.segment.trim()
+  if (
+    !sentence ||
+    !view.title ||
+    !view.text.includes(sentence) ||
+    !/[.!?]["”’']?$/.test(sentence) ||
+    [view.title, sentence].some((s) => redact(s) !== s || s.includes('[redacted]'))
+  )
+    throw Error('I could not verify the opening sentence. No document was created.')
+  return { action: 'desktopApp', work: { app: 'writer', op: 'write', text: view.title + '\n' + sentence } }
+}
+
 // An explicit, single operation from the owner takes precedence over any
 // operands invented by the planner. The display is still read back in guest.
 export function calculatorRequest(text: string): Scratch | undefined {
   if (!/\b(?:galculator|calculator)\b/i.test(text)) return
-  const match = text.match(
-    /\b(?:calculate|compute|evaluate|what is)\s+(\d{1,6})\s*([+*/-])\s*(\d{1,6})(?=\s*(?:[?.,!](?!\d)|$|and\b))/i,
-  )
+  const match = text
+    .replaceAll('×', '*')
+    .replaceAll('÷', '/')
+    .match(
+      /\b(?:calculate|compute|evaluate|what is)\s+(\d{1,6})\s*([+*/-])\s*(\d{1,6})(?=\s*(?:[?.,!](?!\d)|$|and\b))/i,
+    )
   if (!match) return
   const operator = match[2] as '+' | '-' | '*' | '/'
   if (operator === '/' && !Number(match[3])) throw Error('Choose a nonzero divisor.')
@@ -97,7 +141,7 @@ export function browserStart(text: string, proposal?: Browse): Browse | undefine
 export const webInstructions =
   'You operate a visible employee Firefox window. Return only a JSON request {"action":"desktopResearch","interactive":true,"url":"https://site.example/","search":"exact owner search terms","section":"heading requested by owner"}. Use the actual public starting website, not a result or search URL. Omit absent search or section. No private values. Do not answer from memory.'
 export const appInstructions =
-  'You operate a new task-owned desktop window. Request exactly one action as JSON {"action":"desktopApp","work":{"app":"calculator","op":"calculate","left":12,"operator":"+","right":8}}. Use the requested integers and + - * /. Other work choices: {"app":"writer","op":"write","text":"document text"} or {"app":"calc","op":"write","rows":[["A","B"]]}. No shell, macros or sending. Verify using the next observation.'
+  'You operate a new task-owned desktop window. Request exactly one action as JSON {"action":"desktopApp","work":{"app":"calculator","op":"calculate","left":12,"operator":"+","right":8}}. Use the requested integers and + - * /. Other work choices: {"app":"writer","op":"write","text":"document text"} or {"app":"calc","op":"write","rows":[["A","B"]]}. For a Calc sum optionally add checkTotal with numeric column, firstRow, lastRow and totalRow (1-based) inside work. No shell, macros or sending. Verify using the next observation.'
 const nextSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('click'), id: z.int().positive() }),
   z.strictObject({ op: z.literal('scroll'), direction: z.enum(['up', 'down']) }),
@@ -121,6 +165,8 @@ type RecordState = {
   stamp: string
   until: number
   history: string[]
+  visitedLinks?: Set<string>
+  previousPages?: { number: number; excerpt: string; partial: boolean }[]
   view?: GuestBrowserView
   app?: Omit<GuestAppResult, 'frame'>
   frame?: string
@@ -181,6 +227,11 @@ export class ComputerLoop {
         '\nIf finished, respond briefly in plain text. For another step in this same scratch window use {"action":"desktopApp","work":{"app":"writer","op":"select","line":1}} or select in calc with row and column, scroll with direction up or down, or verify. Do not repeat a completed operation.'
       )
     if (!state.view || state.view.handoff) throw Error('The employee needs a fresh browser observation.')
+    const draft =
+      !state.employeeSession &&
+      !state.interrupted &&
+      (j.source === 'owner' || (j.source === 'schedule' && j.routineDesktop)) &&
+      publicDraft(j.text)
     const { text, title, links, headings, canSearch, canScroll } = state.view
     return (
       common +
@@ -188,6 +239,12 @@ export class ComputerLoop {
         JSON.stringify(
           {
             completed: state.history,
+            ...(state.previousPages?.length
+              ? {
+                  previousPublicPages: state.previousPages,
+                  systemNote: 'Excerpts only. At most the last three prior pages are available.',
+                }
+              : {}),
             title,
             headings,
             canSearch,
@@ -199,12 +256,19 @@ export class ComputerLoop {
           1,
         ),
       ) +
-      '\nIf the requested steps have already been completed, answer the original question in plain text using the observed page, with precise dates when relevant. Leave Firefox open. Otherwise request one safe step as JSON: {"op":"click","id":1} for a listed article link, {"op":"scroll","direction":"down"}, {"op":"section","heading":"..."} or {"op":"search","query":"exact words from the assignment"}. Do not repeat completed steps. No other actions.'
+      (draft
+        ? '\nWhen the requested evidence is available, return exactly one JSON object to write your findings. Replace example values with verified content. ' +
+          (draft === 'writer'
+            ? '{"action":"desktopApp","work":{"app":"writer","op":"write","text":"Findings"}}'
+            : '{"action":"desktopApp","work":{"app":"calc","op":"write","rows":[["Column"],["Value"]]}}') +
+          ' No other app actions. If evidence is missing, explain the limitation.'
+        : '\nIf the requested steps have already been completed, answer the original question in plain text using the observed page, with precise dates when relevant. Leave Firefox open.') +
+      '\nOtherwise request one safe step as JSON: {"op":"click","id":1} for a listed article link or next page (earlier public excerpts marked partial may omit rows, so never assume completeness), {"op":"scroll","direction":"down"}, {"op":"section","heading":"..."} or {"op":"search","query":"exact words from the assignment"}. Do not repeat completed steps. No other actions.'
     )
   }
   async browser(
     j: LiveJob,
-    adapter: DesktopOperations,
+    adapter: Pick<DesktopOperations, 'browse'>,
     ctx: DesktopContext,
     check: () => void,
     report: (label: string) => void,
@@ -225,8 +289,19 @@ export class ComputerLoop {
         (!normalized(action.query) || !normalized(j.text).includes(normalized(action.query)))
       )
         throw Error('Only search terms from the assignment are allowed.')
-      if (action.op === 'click' && !state.view?.links.some((l) => l.id === action.id))
-        throw Error('This link has changed. Review the page before continuing.')
+      const prior = state.view
+      let clickKey: string | undefined
+      if (action.op === 'click') {
+        const position = prior?.links.findIndex((l) => l.id === action.id) ?? -1
+        if (!prior || position < 0) throw Error('This link has changed. Review the page before continuing.')
+        // Handles rotate on every observation. Detect a repeated click on the
+        // same content even if the page was reached via a different route.
+        clickKey = createHash('sha256')
+          .update(JSON.stringify([prior.url, prior.text, position, prior.links[position].label]))
+          .digest('hex')
+        if (state.visitedLinks?.has(clickKey))
+          throw Error('The browser returned to the same link. Stopped before repeating the click.')
+      }
       const label =
         action.op === 'navigate' || action.op === 'signIn'
           ? 'Opened ' + hosts[0]
@@ -235,7 +310,7 @@ export class ComputerLoop {
             : action.op === 'section'
               ? 'Opened section ' + action.heading
               : action.op === 'click'
-                ? 'Followed article link'
+                ? 'Followed a link'
                 : action.op === 'scroll'
                   ? 'Scrolled ' + action.direction
                   : 'Checked the current page'
@@ -244,6 +319,22 @@ export class ComputerLoop {
       j.desktop = { stage: 'browsing', steps: (j.desktop?.steps || 0) + 1 }
       const view = await adapter.browse!(ctx, action, hosts, employee, check)
       check()
+      if (clickKey) (state.visitedLinks ??= new Set()).add(clickKey)
+      // Only the trusted guest signals a verified numeric page transition.
+      // Keep bounded sanitized excerpts in this task's short-lived memory.
+      const moved = view.pagination
+      if (action.op === 'click' && !employee && !view.handoff && moved && prior && prior.url === view.url) {
+        const text = redact(prior.text)
+        const pages = (state.previousPages ?? []).filter((p) => p.number !== moved.to && p.number !== moved.from)
+        pages.push({
+          number: moved.from,
+          excerpt: text.slice(0, 2000),
+          partial: text.length > 2000 || text !== prior.text,
+        })
+        state.previousPages = pages.slice(-3)
+      } else if (action.op !== 'scroll' || employee || view.handoff || prior?.url !== view.url) {
+        delete state.previousPages
+      }
       state.view = view
       for (const step of view.actions || []) report(step)
       if (view.handoff) {

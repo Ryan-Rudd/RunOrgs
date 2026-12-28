@@ -56,13 +56,21 @@ The [application controls](../electron/runtime/guestApps.ts) can verify the save
 
 In **Computers → Linux desktops → Computer approvals**, configure **Public browsing and search** separately from **New office drafts**. The latter also governs Calculator. Choose **Save computer approvals** and let the execution host sync. Review an individual employee’s **Permissions → Interactive computer approvals** before granting an exception.
 
-- **Ask by default** requests review unless you explicitly grant an employee automatic access.
+- **Use work style** follows the company or employee choice. Choose **Supervised** for reviews or **Independent** for eligible public research and new local drafts. Unconfigured workspaces keep their previous access rules. In employee chat, the current work style appears beside the model.
 - **Always ask** requires review for everyone. **Blocked** denies the operation.
 - **Automatic** covers eligible employees, including future hires. Employee restrictions, advisory autonomy, required file approvals and applicable company rules still apply.
 
 Approving an action and allowing a network destination are separate decisions. With no company network rule set, approved or automatically permitted interactive sessions give the entire employee computer temporary public HTTPS access. This includes background traffic, third-party resources and redirects. Automated navigation and page reading remain limited to the reviewed sites. An explicit **Offline** policy blocks that access. Company and employee restrictions still apply. Website access affects the guest during the allowed interval. A displayed page may stay open after access closes. Check the [network guide](workstation-network.md) for DNS, redirects and supported destinations.
 
 Public browsing sends selected page content to the configured model. The website sees the search terms and the activity log can contain them. Keep credentials, customer records and confidential queries out of public searches. [Private sign-in](#sign-in-and-return-control) and screenshot review require separate decisions. [Run the opt-in checks](#verify-interactive-work) to test your installation.
+
+### From a public table to two files
+
+On an Office-capable desktop with Independent mode and both scopes allowed, ask “Visit https://example.org/records in Firefox on your computer, collect all unique rows in a new Calc spreadsheet and save a Writer summary.” Replace the example address with the public page you actually want. The example address is a placeholder.
+
+This workflow supports a single static HTML table per page with one plain header, rectangular plain-text rows, matching columns and consecutive numeric Next links on the same path. It removes exact duplicate rows and preserves source order. The Writer report lists the source, counts and columns. The desktop reopens both files for comparison and attaches them to the assignment. It stops on changed headers, ambiguous pagination, unsupported cells or missing access.
+
+Limits are eight pages, 50 rows per page including the header, ten columns, 256 characters per cell, 199 unique records and 24,000 characters across cells. Scrolling grids, private portals, formulas, filtered exports and writes to existing workbooks are outside this workflow. [Read the test evidence](implementation/INDEPENDENT.md).
 
 ## Start on Apple silicon
 
@@ -192,7 +200,12 @@ Home volumes persist Desktop, Documents, Downloads, Pictures, Projects, Work, Sh
 
 **Files** offers My Computer, Company Drive, Department Drive, Shared with Me, Recent Files and Trash. The [drive](../electron/runtime/drive.ts) stores bounded binary file versions, grants, ownership and activity in SQLite. Grants support individual, department and company audiences. The owner can inspect access as an employee. Version checks reject stale writes. Permissions cover view, edit, create, delete, share and manage. Previewing ODS and ODT renders bounded text. Transfers are explicit, capped at 4 MiB per file, and require a running computer for home access. Drive copies do not synchronize automatically. Employee removal and revocation do not delete history or reclaim independent copies.
 
-**Vault** uses the Electron credential store for encrypted login grants. Encrypted persistent storage is required for this path. Grants expire, can be revoked and are invalidated by changing the login. The owner must take control locally, select private input, focus the correct password field and authorize delivery. A focused guest application can see what is typed. The broker cannot verify the destination field or protect a compromised guest. Use only disposable accounts on the shared-kernel provider. Signing out of existing sessions and revoking upstream tokens remain separate actions. Cookies and documents on the Docker volume are not encrypted by RunOrgs. Protect the host, disk, snapshots and backups accordingly.
+**Vault** uses the Electron credential store for encrypted login grants on the local desktop. Grants expire and you can revoke them at any time. Replacing the saved password clears all its grants.
+
+- **Manual access** lets the owner take control, choose private input, focus the password field and confirm delivery. The focused guest app can see the password. RunOrgs cannot verify the focused field. Existing manual grants stay manual.
+- **Saved sign-in** can submit one matching account on a supported form during an approved private sign-in. It applies to a single employee, company, HTTPS origin and username. The login page and guest can see the credentials. The model receives no password from Vault.
+
+Use disposable accounts on the shared-kernel provider. Sign out or revoke sessions at the provider separately. Cookies and documents on the Docker volume remain unencrypted by RunOrgs. Protect the host, disk, snapshots and backups accordingly.
 
 **Offboarding** starts by pausing work, revoking upstream sessions and Vault grants, reviewing drive copies, taking an approved backup if necessary and stopping the desktop. In Advanced settings confirm the employee name to remove the home and registered snapshots before archiving the employee. This is logical deletion, with no guarantee of forensic erasure. A hardware duplicate starts with a fresh home. It does not copy credentials, profiles or documents.
 
@@ -233,7 +246,7 @@ The Calculator scenario checks the visible guest application and the multiplicat
 
 To verify the image approval, select a compatible local vision model in `RUNORGS_TEST_MODEL` and run `node scripts/computer-wikipedia.mjs --review-calculator`. The test stops for review before any image leaves the desktop service. Examine the Calculator preview and destination in `review.png` inside its test directory. Type `SHARE` only if you want to send that image to the selected local model. Calculator also supplies an independently verified result in text.
 
-To check private takeover and the separate reading decision, run `node scripts/computer-acceptance.mjs --approve-example-org --resume-example`. This test returns control on a public Example Domain page without entering any credentials. Append `--capture-example` to save the empty private form and the separate reading approval in the test output directory. Run `node scripts/private-form.mjs` with Chrome installed to test form submission using synthetic inputs and locally intercepted requests. The separate session fixture below tests local sign-in storage.
+To check private takeover and the separate reading decision, run `node scripts/computer-acceptance.mjs --approve-example-org --resume-example`. This test returns control on a public Example Domain page without entering any credentials. Append `--close-panel` to test automatic handback from chat. Add `--capture-example` to save the empty private form and the separate reading approval in the test output directory. Run `node scripts/private-form.mjs` with Chrome installed to test form submission using synthetic inputs and locally intercepted requests. The separate session fixture below tests local sign-in storage.
 
 For narrower checks, use these commands individually. They exercise the underlying controls independently of the model’s decisions and the chat interface.
 
@@ -314,9 +327,20 @@ From a live computer, take control and follow [Teach an employee](implementation
 
 ## Sign in and return control
 
-Enable employee desktops. Approving sign-in temporarily enables public HTTPS for that computer within its network rules. If you use explicit domain lists, include the login site and required asset hosts. Ask an employee to open the sign-in page on their computer. Approve the exact HTTPS address. The active chat opens the private desktop automatically. If you switched away or closed the panel, choose **Take control privately** in chat. Private input turns on automatically for a pending sign-in. Check the address in Firefox. For a direct sign-in request, use the private form in the chat desktop panel to send a username and password once. This requires a visible, single-page HTTPS login form that posts to the approved origin. The website and the guest can see what you submit. Keep secrets out of ordinary chat, which can be stored and sent to a model. For redirects, multi-step forms and verification challenges, finish in Firefox. Close sensitive screens. Choose **Return control** and confirm to resume the original assignment. An expired control lease leaves automation paused.
+Enable employee desktops. Approving sign-in temporarily enables public HTTPS for that computer within its network rules. If you use explicit domain lists, include the login site and required asset hosts. Ask an employee to open the sign-in page on their computer. Approve the exact HTTPS address. The active chat opens the private desktop automatically. If you switched away or closed the panel, choose **Take control privately** in chat. Private input turns on automatically for a pending sign-in. Check the address in Firefox. For a direct sign-in request, use the private form in the chat desktop panel to send a username and password once. This requires a visible, single-page HTTPS login form that posts to the approved origin. The website and the guest can see what you submit. Keep secrets out of ordinary chat, which can be stored and sent to a model. For redirects, multi-step forms and verification challenges, finish in Firefox. Close sensitive screens first. Close the chat computer panel with the × or the chat monitor button to return control without a second prompt. To keep watching, choose **Return control** and confirm. Both paths resume the original assignment subject to its approval rules.
 
-The managed employee browser can retain supported sessions in the employee’s home. Public research starts in a separate temporary profile. Returning control tells the service that you are finished with private input. It neither verifies a successful login nor authorizes reading the signed-in page.
+If a new task is waiting on private control, the active conversation opens the viewer once. Choose **Review private session** to reopen it. Take control if needed, then close the panel. Only the controlling viewer can hand back its session. A failed return keeps the panel open for retry. An expired control lease leaves automation paused.
+
+### Reuse a saved login
+
+1. In **Vault → Logins**, save the exact HTTPS sign-in site, username and encrypted password. Website and username are descriptive metadata included in workspace exports.
+2. Open that login’s **Computer access** section. Select one employee and a duration. Check **Submit this login on approved private sign-in tasks**, choose **Grant access**, then review the site and account in the native confirmation.
+3. Approve the employee’s private sign-in request. Once you have private control in the local app, RunOrgs tries the matching login once. If there are multiple matching grants, choose the account manually. Missing grants, unsupported forms and security challenges require private input.
+4. Check the signed-in account in Firefox, finish verification, close sensitive screens and close the panel or choose **Return control**. A submitted form does not establish success. Reconnecting to the same task does not trigger another submission.
+
+The grant expires after its chosen duration and permits at most 128 task attempts. Revoke a grant in **Computer access**. To use a changed site or account, review a new grant. Recognizable credentials pasted into chat are blocked, but arbitrary secrets can look like ordinary text. Use only private entry for credentials.
+
+The managed employee browser can retain supported sessions in the employee’s home. Public research starts in a separate temporary profile. **Return control** only ends private input. On eligible single-site tasks the local owner may choose **Return and share page text** after confirming the active account, the site and the model destination. This combines returning control and a single-task reading decision. A changed task, site, model route or lease invalidates that shortcut.
 
 If the assignment requires further reading, review **Read after sign-in**. Choosing **Allow signed-in text** can disclose private account content to the configured model. Close unrelated views and confirm the active page and requested sites first. Decline if the contents should stay private. You can share an approved excerpt yourself. Never put passwords or MFA codes in chat. Sign out in Firefox or revoke the session with the provider to end saved access.
 

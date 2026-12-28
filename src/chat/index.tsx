@@ -1,3 +1,4 @@
+import { closeComputerPanel } from '../computer/closePanel'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ClipboardPlus,
@@ -143,10 +144,7 @@ function ActiveChat({ org, thread }: { org: Org; thread: Conversation }) {
             label={active ? 'Close computer' : 'View computer'}
             aria-pressed={!!active}
             onClick={() => {
-              if (active)
-                edit((o) => {
-                  o.panel = false
-                })
+              if (active) void closeComputerPanel()
               else viewComputer(lead.id)
             }}
           >

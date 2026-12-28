@@ -45,9 +45,13 @@ export type LiveJob = {
   }
   deadline?: number
   scheduleId?: string
+  routineScope?: string
+  routineTurns?: number
+  routineDesktop?: boolean
   budgetHeld?: boolean
   status: 'queued' | 'running' | 'failed' | 'cancelled' | 'completed' | 'waiting' | 'blocked'
   result?: string
+  queueReason?: string
   summary?: string
   error?: string
   partial?: string
@@ -79,6 +83,10 @@ export type LiveJob = {
     revision?: string
     interrupted?: boolean
     loginOrigin?: string
+    returnDestination?: string
+    // Public URL and search terms come from the original assignment. Never persist a live observation.
+    publicCheckpoint?: { stamp: string; until: number; restored?: boolean }
+    sheet?: string
     steps?: number
   }
   model?: string
@@ -143,6 +151,7 @@ export type Snapshot = {
   full: boolean
 }
 export type Schedule = {
+  routine?: import('./routine').Routine
   id: string
   orgId: string
   employeeId: string
@@ -196,6 +205,7 @@ export const methods = [
   'limits',
   'schedule',
   'schedules',
+  'pauseRoutine',
   'unschedule',
   'openDevice',
   'choose',

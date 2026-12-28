@@ -44,7 +44,8 @@ const runtime = new RuntimeHost(() => repository().load())
 const computerVault = new DesktopVault(
   credentials,
   () => repository().load(),
-  (orgId, employeeId, password, lease) => runtime.privateInput(orgId, employeeId, password, lease),
+  (orgId, employeeId, password, lease, login, guard) =>
+    runtime.privateInput(orgId, employeeId, password, lease, login, guard),
 )
 let primary: BrowserWindow | undefined
 let tray: Tray | undefined
@@ -358,9 +359,30 @@ function installBridge() {
   ipcMain.handle('computer-vault', (event, data: unknown) => {
     const win = source(event)
     if (win !== primary) throw Error('Use the main RunOrgs window.')
-    return computerVault.request(data, async ({ company, employee, login, website }) => {
+    return computerVault.request(data, async ({ company, employee, login, website, automatic }) => {
       if (process.env.RUNORGS_REMOTE_HOST || win.isDestroyed()) return false
-      const label = (value: string) => value.replace(/[\r\n\t]/g, ' ').slice(0, 90)
+      const label = (value: string) => value.replace(/[\p{Cc}\p{Cf}]/gu, ' ').slice(0, 90)
+      if (automatic) {
+        const choice = await dialog.showMessageBox(win, {
+          type: 'question',
+          message: 'Allow saved sign-in for ' + label(employee) + '?',
+          detail: [
+            label(company) + ' · ' + label(login),
+            website,
+            automatic.username,
+            '',
+            'For ' +
+              automatic.hours +
+              ' hours, approved private sign-in tasks can submit this account once per task on this exact site. You still handle verification and return control. Revoke in Vault.',
+          ].join('\n'),
+          buttons: ['Cancel', 'Allow saved sign-in'],
+          cancelId: 0,
+          defaultId: 0,
+        })
+        if (choice.response !== 1) return false
+        if (canUnlock()) await systemPreferences.promptTouchID('allow saved sign-in for this employee')
+        return !win.isDestroyed() && win === primary && source(event) === win
+      }
       const choice = await dialog.showMessageBox(win, {
         type: 'warning',
         message: 'Type the saved password into the focused field?',

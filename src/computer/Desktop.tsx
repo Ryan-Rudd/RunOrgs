@@ -1,3 +1,4 @@
+import { closeComputerPanel, usePanelReturn } from './closePanel'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -60,14 +61,46 @@ function PrivateSignIn({
   origin: string
 }) {
   const [notice, setNotice] = useState('')
+  const [checking, setChecking] = useState(true)
   const sent = useRef(false)
+  useEffect(() => {
+    // Run once per approved sign-in task in the private, local owner view.
+    // The encrypted grant and the guest both independently reject replay.
+    let mounted = true
+    const check = async () => {
+      if (!mounted || !window.desktop?.computerVault) {
+        if (mounted) setChecking(false)
+        return
+      }
+      try {
+        const result = await window.desktop.computerVault({
+          action: 'connect',
+          orgId,
+          employeeId,
+          origin,
+          lease,
+          taskId,
+        })
+        if (mounted && result.filled)
+          setNotice('Vault submitted your login. Verify the account in Firefox before returning control.')
+      } catch {
+        if (mounted) setNotice('Check Firefox and complete sign-in privately. No automatic retry will be made.')
+      } finally {
+        if (mounted) setChecking(false)
+      }
+    }
+    queueMicrotask(() => void check())
+    return () => {
+      mounted = false
+    }
+  }, [orgId, employeeId, origin, lease, taskId])
   return (
     <form
       className="ro-private-login"
       autoComplete="off"
       onSubmit={async (event) => {
         event.preventDefault()
-        if (sent.current) return
+        if (checking || notice || sent.current) return
         sent.current = true
         const form = event.currentTarget
         const fields = new FormData(form)
@@ -96,8 +129,8 @@ function PrivateSignIn({
       }}
     >
       <strong>Sign in to {origin}</strong>
-      {notice ? (
-        <span role="status">{notice}</span>
+      {checking || notice ? (
+        <span role="status">{checking ? 'Checking approved Vault access…' : notice}</span>
       ) : (
         <>
           <input
@@ -289,6 +322,10 @@ export function DesktopPanel({
       void submit(login ? { op: 'take', signInTask: login.id } : { op: 'take' })
     }
   }, [autoTake, canTake, submit, login])
+  usePanelReturn(!!close, org.id, pc.id, async () => {
+    if (busy) return false
+    return !lease || !!(await submit({ op: 'return', lease }))
+  })
   function transfer() {
     if (!lease) return void submit(login ? { op: 'take', signInTask: login.id } : { op: 'take' })
     const release = () => void submit({ op: 'return', lease })
@@ -314,7 +351,9 @@ export function DesktopPanel({
   const description = lease
     ? s?.private
       ? 'Private input · Only you can view this desktop'
-      : 'You have control · Shift + Esc leaves keyboard input'
+      : close
+        ? 'You have control · Closing this panel returns control'
+        : 'You have control · Shift + Esc leaves keyboard input'
     : controlled
       ? 'Owner controlling in another window'
       : login
@@ -356,7 +395,7 @@ export function DesktopPanel({
           {fullscreen ? <Minimize /> : <Maximize />}
         </IconButton>
         {close && !fullscreen && (
-          <IconButton label="Close computer" onClick={close}>
+          <IconButton label="Close computer" disabled={!!busy} onClick={closeComputerPanel}>
             <X />
           </IconButton>
         )}
@@ -426,7 +465,8 @@ export function DesktopPanel({
         <div className="row ro-private-input">
           <LockKeyhole />
           <span className="grow">
-            Private input · Complete MFA manually.{login && ' Close sensitive screens before returning control.'}
+            Private input · Complete MFA manually. Close sensitive screens first.{' '}
+            {close ? 'Closing this panel returns control to the employee.' : 'Return control when ready.'}
           </span>
           {remote === false &&
             !secondary &&
@@ -442,7 +482,34 @@ export function DesktopPanel({
                 origin={login.desktop.loginOrigin}
               />
             )}
-          {remote === false && !secondary && !detached && window.desktop?.computerVault && (
+          {remote === false &&
+            !secondary &&
+            !detached &&
+            login?.desktop?.loginOrigin &&
+            login.desktop.returnDestination && (
+              <button
+                type="button"
+                className="btn"
+                disabled={waiting}
+                onClick={() => {
+                  const origin = login.desktop!.loginOrigin!
+                  const destination = login.desktop!.returnDestination!
+                  confirmAction(
+                    'Return control and allow signed-in text?',
+                    'Confirm you are in the correct account on ' +
+                      origin +
+                      ' and close sensitive screens. Allow ' +
+                      destination +
+                      ' to read page text, including private account data, and continue browsing this site for this task only. Desktop apps temporarily share public HTTPS.',
+                    () =>
+                      void submit({ op: 'return', lease, shareOnce: { taskId: login.id, origin, destination } }),
+                  )
+                }}
+              >
+                Return and share page text
+              </button>
+            )}
+          {!login && remote === false && !secondary && !detached && window.desktop?.computerVault && (
             <PrivateLogin key={lease} orgId={org.id} employeeId={person.id} lease={lease} />
           )}
         </div>
@@ -472,6 +539,13 @@ export function DesktopPanel({
                             ? 'Set up the employee desktop'
                             : s.state}
             </h3>
+            {s?.private && !lease && !login && (
+              <p>
+                {controlled
+                  ? 'Return control in the window that has it.'
+                  : 'Take control to review this session. Close sensitive screens and choose Return control to let queued work start.'}
+              </p>
+            )}
             {headless && (
               <p>
                 Background tasks run without a display. Inspect files, activity and usage in computer settings.

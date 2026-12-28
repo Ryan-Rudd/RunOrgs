@@ -1,3 +1,4 @@
+import { WorkStyle } from '../computer/WorkStyle'
 import { displayText } from '../runtime/presentation'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as Popover from '@radix-ui/react-popover'
@@ -32,6 +33,7 @@ import { readUpload } from '../resources/files'
 import { Intelligence } from '../onboarding/Intelligence'
 import type { ActiveConnection } from '../onboarding/runtime-types'
 import { live, runtimeCall, sendLive, useLiveJobs, useRuntimeIssue, type LiveJob } from '../runtime/client'
+import { containsCredentials, privateEntryMessage } from '../runtime/chatPrivacy'
 import { forThread, TurnAction } from './LiveActivity'
 import { busy, liveThreadProblem } from './liveTasks'
 import { services } from '../services'
@@ -178,6 +180,11 @@ function ComposeBox({
 
   async function submit() {
     if (!canSend || submitting.current) return
+    if (containsCredentials(draft)) {
+      patch({ draft: '' })
+      setError(privateEntryMessage)
+      return
+    }
     if (connected) {
       submitting.current = true
       setLoading(true)
@@ -381,9 +388,14 @@ function ComposeBox({
       {error && (
         <div className="ro-offline" role="alert">
           {connected ? displayText(error, 'The message could not be submitted. Your draft is saved.') : error}
-          <button className="btn" disabled={!canSend} onClick={submit}>
-            Retry
-          </button>
+          {error === privateEntryMessage ?
+            <>
+              {connected && <button className="btn" onClick={() => go('Vault')}>Open Vault</button>}
+              <button className="btn" onClick={() => setError('')}>Dismiss</button>
+            </>
+            : <button className="btn" disabled={!canSend} onClick={submit}>
+              Retry
+            </button>}
         </div>
       )}
       {external && (
@@ -450,7 +462,7 @@ function ComposeBox({
         )}
         <textarea
           ref={input}
-          disabled={privateLogin}
+          disabled={privateLogin || error === privateEntryMessage}
           rows={1}
           value={draft}
           className="ro-entry"
@@ -462,6 +474,11 @@ function ComposeBox({
           }
           onChange={(e) => {
             const value = e.target.value
+            if (containsCredentials(value)) {
+              setError(privateEntryMessage)
+              patch({ draft: '' })
+              return
+            }
             patch({ draft: value })
             const cursor = e.target.selectionStart
             if (!e.nativeEvent.isTrusted || value.length !== draft.length + 1) return
@@ -476,6 +493,12 @@ function ComposeBox({
             if (e.key === 'Escape' && reply) dismissReply()
           }}
           onPaste={(e) => {
+            const text = e.clipboardData.getData?.('text/plain')
+            if (text && containsCredentials(text)) {
+              e.preventDefault()
+              setError(privateEntryMessage)
+              return
+            }
             if (connected && e.clipboardData.files.length) {
               e.preventDefault()
               toast('Paste plain text to send it to this employee.')
@@ -573,7 +596,9 @@ function ComposeBox({
                 </Popover.Content>
               </Popover.Portal>
             </Popover.Root>
-            {connected ? (
+            {desktopAvailable ? (
+              <WorkStyle key={lead.id} org={org} person={lead} />
+            ) : connected ? (
               <button
                 className="ro-autonomy"
                 title="Employee permissions"

@@ -212,7 +212,7 @@ export function Vault() {
           <p className="res-caption row" style={{ marginTop: 20 }}>
             <ShieldCheck />
             {storage} ·{' '}
-            {live ? 'Only you can enter saved passwords on employee computers.' : 'Employee access is simulated.'}
+            {live ? 'Manage private sign-in access inside each login.' : 'Employee access is simulated.'}
           </p>
         </section>
       </div>

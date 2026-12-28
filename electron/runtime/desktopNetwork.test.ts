@@ -205,6 +205,29 @@ describe('untrusted relay boundary', () => {
     expect(relay.status().state).toBe('error')
     expect(JSON.stringify(relay.status())).not.toContain('secret')
   })
+  it('preserves a failed asset diagnostic through unrelated successful traffic and then clears it', async () => {
+    const { relay, stdout } = await fixture()
+    const now = Date.now()
+    const time = vi.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      lookup.mockRejectedValueOnce(Error('sensitive DNS failure details'))
+      stdout.write(frame(1, 1, 'assets.example.org'))
+      await flush()
+      const socket = Object.assign(new EventEmitter(), { setTimeout: vi.fn(), destroy: vi.fn(), write: vi.fn() })
+      connect.mockReturnValueOnce(socket)
+      stdout.write(frame(1, 2, 'example.org'))
+      await flush()
+      stdout.write(frame(2, 2, record(handshake('example.org'))))
+      socket.emit('connect')
+      expect(relay.status().detail).toContain('restricted network')
+      expect(JSON.stringify(relay.status())).not.toMatch(/sensitive|example.org/)
+      time.mockReturnValue(now + 31000)
+      expect(relay.status().detail).toContain('Public HTTPS')
+    } finally {
+      time.mockRestore()
+      relay.close()
+    }
+  })
   it('rejects ECH before dialing and keeps actionable diagnostics across background denials', async () => {
     const { relay, stdout } = await fixture()
     stdout.write(frame(1, 1, 'example.org'))

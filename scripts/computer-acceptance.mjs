@@ -142,7 +142,13 @@ async function approve(review) {
   event('Owner approved ' + review.data.kind)
 }
 async function launch() {
-  app = await _electron.launch({ args: ['.'], env, timeout: 60_000 })
+  const executablePath = process.env.RUNORGS_TEST_APP
+  app = await _electron.launch({
+    executablePath,
+    args: executablePath ? ['--user-data-dir=' + root, '--use-mock-keychain'] : ['.'],
+    env,
+    timeout: 60_000,
+  })
   page = await app.firstWindow({ timeout: 45_000 })
   page.setDefaultTimeout(20_000)
   page.on('pageerror', (error) => evidence.errors.push(error.message))
@@ -320,9 +326,15 @@ async function run() {
       await page.getByAltText(/Live desktop for James/).waitFor({ timeout: 15000 })
       await capture('example-private-form')
     }
-    await button('Return control').click()
-    const confirm = button('Confirm')
-    await confirm.click({ timeout: 5000 })
+    const closePanel = process.argv.includes('--close-panel')
+    if (closePanel) {
+      await page.getByRole('button', { name: 'Close computer', exact: true }).last().click()
+      await expect(button('Return control')).toHaveCount(0)
+      await expect(button('Confirm')).toHaveCount(0)
+    } else {
+      await button('Return control').click()
+      await button('Confirm').click({ timeout: 5000 })
+    }
     if (resumePage) {
       const consent = await review('desktopResearch')
       assert.equal(consent.taskId, proposal.taskId)
@@ -330,7 +342,7 @@ async function run() {
       assert.equal((await status('james')).network.status.state, 'offline')
       if (process.argv.includes('--capture-example')) {
         await button('Allow signed-in text').waitFor()
-        await page.getByAltText(/Live desktop for James/).waitFor({ timeout: 15000 })
+        if (!closePanel) await page.getByAltText(/Live desktop for James/).waitFor({ timeout: 15000 })
         await capture('example-return')
       }
       await button('Allow signed-in text').click()

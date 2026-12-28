@@ -186,3 +186,112 @@ test('failed private input is audited without disclosing downstream errors or re
   expect(audit.history.map((e) => e.action)).toEqual(['failed', 'revoke', 'authorize', 'grant'])
   expect(JSON.stringify(audit)).not.toContain(secret)
 })
+
+const autoGrant = { ...grant, action: 'autoGrant' }
+const loginOrigin = 'https://accounts.example.invalid'
+const account = { website: loginOrigin + '/login', username: 'fixture-user' }
+const connect = { ...list, action: 'connect', origin: loginOrigin, taskId: randomUUID(), lease: randomUUID() }
+
+test('saved sign-in is distinct from manual grants, bound to the site and usable once per task after restart', async () => {
+  const { request, org, consent, send, restart, workspace } = fixture()
+  org.vault[0].data = account
+  await request(grant)
+  expect((await request(connect)).filled).toBe(false)
+  consent.mockResolvedValueOnce(false)
+  expect((await request(autoGrant)).grants[0].automaticOrigin).toBeUndefined()
+  expect((await request(autoGrant)).grants[0].automaticOrigin).toBe(loginOrigin)
+  expect(consent).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      website: loginOrigin,
+      employee: 'Mira',
+      automatic: { username: account.username, hours: 1 },
+    }),
+  )
+  expect((await request(list)).items).toEqual([])
+  await expect(request(fill)).rejects.toThrow()
+  for (const origin of ['https://example.invalid', 'https://other.example.invalid']) {
+    expect((await request({ ...connect, origin })).filled).toBe(false)
+  }
+  expect((await request({ ...connect, employeeId: 'finn' })).filled).toBe(false)
+  expect(send).not.toHaveBeenCalled()
+  const result = await restart().request(connect, consent)
+  expect(result.filled).toBe(true)
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    'north',
+    'mira',
+    secret,
+    connect.lease,
+    { username: account.username, taskId: connect.taskId, origin: loginOrigin },
+    expect.any(Function),
+  )
+  await expect(restart().request({ ...connect, lease: randomUUID() }, consent)).rejects.toThrow()
+  expect(send).toHaveBeenCalledTimes(1)
+  expect((await request({ ...connect, taskId: randomUUID() })).filled).toBe(true)
+  expect(consent).toHaveBeenCalledTimes(2)
+  expect(JSON.stringify([result, await request(inspect), workspace, consent.mock.calls])).not.toContain(secret)
+})
+
+test('login metadata, insecure origins, company-wide grants and ambiguous accounts cannot authorize saved sign-in', async () => {
+  const { request, org, send, credentials } = fixture()
+  await expect(request(autoGrant)).rejects.toThrow()
+  for (const website of [
+    'http://example.invalid',
+    'https://example.invalid/?private=fixture',
+    'https://a:b@example.invalid/',
+  ]) {
+    org.vault[0].data = { ...account, website }
+    await expect(request(autoGrant)).rejects.toThrow()
+  }
+  org.vault[0].data = account
+  await expect(request({ ...autoGrant, employeeId: null })).rejects.toThrow()
+  await request(autoGrant)
+  org.vault.push({ ...org.vault[0], id: 'another', data: { ...account, username: 'other' } })
+  credentials.save('vault:north:another', 'fixture-only', true)
+  await request({ ...autoGrant, itemId: 'another' })
+  expect((await request(connect)).filled).toBe(false)
+  expect(send).not.toHaveBeenCalled()
+})
+
+test.each([
+  'account',
+  'website',
+  'password',
+  'lock',
+  'revoke',
+  'expire',
+  'disable',
+  'pause',
+  'browse',
+  'second matching grant',
+  'keychain unavailable',
+  'replacement grant',
+])('rechecks %s just before saved sign-in dispatch', async (change) => {
+  vi.useFakeTimers()
+  const { request, org, send, credentials, workspace, secure } = fixture()
+  org.vault[0].data = { ...account }
+  await request(autoGrant)
+  const dispatch = vi.fn()
+  send.mockImplementationOnce(async (...args: unknown[]) => {
+    if (change === 'account') org.vault[0].data = { ...account, username: 'changed' }
+    if (change === 'website') org.vault[0].data = { ...account, website: 'https://other.example.invalid' }
+    if (change === 'password') credentials.save(ref, secret, true)
+    if (change === 'lock') workspace.prefs.locked = true
+    if (change === 'keychain unavailable') secure.isEncryptionAvailable = () => false
+    if (change === 'second matching grant') {
+      org.vault.push({ ...org.vault[0], id: 'second', data: { ...account, username: 'different' } })
+      credentials.save('vault:north:second', 'fixture-second', true)
+      await request({ ...autoGrant, itemId: 'second' })
+    }
+    if (change === 'replacement grant') await request(autoGrant)
+    if (change === 'revoke') await request({ action: 'revoke', ...target })
+    if (change === 'expire') vi.advanceTimersByTime(3600000)
+    if (change === 'disable') org.settings.employeeDesktop = false
+    if (change === 'pause') org.employees[0].paused = true
+    if (change === 'browse') org.employees[0].permissions = { browse: false }
+    const guard = args[5] as () => void
+    guard()
+    dispatch()
+  })
+  await expect(request(connect)).rejects.toThrow('Private login unavailable')
+  expect(dispatch).not.toHaveBeenCalled()
+})

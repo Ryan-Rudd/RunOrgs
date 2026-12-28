@@ -16,6 +16,7 @@ export function isComputerMode(value: unknown): value is ComputerMode {
 /** Company imports and employee copies must not transfer automatic grants. */
 export function clearComputerGrants(options?: Options) {
   if (!options) return
+  if (options.workStyle === 'independent') delete options.workStyle
   if (options.computerPublic === 'automatic') delete options.computerPublic
   if (options.computerScratch === 'automatic') delete options.computerScratch
 }
@@ -67,7 +68,10 @@ export function interactivePolicy(
   // requirement applies to everyone, even employees with earlier grants.
   if (company === 'ask') return ask('Required for the whole company')
   if (personal === 'ask') return ask('Required for this employee')
+  const style = rights?.workStyle ?? org.settings.workStyle
+  if (style !== undefined && style !== 'independent') return ask('Supervised work style')
   if (personal === 'automatic') return { blocked: false, review: false, reason: 'Employee setting' }
   if (company === 'automatic') return { blocked: false, review: false, reason: 'Company setting' }
+  if (style === 'independent') return { blocked: false, review: false, reason: 'Independent work style' }
   return ask('No automatic access granted')
 }

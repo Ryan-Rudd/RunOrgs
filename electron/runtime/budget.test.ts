@@ -346,3 +346,21 @@ it('J · keeps full employee totals across history pages and excludes another or
   expect(second.byEmployee).toEqual([{ employeeId: 'chief', turns: 101, confirmed: 0, estimated: 2020, open: 0 }])
   expect(first.totals.tokens).toBe(101)
 })
+
+it('shares one routine turn budget across delegates and restarts, independent of later runs', () => {
+  const first = job('chief', { source: 'schedule', routineTurns: 2 })
+  const delegate = job('research', { parentId: first.id })
+  budget.reserve(first, remote)
+  budget.reserve(delegate, remote)
+  budget.settle(delegate, { usage: 40 })
+  ledger.db.close()
+  open()
+  const nested = job('research', { parentId: delegate.id })
+  expect(() => budget.reserve(nested, remote)).toThrow(/Routine model-turn limit reached/)
+  expect(() => budget.reserve({ ...first, attemptId: randomUUID() }, remote)).toThrow(
+    /Routine model-turn limit reached/,
+  )
+  const second = job('chief', { source: 'schedule', routineTurns: 1 })
+  budget.reserve(second, remote)
+  expect(budget.status('a').totals.turns).toBe(3)
+})

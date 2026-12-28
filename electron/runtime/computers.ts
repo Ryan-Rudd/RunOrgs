@@ -1442,9 +1442,29 @@ export class Computers implements DesktopOperations {
         this.ready(m)
         if (q.op === 'return') this.owner(m, q.lease)
         else if (m.lease || s.private || !s.paused) throw Error('Reconcile the owner session first.')
+        const share =
+          q.op === 'return' && q.shareOnce
+            ? z
+                .strictObject({
+                  taskId: identity,
+                  origin: z.string().max(300),
+                  destination: z.string().max(600),
+                })
+                .parse(q.shareOnce)
+            : undefined
         const generation = m.generation
         const pong = await m.device.request({ op: 'ping' })
         if (generation !== m.generation || !pong.ready) throw Error(changed)
+        if (
+          share &&
+          (remote ||
+            !s.private ||
+            !m.signInAccess ||
+            m.signInAccess.until <= Date.now() ||
+            share.taskId !== m.signInAccess.taskId ||
+            !this.coordinator().awaitingSignIn(orgId, employeeId, share.taskId))
+        )
+          throw Error(changed)
         delete m.signInAccess
         await this.updateNetwork(m)
         if (m.generation !== generation) throw Error(changed)
@@ -1454,7 +1474,8 @@ export class Computers implements DesktopOperations {
         m.touched = Date.now()
         m.generation++
         this.persist(m, 'Returned control. Rechecking the current task.')
-        this.coordinator().desktopReturned(orgId, employeeId, q.op === 'return')
+        if (share) this.coordinator().desktopReturned(orgId, employeeId, true, share)
+        else this.coordinator().desktopReturned(orgId, employeeId, q.op === 'return')
         return result()
       }
       case 'input':
@@ -1540,8 +1561,15 @@ export class Computers implements DesktopOperations {
   }
 
   isBlocked(ctx: DesktopContext) {
-    const m = this.machines.get(this.key(ctx.orgId, ctx.employeeId))
-    return !!(m?.saved.paused || m?.saved.private || m?.saved.terminated || m?.saved.hardware.mode === 'none')
+    return !!this.blockReason(ctx)
+  }
+  blockReason(ctx: DesktopContext) {
+    const saved = this.machines.get(this.key(ctx.orgId, ctx.employeeId))?.saved
+    if (saved?.hardware.mode === 'none') return 'Enable this employee’s computer to continue'
+    if (saved?.private) return 'Private control active · Return control when ready'
+    if (saved?.terminated) return 'Computer stopped · Start the computer to continue'
+    if (saved?.paused) return 'Computer paused · Choose Continue working on the desktop'
+    return ''
   }
   async withSoftware<T>(
     ctx: DesktopContext,

@@ -88,7 +88,11 @@ afterEach(async () => {
 })
 
 it('compiles the actual worker instructions, isolates secrets and restores the inspector across a restart', async () => {
-  const id = enqueue('Start a business supplying repair parts.\nAPI key: sk-testvalue0123456789')
+  expect(() => enqueue('Start a business supplying repair parts.\nAPI key: sk-testvalue0123456789')).toThrow(
+    /Keep credentials/,
+  )
+  expect(run).not.toHaveBeenCalled()
+  const id = enqueue('Start a business supplying repair parts.')
   answer(
     'Test a paid pilot with a buyer before spending. Check supplier availability and unit costs. Next step: interview three owners. Stop if none reorder.',
   )

@@ -1,3 +1,4 @@
+import { DriveViewer } from '../resources/DrivePreview'
 import { useState } from 'react'
 import {
   Check,
@@ -17,10 +18,11 @@ import { Avatar } from '../ui'
 import { open, viewComputer } from '../store'
 import { sameReview } from '../operations/policy'
 import { computerReview, liveBlock, submitDecision } from '../operations/live'
-import { visitComputer } from '../runtime/client'
+import { privateWait, visitComputer } from '../runtime/client'
 import { displayText } from '../runtime/presentation'
 import { busy, canRetry, stateLabel, taskState } from './liveTasks'
 import { TurnAction } from './LiveActivity'
+import { SaveRoutine } from '../business/automation/SaveRoutine'
 import './work.css'
 
 function Request({ org, approval: a }: { org: Org; approval: Approval }) {
@@ -131,12 +133,24 @@ function Request({ org, approval: a }: { org: Org; approval: Approval }) {
   )
 }
 
+function prerequisite(org: Org, t: Task) {
+  return org.tasks.find((d) => t.dependencies?.includes(d.id) && d.status !== 'Complete')
+}
+
 function label(org: Org, t: Task) {
   const state = taskState(t)
-  const dependency = org.tasks.find((d) => t.dependencies?.includes(d.id))
-  const prior = org.employees.find((e) => e.id === dependency?.employeeId)
-  if (state === 'blocked' && dependency?.status === 'Complete') return 'Ready to start'
-  if (state === 'blocked' && prior) return 'Waiting for ' + prior.name
+  if (state === 'blocked' || state === 'queued') {
+    const reason = String(t.data?.queueReason || '')
+    if (
+      state === 'blocked' &&
+      (!reason || reason === 'Waiting for a prerequisite' || reason === 'Waiting for a required report')
+    ) {
+      const dependency = prerequisite(org, t)
+      const prior = org.employees.find((e) => e.id === dependency?.employeeId)
+      if (prior) return 'Waiting for ' + prior.name
+    }
+    return reason || (state === 'blocked' ? 'Checking prerequisites' : 'Starting')
+  }
   if (state === 'waiting') return t.data?.signIn ? 'Waiting for sign-in' : 'Needs your approval'
   if (state === 'running')
     return org.approvals.some((a) => a.taskId === t.id && a.status === 'Approved' && a.data?.kind === 'research')
@@ -165,19 +179,50 @@ function eventLabel(event: EventRecord, root: Task, team: number) {
 
 export function Work({ org, root }: { org: Org; root: Task }) {
   const [expanded, setExpanded] = useState<{ finished: boolean; value: boolean }>()
-  const children = org.tasks.filter((t) => t.parentId === root.id)
-  const tasks = [root, ...children]
-  const ids = new Set(tasks.map((t) => t.id))
+  // Nested assignments can finish after their parent has handed off the work.
+  const byParent = new Map<string, Task[]>()
+  for (const t of org.tasks) {
+    if (!t.parentId) continue
+    const siblings = byParent.get(t.parentId) || []
+    siblings.push(t)
+    byParent.set(t.parentId, siblings)
+  }
+  const tasks = [root]
+  const ids = new Set([root.id])
+  for (const task of tasks) {
+    for (const t of byParent.get(task.id) || []) {
+      if (ids.has(t.id)) continue
+      ids.add(t.id)
+      tasks.push(t)
+    }
+  }
+  const children = tasks.slice(1)
   const reviews = org.approvals.filter((a) => a.taskId && ids.has(a.taskId) && a.data?.live === true)
   const events = org.events
     .filter((e) => e.targetId && ids.has(e.targetId) && !['Hermes', 'Waiting', 'Computer'].includes(e.type))
     .reverse()
-  const finished = tasks.every((t) => t.status === 'Complete')
-  const interrupted = children.some((t) => canRetry(taskState(t)))
+  const complete = (t: Task) => t.status === 'Complete' && taskState(t) !== 'needs_review'
+  const finished = tasks.every(complete)
+  const interrupted = children.some((t) => canRetry(taskState(t)) || taskState(t) === 'needs_review')
   const visible = expanded?.finished === finished ? expanded.value : !finished
   const lead = org.employees.find((e) => e.id === root.employeeId)
   const team = new Set(children.map((t) => t.employeeId)).size
-  const done = children.filter((t) => t.status === 'Complete').length
+  const done = children.filter(complete).length
+  const results = finished
+    ? children.flatMap((t) => {
+        // Only display numeric results from the trusted guest verifier. Never mirror
+        // a private employee conversation into a manager thread.
+        const event = org.events.find(
+          (e) =>
+            e.type === 'Computer' &&
+            e.employeeId === t.employeeId &&
+            e.targetId === t.id &&
+            /^Calculator verified [0-9]+ [*+/-] [0-9]+ = -?[0-9.]+$/.test(e.title),
+        )
+        const person = org.employees.find((e) => e.id === t.employeeId && !e.archived)
+        return event && person ? [person.name + ' · ' + event.title.slice('Calculator verified '.length)] : []
+      })
+    : []
   const elapsed = Math.round((Math.max(...tasks.map((t) => Number(t.data?.updated) || 0)) - (root.at || 0)) / 1000)
   const state = taskState(root)
   const sources = reviews.filter(
@@ -192,12 +237,12 @@ export function Work({ org, root }: { org: Org; root: Task }) {
         !children.length &&
         busy(state) &&
         !root.data?.computerStage &&
-        !reviews.some((a) => a.status === 'Approved') && (
+        (state === 'queued' || !reviews.some((a) => a.status === 'Approved')) && (
           <div className="work-line work-now" role="status">
             {lead && <Avatar person={lead} size={30} />}
             <strong>{lead?.name}</strong>
             <span>{state === 'running' && !reviews.length ? 'Thinking' : label(org, root)}</span>
-            <i />
+            {!root.data?.queueReason && <i />}
           </div>
         )}
       {team > 0 && (
@@ -217,6 +262,11 @@ export function Work({ org, root }: { org: Org; root: Task }) {
               {done} of {children.length} done
             </span>
           </button>
+          {results.map((result, index) => (
+            <div className="work-line" key={index}>
+              {result}
+            </div>
+          ))}
           {visible &&
             children.map((t) => {
               const person = org.employees.find((e) => e.id === t.employeeId)
@@ -235,7 +285,7 @@ export function Work({ org, root }: { org: Org; root: Task }) {
                     <span>
                       <strong>{person?.name}</strong>
                       <small data-stage={taskState(t)}>
-                        {t.status === 'Complete' && <Check size={13} />} {label(org, t)}
+                        {complete(t) && <Check size={13} />} {label(org, t)}
                       </small>
                     </span>
                     <span className="work-title">{title}</span>
@@ -256,7 +306,7 @@ export function Work({ org, root }: { org: Org; root: Task }) {
         </section>
       )}
       {tasks.map((t) => (
-        <TaskOutcome key={t.id} org={org} task={t} child={t !== root} />
+        <TaskOutcome key={t.id} org={org} task={t} child={t !== root} expanded={!finished || visible} />
       ))}
       {reviews
         .filter((a) => a.status === 'Pending')
@@ -264,6 +314,7 @@ export function Work({ org, root }: { org: Org; root: Task }) {
           <Request key={a.id} org={org} approval={a} />
         ))}
       <div className="work-foot">
+        {finished && <SaveRoutine org={org} task={root} />}
         {sources > 0 && (
           <span className="work-subtle">
             {sources} {sources === 1 ? 'source' : 'sources'}
@@ -303,7 +354,20 @@ export function Work({ org, root }: { org: Org; root: Task }) {
   )
 }
 
-export function ComputerProgress({ org, task }: { org: Org; task: Task }) {
+export function ComputerProgress({
+  org,
+  task,
+  delegated = false,
+  details = true,
+}: {
+  org: Org
+  task: Task
+  delegated?: boolean
+  details?: boolean
+}) {
+  const [preview, setPreview] = useState('')
+  const output = String(task.data?.computerFile || '')
+  const sheet = String(task.data?.computerSheet || '')
   const stage = task.data?.computerStage
   const phase = taskState(task)
   const signIn = task.data?.signIn === true && phase === 'waiting'
@@ -311,7 +375,7 @@ export function ComputerProgress({ org, task }: { org: Org; task: Task }) {
     .filter((e) => e.type === 'Computer' && e.targetId === task.id && e.employeeId === task.employeeId)
     .reverse()
   const active = !!stage && (busy(phase) || phase === 'waiting')
-  if (!active && !actions.length && !signIn) return null
+  if (!active && (!actions.length || !details) && !signIn && !output) return null
   const person = org.employees.find((e) => e.id === task.employeeId && !e.archived)
   const steps = Number(task.data?.computerSteps)
   const canWatch =
@@ -320,15 +384,18 @@ export function ComputerProgress({ org, task }: { org: Org; task: Task }) {
     org.settings.employeeDesktop === true &&
     org.computers.some((c) => c.employeeId === person.id)
   const actionText = displayText(String(task.data?.computerProgress || ''), '')
-  const progress = signIn
-    ? 'Waiting for your sign-in'
-    : phase === 'queued' && !actionText
-      ? 'Queued'
-      : phase === 'waiting'
-        ? stage === 'review'
-          ? 'Ready for you to check the spreadsheet'
-          : 'Waiting for approval'
-        : actionText || (stage === 'assigned' ? 'Thinking' : 'Working on the computer')
+  const held = phase === 'queued' && privateWait(task.data?.queueReason)
+  const progress = held
+    ? 'Waiting for you to return control'
+    : signIn
+      ? 'Waiting for your sign-in'
+      : phase === 'queued'
+        ? label(org, task)
+        : phase === 'waiting'
+          ? stage === 'review'
+            ? 'Ready for you to check the spreadsheet'
+            : 'Waiting for approval'
+          : actionText || (stage === 'assigned' ? 'Thinking' : 'Working on the computer')
   return (
     <section className="work-computer" aria-label={'Computer activity for ' + (person?.name || 'former employee')}>
       {(active || signIn) && (
@@ -343,33 +410,61 @@ export function ComputerProgress({ org, task }: { org: Org; task: Task }) {
               </small>
             )}
             <div>
-              {busy(phase) && <i />}
+              {busy(phase) && !task.data?.queueReason && <i />}
               {progress}
             </div>
           </div>
           {canWatch && (
             <button
-              className={signIn ? 'primary' : 'btn'}
+              className={signIn || held ? 'primary' : 'btn'}
               disabled={signIn && (org.paused || person.paused)}
               onClick={() => visitComputer(org.id, task, signIn)}
             >
               {signIn ? <LockKeyhole size={15} /> : <Monitor size={15} />}
-              {signIn ? 'Take control privately' : 'Watch computer'}
+              {held
+                ? 'Review private session'
+                : signIn
+                  ? 'Take control privately'
+                  : phase === 'queued' && task.data?.queueReason
+                    ? 'Open computer'
+                    : 'Watch computer'}
             </button>
           )}
         </div>
+      )}
+      {held && (
+        <small>
+          Take control if needed, close sensitive screens, then close the computer panel. Your task will resume
+          automatically.
+        </small>
       )}
       {signIn && (
         <small>
           Sign in on the employee desktop, then return control to continue. Keep passwords and codes out of chat.
         </small>
       )}
-      {actions.length > 0 && (
+      {output && canWatch && person.permissions?.files !== false && (
+        <div className="work-actions">
+          {[sheet, output].filter(Boolean).map((path) => (
+            <button key={path} type="button" className="btn" onClick={() => setPreview(path)}>
+              <FileText size={16} /> {path.endsWith('.ods') ? 'Open spreadsheet' : 'Open document'}
+            </button>
+          ))}
+          {preview && (preview === output || preview === sheet) && (
+            <DriveViewer orgId={org.id} employeeId={person.id} path={preview} onClose={() => setPreview('')} />
+          )}
+        </div>
+      )}
+      {details && actions.length > 0 && (
         <details>
           <summary>
-            <MousePointer2 size={14} /> {actions.length} computer {actions.length === 1 ? 'action' : 'actions'}{' '}
-            <ChevronRight size={13} />
+            <MousePointer2 size={14} /> {delegated && person && person.name + ' · '}
+            {actions.length} computer {actions.length === 1 ? 'action' : 'actions'} <ChevronRight size={13} />
           </summary>
+          <small>
+            First action in {Math.max(0, Math.round((actions[0].at - (task.at ?? actions[0].at)) / 1000))}s ·{' '}
+            {org.approvals.filter((a) => a.taskId === task.id).length} review requests
+          </small>
           <ol>
             {actions.map((e) => (
               <li key={e.id}>
@@ -390,13 +485,13 @@ export function ComputerProgress({ org, task }: { org: Org; task: Task }) {
   )
 }
 
-function TaskOutcome({ org, task, child }: { org: Org; task: Task; child: boolean }) {
+function TaskOutcome({ org, task, child, expanded }: { org: Org; task: Task; child: boolean; expanded: boolean }) {
   const name = org.employees.find((e) => e.id === task.employeeId)?.name
   const phase = taskState(task)
   const issue = String(task.data?.error || '')
   return (
     <>
-      <ComputerProgress org={org} task={task} />
+      <ComputerProgress org={org} task={task} delegated={child} details={!child || expanded} />
       {child &&
         task.files?.map((id) => {
           const f = org.files.find((f) => f.id === id)
@@ -429,7 +524,7 @@ function TaskOutcome({ org, task, child }: { org: Org; task: Task; child: boolea
         <div className="work-line">
           <span>
             {child && name + ' · '}
-            {issue ? displayText(issue, 'Open task details to inspect the error.') : stateLabel(phase)}
+            {issue ? displayText(issue, 'Open task details to inspect the error.') : label(org, task)}
           </span>
           {task.employeeId &&
             /Sign-in or verification required|computer network settings|network-enabled desktop/i.test(issue) && (
@@ -438,8 +533,8 @@ function TaskOutcome({ org, task, child }: { org: Org; task: Task; child: boolea
               </button>
             )}
           <TurnAction org={org} taskId={task.id} state={phase} />
-          {phase === 'blocked' && task.dependencies?.[0] && (
-            <button className="btn" onClick={() => open('task', task.dependencies?.[0])}>
+          {phase === 'blocked' && prerequisite(org, task) && (
+            <button className="btn" onClick={() => open('task', prerequisite(org, task)?.id)}>
               View prerequisite
             </button>
           )}

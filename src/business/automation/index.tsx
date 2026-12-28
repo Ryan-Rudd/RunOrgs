@@ -31,6 +31,8 @@ import {
   setActive,
   studio,
 } from './registry'
+import { RoutineStatus } from './RoutineStatus'
+import { zonedInput } from './clock'
 import './studio.css'
 
 const time = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -89,6 +91,15 @@ function Detail({ org, skill, editBody }: { org: Org; skill: Skill; editBody: (b
   const [show, setShow] = useState(false)
   const lock = useRef(false)
   const b = skill.body
+  const zone = b.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+  const limits =
+    (b.maxRuns ?? 10) +
+    ' runs maximum · ' +
+    (b.runMinutes ?? 15) +
+    ' min and ' +
+    (b.runTurns ?? 20) +
+    ' model turns per run'
+  const first = zonedInput(b.due, zone).replace('T', ' ') + ' ' + zone
   const owner = org.employees.find((e) => e.id === b.employeeId)
   const entries = org.automation!.runs.filter((r) => r.skillId === skill.id)
   const latest = entries.find((r) => r.version === skill.version)
@@ -220,7 +231,9 @@ function Detail({ org, skill, editBody }: { org: Org; skill: Skill; editBody: (b
         <span>
           {b.category} · v{skill.version}
         </span>
-        <span className="au-pill">{skill.active ? 'Enabled' : skill.status}</span>
+        <span className="au-pill">
+          {skill.active ? (skill.scheduleId ? 'Published' : 'Enabled') : skill.status}
+        </span>
       </div>
       <p>{b.description}</p>
       <div className="au-fields au-summary">
@@ -229,7 +242,9 @@ function Detail({ org, skill, editBody }: { org: Org; skill: Skill; editBody: (b
           <strong>{b.trigger}</strong>
           {b.trigger === 'Recurring' && (
             <p>
-              {time(b.due)} · every {b.intervalMinutes} min
+              {first} · every {b.intervalMinutes} min
+              <br />
+              {limits}
             </p>
           )}
         </div>
@@ -239,11 +254,21 @@ function Detail({ org, skill, editBody }: { org: Org; skill: Skill; editBody: (b
           <p>
             {b.procedure.some(fileStep)
               ? 'Owner control · Mousepad · one new file'
-              : 'Local proposals · no external actions'}
+              : b.trigger === 'Recurring'
+                ? b.useDesktop
+                  ? 'Employee desktop · existing permissions'
+                  : 'Standing employee assignment'
+                : 'Local proposals · no external actions'}
           </p>
         </div>
       </div>
-      <TriggerNote body={b} />
+      {skill.scheduleId ? <RoutineStatus orgId={org.id} skill={skill} /> : <TriggerNote body={b} />}
+      {b.trigger === 'Recurring' && (
+        <p>
+          Test skill previews sample data locally. Live runs use the approved instructions and current employee
+          access.
+        </p>
+      )}
       {skill.active && <p>Disable before editing or restoring this responsibility.</p>}
       <div className="row au-actions">
         <button className="primary" disabled={busy} onClick={() => void guard(() => run('Test', b.sample))}>
@@ -268,7 +293,15 @@ function Detail({ org, skill, editBody }: { org: Org; skill: Skill; editBody: (b
                     skill.active ? 'Remove recurring schedule?' : 'Enable recurring work?',
                     skill.active
                       ? 'This stops future triggers. Already queued or running work remains in the execution service.'
-                      : 'The execution service may use provider quota even with this window closed. This sends the approved procedure as a standing employee assignment. Model costs depend on your provider.',
+                      : [
+                          owner?.name + ' · ' + b.name + ' · v' + skill.version,
+                          first + ' · Every ' + b.intervalMinutes + ' min',
+                          limits,
+                          b.useDesktop
+                            ? 'Use the employee desktop with existing permissions.'
+                            : 'Use the employee’s usual tools.',
+                          'Live work can incur provider charges while the app is closed.',
+                        ].join('\n'),
                     switchState,
                   )
                 : switchState()

@@ -50,7 +50,10 @@ export class DesktopNetwork {
       active: this.active.size,
       allowed: this.allowed,
       denied: this.denied,
-      detail: this.detail,
+      detail:
+        this.state === 'ready' && this.diagnosticUntil && Date.now() >= this.diagnosticUntil
+          ? online
+          : this.detail,
     }
   }
 
@@ -176,6 +179,7 @@ export class DesktopNetwork {
     this.requests = this.requests.filter((t) => now - t < 10000)
     if (this.active.size >= 32 || this.requests.length >= 256) {
       this.denied++
+      this.diagnosticUntil = now + 10000
       this.detail = 'Too many website connections. Wait a few seconds and retry.'
       this.send(CLOSE, id)
       return
@@ -184,11 +188,13 @@ export class DesktopNetwork {
       this.denied++
       // Routine background requests should not immediately hide a more
       // specific DNS or TLS failure for an approved website.
-      if (now >= this.diagnosticUntil)
+      if (now >= this.diagnosticUntil) {
+        this.diagnosticUntil = 0
         this.detail =
           this.state === 'offline'
             ? offline
             : 'Blocked requests can include background traffic. Check website rules if content is missing.'
+      }
       this.send(CLOSE, id)
       return
     }
@@ -231,8 +237,12 @@ export class DesktopNetwork {
         if (this.active.get(t.id) !== t) return
         clearTimeout(t.deadline)
         this.allowed++
-        this.diagnosticUntil = 0
-        this.detail = online
+        // A successful background request does not mean the failing script
+        // or page recovered. Preserve the diagnostic briefly across traffic.
+        if (Date.now() >= this.diagnosticUntil) {
+          this.diagnosticUntil = 0
+          this.detail = online
+        }
       })
       socket.on('error', () => this.finish(t, 'Website connection failed. Check host connectivity.'))
       socket.on('close', () => this.finish(t))

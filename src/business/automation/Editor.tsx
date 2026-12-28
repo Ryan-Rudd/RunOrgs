@@ -3,13 +3,8 @@ import { ArrowDown, ArrowUp, ArrowDownRight, Check, Plus, Trash2, Workflow } fro
 import type { Org } from '../../model'
 import { categories, modes, operations, triggers, type Body, type Step, type Skill } from './schema'
 import { defaults, fileStep, guidance, step } from './procedure'
+import { fromZonedInput, zonedInput } from './clock'
 export const available = (o: Org) => o.employees.filter((e) => !e.archived)
-const dateTime = (ms: number) => {
-  const d = new Date(ms)
-  return Number.isFinite(d.getTime())
-    ? new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-    : ''
-}
 export const builtInTriggers = [
   'New document',
   'Spreadsheet update',
@@ -175,6 +170,8 @@ export function Editor({
   cancel: () => void
 }) {
   const [body, set] = useState(initial)
+  const zone = body.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+  const zones = [...new Set([zone, 'UTC', ...Intl.supportedValuesOf('timeZone')])]
   const patch = (values: Partial<Body>) => set((b) => ({ ...b, ...values }))
   const dependencies = org.automation?.skills.filter((s) => s.id !== editing?.id) ?? []
   return (
@@ -184,7 +181,10 @@ export function Editor({
         <button className="btn" onClick={cancel}>
           Cancel
         </button>
-        <button className="primary" onClick={() => commit(body)}>
+        <button
+          className="primary"
+          onClick={() => commit(body.trigger === 'Recurring' ? { ...body, zone } : body)}
+        >
           Save draft
         </button>
       </div>
@@ -247,12 +247,67 @@ export function Editor({
         {body.trigger === 'Recurring' ? (
           <>
             <label>
-              First run · local time
+              First run
               <input
                 type="datetime-local"
-                value={dateTime(body.due)}
-                onChange={(e) => patch({ due: new Date(e.target.value).getTime() })}
+                value={zonedInput(body.due, zone)}
+                onChange={(e) => patch({ due: fromZonedInput(e.target.value, zone), zone })}
               />
+            </label>
+            <label>
+              Time zone
+              <select
+                value={zone}
+                onChange={(e) =>
+                  patch({
+                    zone: e.target.value,
+                    due: fromZonedInput(zonedInput(body.due, zone), e.target.value),
+                  })
+                }
+              >
+                {zones.map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </select>
+            </label>
+            {!Number.isFinite(body.due) && <p role="alert">Choose a valid time in this zone.</p>}
+            <label>
+              Maximum runs
+              <input
+                type="number"
+                min={1}
+                max={10000}
+                value={body.maxRuns ?? 10}
+                onChange={(e) => patch({ maxRuns: Number(e.target.value) })}
+              />
+            </label>
+            <label>
+              Model turns per run, including delegated work
+              <input
+                type="number"
+                min={1}
+                max={250}
+                value={body.runTurns ?? 20}
+                onChange={(e) => patch({ runTurns: Number(e.target.value) })}
+              />
+            </label>
+            <label>
+              Minutes per run, including waits
+              <input
+                type="number"
+                min={1}
+                max={1440}
+                value={body.runMinutes ?? 15}
+                onChange={(e) => patch({ runMinutes: Number(e.target.value) })}
+              />
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={!!body.useDesktop}
+                onChange={(e) => patch({ useDesktop: e.target.checked })}
+              />
+              Use the employee’s desktop under its current permissions
             </label>
             <label>
               Repeat every (minutes)
@@ -381,7 +436,7 @@ export function Editor({
         Additional examples
         <textarea value={body.examples} maxLength={1200} onChange={(e) => patch({ examples: e.target.value })} />
       </label>
-      <button className="primary" onClick={() => commit(body)}>
+      <button className="primary" onClick={() => commit(body.trigger === 'Recurring' ? { ...body, zone } : body)}>
         Save and review
       </button>
     </section>

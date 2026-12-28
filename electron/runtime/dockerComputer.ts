@@ -1,5 +1,11 @@
 import { GuestBrowser, type GuestBrowserAction, type GuestBrowserView } from './guestBrowser'
-import { guestApp, revokeGuestApps, type GuestAppAction, type GuestAppResult } from './guestApps'
+import {
+  checkNamedArtifact,
+  guestApp,
+  revokeGuestApps,
+  type GuestAppAction,
+  type GuestAppResult,
+} from './guestApps'
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { promisify } from 'node:util'
 import { existsSync } from 'node:fs'
@@ -236,11 +242,22 @@ class Channel {
           child.stdin.write(JSON.stringify(q) + '\n')
         }),
     )
-    this.tail = p.then(
+    // Keep verification inside the ordered channel so the next owner input
+    // cannot race the readback, even with an existing desktop image.
+    const verified = p.then(async (reply) => {
+      if (q.op === 'spreadsheet' || q.op === 'document') {
+        await checkNamedArtifact(docker, this.host, this.name, q, () => {
+          if (!this.host) throw Error('Computer stopped.')
+          authorize?.()
+        })
+      }
+      return reply
+    })
+    this.tail = verified.then(
       () => {},
       () => {},
     )
-    return p
+    return verified
   }
 }
 const legacyWindows = `

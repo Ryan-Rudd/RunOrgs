@@ -27,10 +27,13 @@ export type GuestBrowserView = {
   url: string
   title: string
   text: string
+  firstParagraph?: string
   links: { id: number; label: string }[]
   headings: string[]
   canSearch: boolean
   canScroll: boolean
+  table?: { rows: string[][]; page: number; next?: number }
+  pagination?: { from: number; to: number }
   handoff?: 'sign-in' | 'challenge' | 'restricted'
   actions?: string[]
 }
@@ -197,11 +200,38 @@ const element = z.object({
 })
 type ElementRef = z.infer<typeof element>
 const ref = (e: ElementRef) => e['element-6066-11e4-a52e-4f735466cecf']
+const tableSchema = z
+  .object({
+    rows: z
+      .array(z.array(z.string().max(256)).min(1).max(10))
+      .min(2)
+      .max(50),
+    hasNext: z.boolean(),
+  })
+  .refine(({ rows }) => {
+    const header = rows[0].map((name) => name.trim().toLowerCase())
+    return (
+      header.every(Boolean) &&
+      new Set(header).size === header.length &&
+      rows.every(
+        (row) =>
+          row.length === header.length &&
+          row.every(
+            (value) =>
+              value === sanitize(value) &&
+              !/^(?:[=+@]|-(?!\d))|\b(?:pass(?:word|phrase|code)|secret|token|bearer|cookie|otp|cvv|authorization|credential|api[ _-]?key|private[ _-]?key)\b|https?:\/\/\S*[@?#]/i.test(
+                value,
+              ),
+          ),
+      )
+    )
+  })
 const pageSchema = z.object({
   url: z.string().max(2048),
   handoff: z.enum(['sign-in', 'challenge', 'restricted']).optional(),
   title: z.string().max(240).optional(),
   paragraphs: z.array(z.string().max(2000)).max(30).default([]),
+  firstParagraph: z.string().max(2000).optional(),
   headings: z.array(z.string().max(180)).max(80).default([]),
   links: z
     .array(z.object({ label: z.string().max(120), href: z.string().max(2048), node: element }))
@@ -212,12 +242,37 @@ const pageSchema = z.object({
     .nullable()
     .optional(),
   canScroll: z.boolean().default(false),
+  loading: z.boolean().optional(),
+  retryable: z.boolean().optional(),
+  table: tableSchema.optional().catch(undefined),
+  pageNumber: z.number().int().min(1).max(99999).optional(),
+  status: z.number().int().min(0).max(599).optional(),
   toc: element.nullable().optional(),
   section: element.nullable().optional(),
 })
 
 // A fixed extractor, isolated by Marionette's sandbox. No page source, cookies,
 // input values, data attributes, URL parameters or password nodes are returned.
+// Keep browser-generated errors separate from page text. Never return the
+// internal failure URL, which can include the full address and query string.
+const locationCheck = String.raw`
+return document.documentURI.startsWith('about:') ? (()=>{
+  const uri = new URL(document.documentURI);
+  const reason = uri.searchParams.get('e');
+  if(uri.pathname==='certerror'||reason==='nssBadCert'||reason==='nssFailure2')return 'certificate';
+  if(reason==='dnsNotFound'||reason==='proxyResolveFailure')return 'dns';
+  if(reason==='netTimeout'||reason==='netReset'||reason==='connectionFailure')return 'network';
+  if(reason==='proxyConnectFailure')return 'proxy';
+  return null;
+})() : location.origin+location.pathname;
+`
+const diagnostics = new Map([
+  ['certificate', 'Firefox could not establish a trusted TLS connection.'],
+  ['dns', 'Firefox could not resolve the website address.'],
+  ['network', 'Firefox lost the connection or the website timed out.'],
+  ['proxy', 'Firefox could not reach the computer’s website relay.'],
+])
+
 const extract = String.raw`
 const wanted=arguments[0], expected=arguments[1];
 const loc=location.origin+location.pathname;
@@ -242,7 +297,14 @@ const plain=(n,max=180)=>{
   }
   return s.replace(/\s+/g,' ').trim().slice(0,max);
 };
+const status=performance.getEntriesByType?.('navigation')[0]?.responseStatus||0;
+if(status>=400)return {url:loc,status};
 const root=document.querySelector('article')||document.querySelector('main,[role=main]')||document.body;
+if(!root)return {url:loc,loading:true};
+const pending=document.readyState==='loading'||has('main[aria-busy=true],[role=main][aria-busy=true],body[aria-busy=true]');
+const retryable=!location.search&&!location.hash&&!document.querySelector('form,iframe,input');
+const pageNumber=!location.search ? 1 : /^\?page=[1-9]\d{0,4}$/.test(location.search) ?
+  Number(location.search.slice(6)) : undefined;
 const hd=Array.from(root.querySelectorAll('h1,h2,h3,h4')).slice(0,120).map(node=>({node,label:plain(node)})).filter(h=>h.label);
 const match=hd.find(h=>wanted&&h.label.toLowerCase()===wanted.toLowerCase());
 const heading=match?.node||null;
@@ -268,14 +330,32 @@ if(info){
   const dates=fields.filter(s=>/\b(?:1\d{3}|20\d{2})\b/.test(s));
   paragraphs.push(...Array.from(new Set([...dates,...fields])).slice(0,11));
 }
-let used=0;
+let used=0,firstParagraph='';
 for(const n of root.querySelectorAll('h1,h2,h3,h4,p,dt,dd,li,pre,blockquote,tr')){
   if(used>=10500||paragraphs.length>=30)break;
   if(n.closest('.infobox,nav,header,footer,aside,form,[role=navigation]')||top(n)<begin||top(n)>=end)continue;
   const s=plain(n,2000);
+  if(arguments[2] && !firstParagraph && n.tagName==='P' && s)firstParagraph=s;
   if(s&&!paragraphs.includes(s)){paragraphs.push(s);used+=s.length}
 }
+// Discover only an adjacent page of this document. Raw query values and form
+// controls never become model-facing navigation targets.
 const links=[];
+if(pageNumber && !location.hash && !document.querySelector('base[target]')){
+  for(const delta of [1,-1]){
+    const dest=pageNumber+delta;
+    if(dest<1||dest>99999)continue;
+    const query='?page='+dest;
+    for(const a of root.ownerDocument.querySelectorAll('a[href]')){
+      if(a.href!==loc+query||!shown(a)||a.closest('button,form,[role=button],[role=dialog],[data-private]')||
+        (a.target&&a.target!=='_self')||a.hasAttribute('download')||a.hasAttribute('ping')||a.hasAttribute('onclick'))continue;
+      const label=(a.getAttribute('aria-label')||a.innerText||a.textContent||'').trim();
+      if(!(delta===1?/^(?:next(?: page)?|›|»|→)$/i:/^(?:prev(?:ious)?(?: page)?|‹|«|←)$/i).test(label)&&
+        !(label===String(dest)&&a.closest('nav,[role=navigation]')))continue;
+      links.push({label:(delta===1?'Next':'Previous')+' page ('+dest+')',href:a.href,node:a});break;
+    }
+  }
+}
 for(const a of root.querySelectorAll('a[href]')){
   if(links.length>=90)break;
   if(!shown(a)||a.closest('form,button,[role=button]')||a.target&&a.target!=='_self'||a.hasAttribute('onclick')||
@@ -297,9 +377,78 @@ for(const input of document.querySelectorAll('input[type=search],input[name=sear
     (!['family','language','title','go','ns0','uselang'].includes(e.name)||!['hidden','select-one','submit'].includes(e.type))))continue;
   search={url:form.action,input,submit};break;
 }
-return {url:loc,title:document.title.slice(0,240),paragraphs,links,headings:hd.slice(0,80).map(h=>h.label),
+const loading=pending||(arguments[2]===true&&document.readyState!=='complete'&&document.querySelectorAll('table').length===1)||(!search&&!links.length&&paragraphs.length>0&&
+  paragraphs.every(p=>/^(?:loading|please wait|starting|one moment)[. …]*$/i.test(p)));
+// Optional public-only structured export. Never infer complete records from
+// the intentionally truncated model-facing paragraph excerpt above.
+const records=()=>{
+  if(arguments[2]!==true||!pageNumber||location.hash||loading||document.readyState!=='complete')return;
+  const tables=document.querySelectorAll('table');
+  if(tables.length!==1||document.querySelector('[aria-busy=true],[role=grid],iframe,[role=progressbar]'))return;
+  const table=tables[0];
+  if(table.rows.length<2||table.rows.length>50||table.closest(exclude)||
+    table.querySelector('tfoot,[rowspan],[colspan],[aria-rowindex],[aria-colindex],'+exclude)||
+    table.matches('[aria-rowcount],[aria-colcount],[role=presentation]'))return;
+  const visible=n=>{
+    if(!shown(n))return false;
+    for(let e=n;e;e=e.parentElement){
+      const css=getComputedStyle(e);
+      if(css.display==='none'||css.visibility!=='visible'||css.opacity==='0'||css.contentVisibility==='hidden')return false;
+    }
+    return true;
+  };
+  const rows=[];
+  for(const tr of table.rows){
+    if(!visible(tr)||!tr.cells.length||tr.cells.length>10||(rows.length&&tr.cells.length!==rows[0].length))return;
+    const row=[];
+    for(const cell of tr.cells){
+      if(cell.tagName!==(rows.length?'TD':'TH')||cell.childElementCount||!visible(cell))return;
+      const text=cell.textContent.replace(/\s+/g,' ').trim();
+      if(text.length>256)return;
+      row.push(text);
+    }
+    rows.push(row);
+  }
+  // A hidden, duplicate, disabled, nonnumeric or otherwise unsupported pager
+  // is not evidence that this is the last page.
+  const candidate=links.find(l=>l.href===loc+'?page='+(pageNumber+1));
+  let forward=0;
+  for(const node of document.querySelectorAll('a,button,[role=button],[role=link],input[type=submit],input[type=button],link[rel~=next]')){
+    const label=(node.getAttribute('aria-label')||node.innerText||node.textContent||'').trim();
+    const hint=node.getAttribute('href')||'';
+    const numeric=label.match(/^(?:page\s*)?(\d+)$/i);
+    const isForward=node.matches('[rel~=next]')||/\b(?:next|load more|show more|last page)\b|[›»→]/i.test(label)||
+      (!!numeric && Number(numeric[1])>pageNumber && node.closest('nav,[role=navigation]'))||
+      (/[?&](?:page|cursor|offset|after|start)=/i.test(hint) && !links.some(l=>l.node===node&&l.href===loc+'?page='+(pageNumber-1)));
+    if(!isForward)continue;
+    if(node!==candidate?.node||!visible(node)||node.closest('[aria-disabled=true],[disabled]')||++forward>1)return;
+  }
+  if(!!candidate!==!!forward)return;
+  return {rows,hasNext:!!forward};
+};
+const table=records();
+return {url:loc,title:document.title.slice(0,240),paragraphs,links,loading,retryable,...(firstParagraph?{firstParagraph}:{}),...(table?{table}:{}),...(pageNumber ? {pageNumber} : {}),headings:hd.slice(0,80).map(h=>h.label),
  search,canScroll:scrollY+innerHeight+5<document.documentElement.scrollHeight,toc,section:heading};
 `
+
+type Page = z.output<typeof pageSchema>
+function pagination(link: { href: string; label: string }, page: Page) {
+  if (!page.pageNumber) return
+  for (const delta of [1, -1]) {
+    const dest = page.pageNumber + delta
+    if (dest < 1 || dest > 99999) continue
+    if (
+      link.href === page.url + '?page=' + dest &&
+      link.label === (delta === 1 ? 'Next' : 'Previous') + ' page (' + dest + ')'
+    )
+      return dest
+  }
+}
+const contentChanged = (before: Page, after: Page) =>
+  before.paragraphs.join('\n') !== after.paragraphs.join('\n') ||
+  before.headings.join('\n') !== after.headings.join('\n') ||
+  (!after.paragraphs.length &&
+    before.links.map((l) => l.label).join('\n') !== after.links.map((l) => l.label).join('\n'))
 
 type Reply = { ok?: boolean; value?: unknown; error?: string }
 class Transport {
@@ -522,6 +671,7 @@ export class GuestBrowser {
       send('ExecuteScript', { script, args, newSandbox: true, sandbox: 'default', line: 1, filename: 'runorgs' })
     const click = (e: ElementRef) => send('ElementClick', { id: ref(e) })
     const actions: string[] = []
+    let transition: GuestBrowserView['pagination']
     if (target) {
       await send('Navigate', { url: target.href })
       actions.push('Opened the website')
@@ -529,10 +679,9 @@ export class GuestBrowser {
       if (action.op === 'signIn') return { ...stop('sign-in', target.origin), actions }
     }
     const observe = async (heading = '') => {
-      const loc = await js(
-        "return document.documentURI.startsWith('about:') ? null : location.origin+location.pathname;",
-      )
+      const loc = await js(locationCheck.trim())
       if (typeof loc !== 'string') throw Error(failure)
+      if (diagnostics.has(loc)) throw Error(diagnostics.get(loc))
       const reason = challenge.test(loc) ? 'challenge' : login.test(loc) ? 'sign-in' : 'restricted'
       let url: URL
       try {
@@ -541,8 +690,14 @@ export class GuestBrowser {
         if (loc.startsWith('null') || loc.startsWith('about:')) throw Error(failure)
         return pageSchema.parse({ url: '', handoff: reason })
       }
-      const page = pageSchema.safeParse(await js(extract, heading, loc))
+      const page = pageSchema.safeParse(
+        await js(extract, heading, loc, session.startsWith('public:') && !this.ownerIntervened),
+      )
       if (!page.success || page.data.url !== loc) throw Error(failure)
+      const status = page.data.status ?? 0
+      if (status === 401) return pageSchema.parse({ url: '', handoff: 'sign-in' })
+      if (status === 429) throw Error('The website is limiting requests. Wait before trying again.')
+      if (status >= 400) throw Error('The website returned HTTP ' + status + '. Firefox stopped without retrying.')
       if (page.data.search) {
         try {
           const u = href(page.data.search.url, rules, 'search')
@@ -553,7 +708,49 @@ export class GuestBrowser {
       }
       return page.data
     }
-    let page = await observe(action.op === 'section' ? action.heading : '')
+    // WebDriver's eager load returns before many apps finish rendering. Use
+    // bounded, guarded reads that also work for same-document transitions.
+    // Never replay a click, search, employee navigation or an HTTP error.
+    const ready = async (heading = '', previous?: Page, destination?: number) => {
+      let retried = false
+      const started = Date.now()
+      for (let i = 0; i < 42 && Date.now() - started < 14000; i++) {
+        const snapshot = await observe(heading)
+        if (snapshot.handoff) return snapshot
+        const readable =
+          !snapshot.loading &&
+          (snapshot.paragraphs.length || snapshot.search || snapshot.headings.length || snapshot.links.length)
+        if (
+          readable &&
+          (!previous || contentChanged(previous, snapshot)) &&
+          (!destination || (snapshot.url === previous?.url && snapshot.pageNumber === destination))
+        )
+          return snapshot
+        if (
+          i === 20 &&
+          !previous &&
+          action.op === 'navigate' &&
+          target &&
+          session.startsWith('public:') &&
+          !this.ownerIntervened &&
+          snapshot.retryable &&
+          snapshot.url === target.href &&
+          !readable
+        ) {
+          await send('Navigate', { url: target.href })
+          actions.push('Retried a public page that did not finish loading')
+          retried = true
+        }
+        await delay(250)
+      }
+      if (previous) throw Error('Firefox could not verify changed page content. The action was not repeated.')
+      throw Error(
+        'Firefox found no usable content' +
+          (retried ? ' after one retry' : '') +
+          '. Check for missing scripts or blocked resources.',
+      )
+    }
+    let page = await ready(action.op === 'section' ? action.heading : '')
     if (page.handoff) return { ...stop(page.handoff), actions }
     if (action.op === 'search') {
       const field = page.search
@@ -579,22 +776,9 @@ export class GuestBrowser {
         ref(fresh.search.submit) !== ref(field.submit)
       )
         throw Error('The website changed before searching.')
-      const before = await js('return performance.timeOrigin')
       await send('ElementSendKeys', { id, text: '\uE007' })
       actions.push('Pressed Enter to search')
-      // A readyState check alone can return the previous document while
-      // Firefox is still waiting for the search redirect to start.
-      let settled = false
-      for (let i = 0; i < 80; i++) {
-        await delay(250)
-        if (await js("return performance.timeOrigin!==arguments[0] && document.readyState==='complete'", before)) {
-          settled = true
-          break
-        }
-      }
-      if (!settled) throw Error('Firefox did not finish loading the search results.')
-      await delay(250)
-      page = await observe()
+      page = await ready('', fresh)
     } else if (action.op === 'scroll') {
       const changed = await js(
         'const y=scrollY;window.scrollBy({top:arguments[0]*innerHeight*.8,behavior:"instant"});return scrollY!==y;',
@@ -607,11 +791,15 @@ export class GuestBrowser {
         (link) => link.href === prior?.url && link.label === prior.label && ref(link.node) === prior.element,
       )
       if (!item) throw Error('The page changed. Read it again before choosing a link.')
-      href(item.href, rules, 'link')
+      const destination = pagination(item, page)
+      if (!destination && href(item.href, rules, 'link').origin !== href(page.url, rules, 'read').origin)
+        throw Error(blocked)
+      const from = page.pageNumber
       await click(item.node)
-      actions.push('Clicked an article link')
-      await delay(350)
-      page = await observe()
+      page = await ready('', page, destination)
+      if (from && destination && !page.handoff && session.startsWith('public:'))
+        transition = { from, to: destination }
+      if (!page.handoff) actions.push(destination ? 'Opened page ' + destination : 'Clicked an article link')
     } else if (action.op === 'section') {
       if (!page.section) throw Error('Choose a section shown in the article headings.')
       if (page.toc) {
@@ -633,14 +821,16 @@ export class GuestBrowser {
     if (page.handoff) return { ...stop(page.handoff), actions }
     const url = href(page.url, rules, 'read')
     const links: GuestBrowserView['links'] = []
+    let next: number | undefined
     for (const link of page.links) {
       if (badAction.test(link.label) || login.test(link.label) || opaque.test(link.label)) continue
       try {
-        if (href(link.href, rules, 'link').origin !== url.origin) continue
+        if (!pagination(link, page) && href(link.href, rules, 'link').origin !== url.origin) continue
       } catch {
         continue
       }
       const id = ++this.sequence
+      if (page.pageNumber && pagination(link, page) === page.pageNumber + 1) next = id
       this.links.set(id, { url: link.href, label: link.label, element: ref(link.node) })
       links.push({ id, label: sanitize(link.label) })
       if (links.length >= 40) break
@@ -648,7 +838,19 @@ export class GuestBrowser {
     actions.push('Read the visible page')
     return {
       url: url.href,
+      ...(transition ? { pagination: transition } : {}),
+      ...(session.startsWith('public:') &&
+      !this.ownerIntervened &&
+      page.table &&
+      page.pageNumber &&
+      !page.loading &&
+      page.table.hasNext === !!next
+        ? { table: { rows: page.table.rows, page: page.pageNumber, ...(next ? { next } : {}) } }
+        : {}),
       title: sanitize(page.title ?? ''),
+      ...(session.startsWith('public:') && !this.ownerIntervened && page.firstParagraph
+        ? { firstParagraph: sanitize(page.firstParagraph) }
+        : {}),
       text: page.paragraphs.map(sanitize).join('\n').slice(0, 10500),
       links,
       headings: page.headings.map(sanitize),

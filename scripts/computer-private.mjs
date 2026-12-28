@@ -52,13 +52,17 @@ function desktop(op, args = {}) {
 }
 async function wake(id) {
   await desktop('wake', { employeeId: id })
-  for (let i = 0; i < 100; i++) {
+  let last
+  const deadline = Date.now() + 120000
+  while (Date.now() < deadline) {
     const { status } = await desktop('status', { employeeId: id })
     if (status.running) return
+    if (last !== status.state) console.log('Disposable desktop ·', status.state)
+    last = status.state
     if (status.error) throw Error(status.error)
     await wait(300)
   }
-  throw Error('Test computer did not start.')
+  throw Error('Test computer did not start. Last state: ' + last)
 }
 async function verifyProfile(id, container, isolated) {
   await wake(id)

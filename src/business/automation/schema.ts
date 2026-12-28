@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { validZone } from './clock'
 
 export const triggers = [
   'Manual',
@@ -76,6 +77,11 @@ export const bodySchema = z.strictObject({
   trigger: z.enum(triggers),
   filter: line(160),
   delayMinutes: z.number().int().min(0).max(1440),
+  zone: z.string().max(80).refine(validZone).optional(),
+  maxRuns: z.number().int().min(1).max(10000).optional(),
+  runTurns: z.number().int().min(1).max(250).optional(),
+  runMinutes: z.number().int().min(1).max(1440).optional(),
+  useDesktop: z.boolean().optional(),
   intervalMinutes: z.number().int().min(1).max(525600),
   due: timestamp,
   missed: z.enum(['skip', 'once']),
@@ -108,6 +114,7 @@ export const skillSchema = revision.extend({
   active: z.boolean(),
   enabledAt: timestamp,
   scheduleId: id.optional(),
+  sourceTaskId: id.optional(),
   revisions: z.array(revision).max(20),
   demonstrations: z.array(demoSchema).max(12),
 })
