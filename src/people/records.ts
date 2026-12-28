@@ -2,6 +2,8 @@ import { log, uid, type Employee, type Org } from '../model'
 import { initializeEmployee } from '../simulation/provision'
 import { hasWork } from '../chat/liveTasks'
 import { usesHermes } from '../operations/execution'
+import { workstationKeys, parseWorkstation } from '../workstations/planSettings'
+import { resourceIssue } from '../workstations/profileTemplates'
 import { canReportTo } from './hierarchy'
 
 // Runtime registration, worker state and browser allocation belong to the
@@ -40,6 +42,12 @@ export function validateEmployee(org: Org, draft: Employee) {
   if (!canReportTo(org.employees, draft.id, draft.managerId))
     return 'Choose an active manager outside this reporting branch.'
   const p = draft.profile
+  if (usesHermes(org) && p?.desktopMode !== 'none') {
+    const parsed = parseWorkstation(p)
+    if (!parsed.success) return 'Review the computer settings in Working environment.'
+    const issue = resourceIssue(parsed.data)
+    if (issue) return issue
+  }
   if (
     p?.computer === 'Shared' &&
     !org.computers.some((c) => c.id === p.sharedComputer && c.status !== 'Terminated' && c.employeeId !== draft.id)
@@ -70,6 +78,7 @@ export function newEmployee(org: Org, source?: Employee): Employee {
     profile: connected
       ? {
           computer: 'None',
+          ...(!source ? { workstationProfile: 'automatic' } : {}),
           ...Object.fromEntries(
             Object.entries(source?.profile ?? {}).filter(([key]) =>
               [
@@ -84,6 +93,9 @@ export function newEmployee(org: Org, source?: Employee): Employee {
                 'timezone',
                 'desktopMode',
                 'desktopPreset',
+                'requiredSoftware',
+                'fileFormats',
+                ...workstationKeys.filter((key) => key !== 'workstationNetwork'),
               ].includes(key),
             ),
           ),

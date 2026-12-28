@@ -4,17 +4,18 @@ import { Check, ChevronDown, Monitor, Plus, Trash2 } from 'lucide-react'
 import { Avatar } from '../ui'
 import { canReportTo, reportingTree } from '../people/hierarchy'
 import { schedules, days } from '../people/roles'
-import type { Employee } from '../model'
+import type { Employee, Org } from '../model'
 import { newEmployee, templates, teamFor, withoutEmployee, type Template } from './templates'
 
 interface TeamProps {
+  org: Org
   employees: Employee[]
   current: string
   hermes?: boolean
   onChange: (employees: Employee[], template?: Template) => void
 }
 
-export function Team({ employees, current, onChange, hermes }: TeamProps) {
+export function Team({ org, employees, current, onChange, hermes }: TeamProps) {
   const [expanded, setExpanded] = useState('')
   const branches = reportingTree(employees)
 
@@ -159,10 +160,11 @@ export function Team({ employees, current, onChange, hermes }: TeamProps) {
                   </div>
                 </>
               )}
+              {hermes && (
+                <DesktopFields org={org} onboarding person={e} change={(profile) => patch(e, { profile })} />
+              )}
               <div className="row">
-                {hermes ? (
-                  <DesktopFields person={e} change={(profile) => patch(e, { profile })} />
-                ) : (
+                {!hermes && (
                   <label className="row grow">
                     <input
                       type="checkbox"

@@ -1,17 +1,23 @@
-import { DesktopDomains } from '../operations/DesktopDomains'
-import { useState } from 'react'
+import { GuestNetwork } from './GuestNetwork'
+import { ApplicationManager } from './ApplicationManager'
+import { Performance, Diagnostics, HostSettings, bytes, detail, measures } from './MachineTools'
+import { Environment, describe } from './Environment'
+import { TemporarySettings } from '../workstations/TemporarySettings'
+import { useRemoteHost } from '../onboarding/runtime-types'
+import type { Allocation } from '../workstations/resources'
+import { computer, type WorkstationHost } from '../runtime/computer'
+import './settings.css'
+export { bytes } from './MachineTools'
+import { useState, useEffect, useRef } from 'react'
 import { Copy, FolderOpen, RotateCw, Trash2, Upload } from 'lucide-react'
 import { Dialog, IconButton } from '../ui'
-import { edit, toast, confirmAction } from '../store'
+import { edit, toast, confirmAction, secondary } from '../store'
 import { log, type Org, type Employee } from '../model'
 import { desktopModes } from '../people/DesktopFields'
 import { encode, checkUpload } from '../resources/DriveContent'
 import { DrivePicker, DriveViewer } from '../resources/DrivePreview'
-import type { Application, ComputerLimits, Hardware } from '../runtime/computer'
+import type { ComputerLimits, Hardware } from '../runtime/computer'
 import type { Session } from './desktopSession'
-
-export const bytes = (n: number) =>
-  n >= 2 ** 30 ? (n / 2 ** 30).toFixed(1) + ' GiB' : (n / 2 ** 20).toFixed(1) + ' MiB'
 
 export function DesktopAccess({ org, enabled }: { org: Org; enabled: () => void }) {
   const allowed = org.settings.employeeDesktop === true
@@ -55,17 +61,21 @@ export function DesktopAccess({ org, enabled }: { org: Org; enabled: () => void 
 }
 const tabs = [
   'Overview',
-  'Hardware',
-  'Operating system',
-  'Applications',
+  'Environment',
+  'Performance',
   'Storage',
-  'Accounts',
+  'Applications',
   'Network',
-  'Permissions',
-  'Snapshots',
+  'Browser',
+  'Lifecycle',
+  'Security',
+  'Backups',
+  'Temporary',
   'Activity',
+  'Diagnostics',
   'Advanced',
 ] as const
+export type SettingsPage = (typeof tabs)[number]
 const numbers = [
   ['cpu', 'CPU cores', 1, 16],
   ['memory', 'RAM (MiB)', 512, 16384],
@@ -85,18 +95,61 @@ export function DesktopSettings({
   person,
   session,
   close,
+  initial = 'Overview',
 }: {
   org: Org
   person: Employee
   session: Session
+  initial?: SettingsPage
   close: () => void
 }) {
   const { status, submit, busy, issue, lease } = session
   const s = status!
-  const [tab, setTab] = useState<(typeof tabs)[number]>('Overview')
+  const [tab, setTab] = useState<SettingsPage>(initial)
+  const remote = useRemoteHost()
+  const pc = org.computers.find((c) => c.employeeId === person.id)
+  const [name, rename] = useState(pc?.name || '')
+  const [proposal, propose] = useState<Allocation>()
+  const [host, setHost] = useState<WorkstationHost>()
+  const pane = useRef<HTMLDivElement>(null)
+  const plan = s.plan?.resolved
+  useEffect(() => {
+    let alive = true
+    if (s.revision != null)
+      void computer(org.id, person.id, { op: 'fleet' }).then(
+        (reply) => {
+          if (alive) setHost(reply.host)
+        },
+        () => {},
+      )
+    return () => {
+      alive = false
+    }
+  }, [org.id, person.id, s.revision])
+  useEffect(() => {
+    if (pane.current) pane.current.scrollTop = 0
+  }, [tab])
+  const advance = (suggestion?: Allocation) => {
+    propose(suggestion)
+    setTab('Environment')
+  }
+  const saveName = () => {
+    if (!name.trim() || name.length > 72 || secondary || !pc) return
+    edit((o) => {
+      if (o.id !== org.id) return
+      const record = o.computers.find((c) => c.id === pc.id && c.employeeId === person.id)
+      if (record) {
+        record.name = name.trim()
+        record.config = { ...record.config, alias: record.name }
+        log(o, 'Renamed computer', 'Computer', person.id)
+      }
+    })
+    rename(name.trim())
+  }
+
   const [hardware, setHardware] = useState<Hardware>(s.hardware)
   const [limits, setLimits] = useState<ComputerLimits>(s.limits)
-  const [apps, setApps] = useState<Application[]>()
+
   const [target, setTarget] = useState('')
   const [confirm, setConfirm] = useState('')
   const [file, setFile] = useState('')
@@ -108,21 +161,6 @@ export function DesktopSettings({
     if (type === 'limits') setLimits(result.status.limits)
     else setHardware(result.status.hardware)
     toast('Computer settings saved.')
-  }
-  async function manageApp(item: Application, op: 'installApp' | 'removeApp' | 'app') {
-    if (!lease || locked) return
-    const result = await submit({ op, app: item.id, lease })
-    if (!result) return
-    if (op === 'app') {
-      close()
-      return
-    }
-    const list = await submit({ op: 'apps' })
-    setApps(list?.apps)
-    const updated = list?.apps?.find((a) => a.id === item.id)
-    if (updated && updated.installed === (op === 'installApp') && (op === 'removeApp' || !updated.updateAvailable))
-      toast(item.name + (op === 'installApp' ? ' installed.' : ' removed.'))
-    else toast('Could not verify the change. Refresh the application list.')
   }
   function upload(f: File) {
     try {
@@ -145,57 +183,116 @@ export function DesktopSettings({
       },
     )
   }
-  const detail = (label: string, value: string | number) => (
-    <div className="row ro-desk-detail">
-      <span className="grow muted">{label}</span>
-      <span>{value}</span>
-    </div>
-  )
   return (
-    <Dialog title={person.name + ' · Computer settings'} width={750} onClose={close}>
+    <Dialog title={person.name + ' · Computer settings'} width={850} onClose={close}>
       <div className="ro-desk-config">
-        <nav>
+        <nav aria-label="Computer settings sections">
           {tabs.map((name) => (
             <button
               key={name}
               aria-current={tab === name ? 'page' : undefined}
               onClick={() => {
+                propose(undefined)
                 setTab(name)
-                if (name === 'Applications' && s.running)
-                  void submit({ op: 'apps' }).then((result) => setApps(result?.apps))
               }}
             >
               {name}
             </button>
           ))}
         </nav>
-        <div className="stack">
+        <div className="stack" ref={pane}>
           <h3>{tab}</h3>
           {issue && (
             <p role="alert" className="ro-desk-alert">
               {issue}
             </p>
           )}
+
           {tab === 'Overview' && (
             <>
-              {detail('Status', s.state)}
-              {detail('Provider', s.provider)}
-              {detail('Computer', desktopModes[s.hardware.mode])}
-              {detail('CPU', s.running && !s.memory ? 'Measuring…' : s.cpu.toFixed(1) + '%')}
-              {detail('Memory', s.running && !s.memory ? 'Measuring…' : bytes(s.memory))}
-              {detail('Persistent storage', bytes(s.storage))}
+              {measures(s)}
+              {pc && !secondary && (
+                <div className="row wf-name">
+                  <label className="field grow">
+                    Computer name
+                    <input maxLength={72} value={name} onChange={(e) => rename(e.target.value)} />
+                  </label>
+                  <button
+                    className="btn"
+                    disabled={locked || !name.trim() || name.trim() === pc.name}
+                    onClick={saveName}
+                  >
+                    Rename
+                  </button>
+                </div>
+              )}
+              {detail('Assigned to', person.name + ' · ' + person.role)}
+              {detail('Status', s.sleeping && s.state === 'Stopped' ? 'Sleeping' : s.state)}
+              {detail(
+                'Provider',
+                s.provider + (remote == null ? '' : remote ? ' · Remote host' : ' · Local host'),
+              )}
+              {detail('Operating environment', describe(s))}
+              {detail(
+                'Computer profile',
+                plan
+                  ? (s.plan?.desired.profile === 'automatic' ? 'Automatic · ' : '') + plan.profile
+                  : 'Existing configuration',
+              )}
+              {detail('Lifecycle', desktopModes[s.hardware.mode])}
+              {plan?.estimatedHourlyCost != null &&
+                detail('Configured hourly estimate', String(plan.estimatedHourlyCost))}
+              {s.activeApps?.length ? detail('Active applications', s.activeApps.join(', ')) : null}
+              {s.pending && (
+                <p className="ro-desk-alert">
+                  This employee’s preferences differ from the current computer. Review them in Environment.
+                </p>
+              )}
+              {s.reason && <p>{s.reason}</p>}
+              {s.resources?.advice && (
+                <button className="btn" onClick={() => setTab('Performance')}>
+                  Review suggestion · {s.resources.advice.title}
+                </button>
+              )}
+              {s.plan?.blocked.map((reason, i) => (
+                <p key={i} role="alert" className="ro-desk-alert">
+                  {reason}
+                </p>
+              ))}
+              {s.plan?.explanation && (
+                <details>
+                  <summary>Why this setup?</summary>
+                  <p>{s.plan.explanation}</p>
+                  {s.plan.limitations.map((item, i) => (
+                    <p key={i} className="muted">
+                      {item}
+                    </p>
+                  ))}
+                </details>
+              )}
               {s.state === 'Unprovisioned' && (
-                <button className="btn" disabled={locked} onClick={() => void submit({ op: 'provision' })}>
+                <button
+                  className="btn"
+                  disabled={locked || !!s.plan?.blocked.length || org.settings.employeeDesktop !== true}
+                  onClick={() => void submit({ op: 'provision' })}
+                >
                   Provision without starting
                 </button>
               )}
-              <p className="muted">
-                Start Docker Desktop or Engine on the host, then build the desktop image with{' '}
-                <code>npm run computer:build</code> from the RunOrgs repository.
-              </p>
             </>
           )}
-          {tab === 'Hardware' && (
+          {tab === 'Performance' && <Performance session={session} edit={advance} />}
+          {tab === 'Environment' && s.revision != null && (
+            <Environment
+              key={s.revision}
+              org={org}
+              person={person}
+              session={session}
+              proposal={proposal}
+              host={host}
+            />
+          )}
+          {tab === 'Environment' && s.revision == null && (
             <form
               className="stack"
               onSubmit={(e) => {
@@ -241,112 +338,51 @@ export function DesktopSettings({
               </button>
             </form>
           )}
-          {tab === 'Operating system' && (
-            <>
-              {detail('Platform', s.provider)}
-              <p>
-                {s.provider.toLowerCase().includes('kata')
-                  ? 'Linux container running with Kata. Confirm isolation requirements on the execution host.'
-                  : 'Linux desktop in a Docker container. Containers share the execution host kernel. Use a dedicated host for sensitive work.'}
-              </p>
-              <p className="muted">
-                Saved home files and profiles persist. Shutdown releases compute and does not preserve application
-                memory.
-              </p>
-            </>
-          )}
+
           {tab === 'Applications' && (
+            <ApplicationManager session={session} close={close} browse={person.permissions?.browse !== false} />
+          )}
+          {tab === 'Temporary' && (
+            <TemporarySettings key={org.id + '-' + person.id} org={org} person={person} session={session} />
+          )}
+          {tab === 'Diagnostics' && <Diagnostics session={session} host={host} />}
+          {tab === 'Lifecycle' && (
             <>
-              {!s.running ? (
-                <p className="muted">Start the desktop to inspect installed applications.</p>
-              ) : apps?.length ? (
-                apps.map((a) => (
-                  <div className="row ro-desk-detail" key={a.id}>
-                    <div className="grow">
-                      <strong>
-                        {a.name} · {a.version}
-                      </strong>
-                      <p className="muted">
-                        {a.publisher} · {bytes(a.size)}
-                      </p>
-                      {(a.optional || a.installed === false) && (
-                        <small>
-                          <span>
-                            {a.updateAvailable
-                              ? 'Update required'
-                              : a.installed === false
-                                ? 'Available offline'
-                                : 'Installed'}
-                          </span>
-                          {' · '}Employee files and display
-                        </small>
-                      )}
-                    </div>
-                    {(a.optional || a.installed === false) && lease && (
-                      <>
-                        {a.installed !== false && (
-                          <button
-                            className="btn"
-                            disabled={locked || a.updateAvailable}
-                            onClick={() => void manageApp(a, 'app')}
-                          >
-                            Open
-                          </button>
-                        )}
-                        {(a.installed === false || a.updateAvailable) && (
-                          <button
-                            disabled={locked}
-                            className="btn"
-                            onClick={() => void manageApp(a, 'installApp')}
-                          >
-                            {a.updateAvailable ? 'Update' : 'Install'}
-                          </button>
-                        )}
-                        {a.installed !== false && (
-                          <button
-                            className="btn"
-                            disabled={locked}
-                            onClick={() =>
-                              confirmAction(
-                                'Remove ' + a.name + '?',
-                                'Close the application and save any open documents before removing this package.',
-                                () => void manageApp(a, 'removeApp'),
-                              )
-                            }
-                          >
-                            Remove
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                ))
-              ) : (
-                <p className="muted">{busy ? 'Reading installed applications…' : 'No inventory available.'}</p>
+              {detail('Start behavior', desktopModes[s.hardware.mode])}
+              {detail(
+                'Idle timeout',
+                s.hardware.mode === 'automatic' ? s.hardware.idleMinutes + ' min' : 'Not active',
               )}
-              {!lease && s.running && (
-                <p className="muted">Take control in focused view to manage optional applications.</p>
-              )}
-              <p className="muted">
-                Optional applications come from the approved offline catalog. Rebuild the desktop image on the host
-                to update the catalog and built-in packages.
+              {s.lastActive && detail('Last activity', new Date(s.lastActive).toLocaleString())}
+              <p>
+                On demand starts the computer for approved work. An idle shutdown releases CPU and memory. Saved
+                files remain in the employee’s home folder. Open applications and unsaved work do not survive
+                shutdown.
               </p>
-              {s.running && (
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={locked}
-                  onClick={() => void submit({ op: 'apps' }).then((result) => setApps(result?.apps))}
-                >
-                  Refresh applications
-                </button>
-              )}
+              <p className="muted">
+                Always running uses host capacity between assignments. Availability still depends on host limits
+                and company policy.
+              </p>
+              <button className="btn" onClick={() => advance()}>
+                Edit startup and idle settings
+              </button>
             </>
           )}
           {tab === 'Storage' && (
             <>
               {detail('Home folder', bytes(s.storage))}
               {detail('Storage budget', s.hardware.storage + ' GiB')}
+              {detail('Enforcement', host?.capabilities?.hardStorageQuota ? 'Hard quota' : 'Monitored budget')}
+              {s.resources?.host?.diskFreeMiB != null &&
+                detail('Free host disk', bytes(s.resources.host.diskFreeMiB * 2 ** 20))}
+              <p className="muted">
+                This employee’s private home persists after shutdown. Shared copies appear in Shared. Review access
+                to Company Drive separately in Files.
+              </p>
+              <button className="btn" onClick={() => setTab('Backups')}>
+                Manage backups
+              </button>
+
               {s.running ? (
                 <button className="btn" onClick={() => setFile('picker')} disabled={locked}>
                   <FolderOpen />
@@ -376,29 +412,82 @@ export function DesktopSettings({
               )}
             </>
           )}
-          {tab === 'Accounts' && (
-            <p>
-              Take control, turn on Private input and focus the login field. Sign in manually or select an approved
-              Vault login on a local host. Complete MFA yourself and close any sensitive screens before returning
-              control.
-            </p>
+          {tab === 'Browser' && (
+            <>
+              {detail(
+                'Browser profile',
+                plan?.browser === 'none' ? 'No browser in this setup' : 'Private employee home',
+              )}
+              {detail(
+                'Browser access',
+                person.permissions?.browse === false ? 'Blocked' : 'Subject to network policy',
+              )}
+              {plan?.browser !== 'none' && (
+                <>
+                  <p>
+                    Firefox keeps supported sessions and preferences with this computer. Downloads may contain
+                    sensitive information. Check the active account directly in Firefox and use its settings to
+                    manage cookies, history and downloads.
+                  </p>
+                  {lease && (
+                    <button
+                      className="btn"
+                      disabled={locked || person.permissions?.browse === false}
+                      onClick={async () => {
+                        const privateResult = await submit({ op: 'private', enabled: true, lease })
+                        if (privateResult?.status.private) {
+                          close()
+                          await submit({ op: 'app', app: 'browser', lease })
+                        }
+                      }}
+                    >
+                      Open Firefox in private input
+                    </button>
+                  )}
+
+                  <p>
+                    Take control, turn on Private input and focus the login field. Sign in manually or select an
+                    approved Vault login on a local host. Complete MFA yourself and close any sensitive screens
+                    before returning control.
+                  </p>
+                </>
+              )}
+            </>
           )}
-          {tab === 'Network' && <DesktopDomains />}
-          {tab === 'Permissions' && (
+          {tab === 'Network' && <GuestNetwork org={org} person={person} session={session} />}
+
+          {tab === 'Security' && (
             <>
               {detail('Hermes desktop actions', org.settings.employeeDesktop === true ? 'Enabled' : 'Disabled')}
               {detail('Employee desktop preference', desktopModes[person.profile?.desktopMode || 'automatic'])}
+              {detail('Computer access', person.permissions?.computer === false ? 'Blocked' : 'Subject to policy')}
+              {detail('File access', person.permissions?.files === false ? 'Blocked' : 'Subject to policy')}
+              {detail('Guest connection', s.network?.status?.state || 'Not reported')}
+              {detail(
+                'Desktop control',
+                lease
+                  ? 'This window'
+                  : s.state === 'Owner controlling'
+                    ? 'Another window'
+                    : 'Exclusive owner lease required',
+              )}
+              <p>
+                Computer images share the runtime kernel. Use trusted software on an isolated host. The application
+                manager uses approved packages only. Private input hides frames from other viewers until you return
+                control.
+              </p>
               {detail('Managed browser', person.permissions?.browse === false ? 'Disabled' : 'Subject to policy')}
               <p className="muted">
                 Manage employee permissions in the employee profile. Grant access to individual logins in Vault.
               </p>
             </>
           )}
-          {tab === 'Snapshots' && (
+          {tab === 'Backups' && (
             <>
               <p className="muted">
                 Shut down before creating or restoring a snapshot. Snapshots include saved home files and may
-                contain sensitive account data.
+                contain sensitive account data. A restore replaces current files and restores the saved
+                configuration if available. RunOrgs creates a rollback point first.
               </p>
               <button
                 className="btn"
@@ -412,6 +501,9 @@ export function DesktopSettings({
                 <div className="row" key={p.id}>
                   <span className="grow">
                     {new Date(p.at).toLocaleString()} · {p.auto ? 'Auto' : 'Manual'}
+                    {p.verified ? ' · Verified' : ''}
+                    {p.revision != null ? ' · Revision ' + p.revision : ''}
+                    {p.bytes != null ? ' · ' + bytes(p.bytes) : ''}
                   </span>
                   <IconButton
                     label="Restore snapshot"
@@ -419,7 +511,7 @@ export function DesktopSettings({
                     onClick={() =>
                       confirmAction(
                         'Restore this snapshot?',
-                        'This replaces the employee’s current home folder with the selected version. Back up current files first.',
+                        'This replaces the employee’s saved home files and restores the saved computer configuration when available. RunOrgs creates a rollback point first.',
                         () => void submit({ op: 'restore', id: p.id }),
                       )
                     }
@@ -468,6 +560,7 @@ export function DesktopSettings({
           )}
           {tab === 'Advanced' && (
             <>
+              {s.resources && <HostSettings session={session} />}
               <div className="row">
                 <label className="field grow">
                   Container ID

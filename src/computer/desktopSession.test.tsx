@@ -173,3 +173,31 @@ it('stops accepting owner input after a failed heartbeat', async () => {
   await tick(20)
   expect(received().some((c) => c.op === 'input')).toBe(false)
 })
+it('makes no image requests for headless computers, even while they are running', async () => {
+  status = {
+    ...status,
+    plan: { resolved: { desktop: 'none' } } as ComputerStatus['plan'],
+    running: true,
+    state: 'Working',
+  }
+  const hook = renderHook(() => useDesktop('company', 'j', 'full'))
+  await tick(5100)
+  expect(received().length).toBeGreaterThan(1)
+  expect(received().every((c) => c.op === 'status')).toBe(true)
+  expect(hook.result.current.frame).toBeUndefined()
+})
+it('invalidates queued owner keys immediately on emergency shutdown', async () => {
+  status = { ...status, state: 'Ready', running: true }
+  const hook = renderHook(() => useDesktop('company', 'j', 'full'))
+  await tick(2)
+  await act(async () => {
+    await hook.result.current.submit({ op: 'take' })
+  })
+  await act(async () => {
+    hook.result.current.send({ kind: 'text', text: 'do not send' })
+    hook.result.current.send({ kind: 'key', key: 'Return' })
+    await hook.result.current.submit({ op: 'forceStop' })
+  })
+  expect(received().filter((c) => c.op === 'input' || c.op === 'forceStop')).toEqual([{ op: 'forceStop' }])
+  expect(hook.result.current.lease).toBe('')
+})

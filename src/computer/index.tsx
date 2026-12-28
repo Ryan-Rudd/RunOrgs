@@ -1,6 +1,6 @@
 import { live } from '../runtime/client'
 import { LiveCard } from './Live'
-import { DesktopCard } from './Desktop'
+import { Fleet } from './fleet'
 import { DesktopAccess } from './DesktopSettings'
 import { canAttach } from '../resources/decisions'
 import { useState } from 'react'
@@ -65,7 +65,9 @@ export function Computers() {
   const org = useOrg()
   const hermes = live(org)
   const settings = useApp((s) => s.ws.environment)
-  const [mode, view] = useState<'Grid' | 'List' | 'Focused'>('Grid')
+  const [mode, view] = useState<'Grid' | 'List' | 'Focused'>(
+    hermes && org.settings.employeeDesktop === true ? 'List' : 'Grid',
+  )
   const [desktop, setDesktop] = useState(org.settings.employeeDesktop === true)
   const [take, setTake] = useState('')
   const [config, setConfig] = useState<Computer | 'new'>()
@@ -149,6 +151,14 @@ export function Computers() {
       </div>
     )
 
+  if (hermes && desktop)
+    return (
+      <PageView title="Computers" actions={actions}>
+        <DesktopAccess org={org} enabled={() => setDesktop(true)} />
+        <Fleet key={org.id} org={org} grid={mode === 'Grid'} focus={focus} />
+      </PageView>
+    )
+
   return (
     <PageView title="Computers" actions={actions}>
       {hermes && <DesktopAccess org={org} enabled={() => setDesktop(true)} />}
@@ -180,17 +190,6 @@ export function Computers() {
       <div className="ro-pc-machines" data-mode={mode}>
         {visible.map((pc) => {
           const employee = org.employees.find((e) => e.id === pc.employeeId && !e.archived)
-          if (hermes && desktop && employee)
-            return (
-              <DesktopCard
-                key={JSON.stringify([org.id, employee.id])}
-                org={org}
-                pc={pc}
-                person={employee}
-                grid={mode === 'Grid'}
-                focus={(control) => focus(pc.id, control)}
-              />
-            )
           if (hermes)
             return employee ? (
               <LiveCard

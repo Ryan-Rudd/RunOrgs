@@ -172,3 +172,32 @@
 .ro-desktop .ro-pc-demo {
   font-weight: 500;
 }
+.wf-viewer-status {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  max-width: 46%;
+  margin-left: 8px;
+}
+.ro-desktop .ro-icon.danger:enabled:hover {
+  color: var(--danger);
+}
+@container (max-width:750px) {
+  .wf-viewer-status {
+    display: none;
+  }
+}
+@container (max-width:510px) {
+  .ro-desktop .ro-desk-info {
+    flex-wrap: wrap;
+  }
+  .ro-desktop .ro-desk-info .ro-pc-id {
+    max-width: 90px;
+  }
+  .ro-desktop .ro-desk-info .ro-icon {
+    width: 25px;
+  }
+  .ro-desktop .ro-desk-info {
+    gap: 2px;
+  }
+}

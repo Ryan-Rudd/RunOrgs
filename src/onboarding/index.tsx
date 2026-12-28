@@ -481,6 +481,7 @@ export function Onboarding() {
             )}
             {step === 5 && (
               <Team
+                org={draft}
                 hermes={live}
                 employees={draft.employees}
                 current={String(setup?.data?.template || 'Custom')}

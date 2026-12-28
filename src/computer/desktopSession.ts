@@ -16,7 +16,15 @@ export function useDesktop(orgId: string, employeeId: string, view: 'full' | 'th
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [offline, setOffline] = useState('')
-  const session = useRef({ mounted: false, generation: 0, lease: '', busy: false, running: false, private: false })
+  const session = useRef({
+    mounted: false,
+    generation: 0,
+    lease: '',
+    busy: false,
+    running: false,
+    private: false,
+    headless: false,
+  })
   const inputTail = useRef(Promise.resolve())
   const waiting = useRef(0)
   const refresh = useRef(() => {})
@@ -34,12 +42,13 @@ export function useDesktop(orgId: string, employeeId: string, view: 'full' | 'th
       const next = result.status
       if (next.employeeId !== employeeId) throw Error('Computer identity changed. Reconnect.')
       s.running = next.running
+      s.headless = next.plan?.resolved?.desktop === 'none'
       s.private = next.private
       if (s.lease && !controls(next)) clear()
       setStatus(next)
       setOffline('')
       const saved = view === 'thumbnail' && next.state === 'Stopped' && !!next.lastFrame && !next.private
-      if ((!next.running && !saved) || (next.private && !s.lease)) {
+      if (s.headless || (!next.running && !saved) || (next.private && !s.lease)) {
         lastPreview.current = 0
         setFrame(undefined)
       } else if (result.image && (saved || (result.width && result.height)))
@@ -97,7 +106,7 @@ export function useDesktop(orgId: string, employeeId: string, view: 'full' | 'th
         )
         const low = quality === 'Low' || (quality === 'Auto' && latency > 600)
         const request: ComputerCommand =
-          s.running && view !== 'status' && (!s.private || s.lease)
+          s.running && !s.headless && view !== 'status' && (!s.private || s.lease)
             ? {
                 op: 'frame',
                 width: thumbnail ? 320 : low ? 640 : quality === 'High' ? 1280 : adapted,
@@ -111,6 +120,7 @@ export function useDesktop(orgId: string, employeeId: string, view: 'full' | 'th
         const state = result.status
         if (
           thumbnail &&
+          !s.headless &&
           state.state === 'Stopped' &&
           state.lastFrame &&
           !state.private &&
@@ -122,7 +132,7 @@ export function useDesktop(orgId: string, employeeId: string, view: 'full' | 'th
           apply(cached)
         }
         latency = (performance.now() - begin) * 0.35 + latency * 0.65
-        if (s.running && view !== 'status' && (!s.private || s.lease))
+        if (s.running && !s.headless && view !== 'status' && (!s.private || s.lease))
           wait = request.op === 'status' ? 0 : thumbnail ? 3600 : s.lease ? 70 : 280
         else if (view !== 'full') wait = 5000
       } catch (error) {
@@ -196,7 +206,10 @@ export function useDesktop(orgId: string, employeeId: string, view: 'full' | 'th
       setBusy(command.op)
       setError('')
       try {
-        await inputTail.current
+        // Drop outstanding owner input for an emergency stop. A normal return
+        // still waits for the owner's last edits to reach the guest.
+        if (command.op === 'forceStop') clear()
+        else await inputTail.current
         if (!s.mounted) return
         const result = await call(command)
         if (!s.mounted) return

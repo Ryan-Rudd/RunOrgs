@@ -1,5 +1,5 @@
 import { deadline, refs } from '../business/project'
-import { desktopModes } from './DesktopFields'
+import { DesktopFields } from './DesktopFields'
 import { useRef, useState } from 'react'
 import { ArrowLeft, Check } from 'lucide-react'
 import { motion } from 'motion/react'
@@ -121,30 +121,34 @@ export function Appoint() {
               ) : (
                 <Identity org={org} person={draft} size={42} />
               )}
-              <Details
-                rows={[
-                  ['Department', draft.department],
-                  ['Reports to', personName(org, draft.managerId)],
-                  ['Purpose', String(draft.profile?.purpose || draft.profile?.responsibilities || '')],
-                  [
-                    'Model',
-                    connected
-                      ? 'Company provider connection'
-                      : draft.model || String(draft.profile?.provider || org.settings.provider || 'RunOrgs Demo'),
-                  ],
-                  [
-                    'Computer',
-                    connected
-                      ? desktopModes[draft.profile?.desktopMode || 'automatic']
-                      : String(draft.profile?.computer ?? 'Dedicated'),
-                  ],
-                  ['Autonomy', draft.autonomy || org.autonomy],
-                  ['Schedule', draft.schedule],
-                ]}
-              />
+              {connected && (
+                <DesktopFields org={org} person={draft} change={(profile) => setDraft({ ...draft, profile })} />
+              )}
+              <details className={connected ? 'pe-role-review' : 'ob-details'} open={!connected}>
+                <summary>Role and schedule</summary>
+                <Details
+                  rows={[
+                    ['Department', draft.department],
+                    ['Reports to', personName(org, draft.managerId)],
+                    ['Purpose', String(draft.profile?.purpose || draft.profile?.responsibilities || '')],
+                    [
+                      'Model',
+                      connected
+                        ? 'Company provider connection'
+                        : draft.model ||
+                          String(draft.profile?.provider || org.settings.provider || 'RunOrgs Demo'),
+                    ],
+                    ...(!connected
+                      ? [['Computer', String(draft.profile?.computer ?? 'Dedicated')] as [string, string]]
+                      : []),
+                    ['Autonomy', draft.autonomy || org.autonomy],
+                    ['Schedule', draft.schedule],
+                  ]}
+                />
+              </details>
               {generated && (
                 <>
-                  <details className="ob-details" open>
+                  <details className="pe-role-review">
                     <summary>Role guidance and first assignment</summary>
                     <div className="stack">
                       {Object.entries({
@@ -178,15 +182,18 @@ export function Appoint() {
                     </div>
                   </details>
                   <button type="button" className="btn" onClick={() => next(0)}>
-                    Advanced configuration
+                    Edit full employee profile
                   </button>
                 </>
               )}
               <p className="pe-hint">
                 {connected ? (
                   <>
-                    This creates a private conversation in {org.name}. Work will start when a task or message is
-                    submitted.
+                    {generated
+                      ? 'Your first assignment stays in drafts until you send it.'
+                      : 'This creates a private conversation in ' +
+                        org.name +
+                        '. Work starts when you submit a task or message.'}
                   </>
                 ) : (
                   <>This AI employee will join {org.name} in demo mode. A private conversation will be created.</>

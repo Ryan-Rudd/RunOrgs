@@ -19,6 +19,7 @@ import {
   LayoutGrid,
   Globe2,
   FolderOpen,
+  OctagonX,
 } from 'lucide-react'
 import { Avatar, Menu, IconButton } from '../ui'
 import { confirmAction, detach, toast, secondary } from '../store'
@@ -91,7 +92,9 @@ function StatusDetails({ session }: { session: Session }) {
           ? 'Stopping'
           : busy === 'restart'
             ? 'Restarting'
-            : s?.state || (issue ? 'Disconnected' : 'Checking…')}
+            : s?.sleeping && s.state === 'Stopped'
+              ? 'Sleeping'
+              : s?.state || (issue ? 'Disconnected' : 'Checking…')}
     </span>
   )
 }
@@ -127,6 +130,20 @@ function Lifecycle({ session, blocked }: { session: Session; blocked: boolean })
       >
         <Power />
       </IconButton>
+      <IconButton
+        label="Emergency stop computer"
+        className="danger"
+        disabled={!!busy}
+        onClick={() =>
+          confirmAction(
+            'Stop this computer immediately?',
+            'Force stop ends the active session without saving open files. Use it only if a normal shutdown cannot finish.',
+            () => void submit({ op: 'forceStop' }),
+          )
+        }
+      >
+        <OctagonX />
+      </IconButton>
     </>
   )
 }
@@ -151,6 +168,7 @@ export function DesktopPanel({
   const started = useRef(false)
   const waiting = !!busy
   const active = !!s?.running
+  const headless = s?.plan?.resolved?.desktop === 'none'
   const blocked =
     org.settings.employeeDesktop !== true ||
     person.permissions?.computer === false ||
@@ -164,6 +182,7 @@ export function DesktopPanel({
   )
   const canTake =
     active &&
+    !headless &&
     !waiting &&
     !blocked &&
     !controlled &&
@@ -187,10 +206,16 @@ export function DesktopPanel({
     else release()
   }
   const paused = !!s?.paused || s?.state === 'Paused'
-  const appItems = Object.entries(apps).map(([app, label]) => ({
-    label,
-    onSelect: () => void submit({ op: 'app', app, lease }),
-  }))
+  const appItems = Object.entries(apps)
+    .filter(
+      ([app]) =>
+        (app !== 'browser' || person.permissions?.browse !== false) &&
+        (!s?.actual?.apps?.length || s.actual.apps.includes(app)),
+    )
+    .map(([app, label]) => ({
+      label,
+      onSelect: () => void submit({ op: 'app', app, lease }),
+    }))
   const description = lease
     ? s?.private
       ? 'Private input · Only you can view this desktop'
@@ -244,27 +269,44 @@ export function DesktopPanel({
             <button aria-label="Display settings" className="ro-pc-id">
               <Monitor />
               <span className="truncate">
-                Linux · {s?.provider.replace(/\s*·\s*Linux$/i, '') || 'Desktop'} · {session.quality}
+                {headless
+                  ? 'Headless'
+                  : s?.plan?.resolved?.environment === 'runorgs'
+                    ? 'RunOrgs OS'
+                    : s?.plan?.resolved?.os?.replace(/^./, (c) => c.toUpperCase()) || 'Linux'}{' '}
+                · {s?.provider.replace(/\s*·\s*Linux$/i, '') || 'Desktop'}
+                {!headless && ' · ' + session.quality}
               </span>
               <ChevronDown />
             </button>
           }
           items={[
-            { label: actual ? 'Fit to window' : 'Actual size', onSelect: () => setActual(!actual) },
+            {
+              label: actual ? 'Fit to window' : 'Actual size',
+              disabled: headless,
+              onSelect: () => setActual(!actual),
+            },
             ...(['Auto', 'Low', 'High'] as Quality[]).map((quality) => ({
               label: quality + ' quality',
+              disabled: headless,
               onSelect: () => session.setQuality(quality),
             })),
             { label: 'Reconnect', onSelect: session.reconnect },
           ]}
         />
+        {s?.running && !s.private && (
+          <span className="wf-viewer-status truncate">
+            {s.activeApps?.length ? s.activeApps.join(', ') + ' · ' : ''}
+            {s.memory > 0 ? s.cpu.toFixed(1) + '% CPU · ' + bytes(s.memory) : 'Measuring usage…'}
+          </span>
+        )}
         <span className="grow" />
         {!lease && (
           <IconButton label="Open managed browser" disabled={waiting} onClick={browser}>
             <Globe2 />
           </IconButton>
         )}
-        {lease && (
+        {lease && appItems.length > 0 && (
           <Menu
             trigger={
               <button aria-label="Open application" className="ro-icon" disabled={waiting}>
@@ -292,7 +334,7 @@ export function DesktopPanel({
         </div>
       )}
       <div className="ro-live-window" ref={area}>
-        {frame && active && (!s?.private || lease) ? (
+        {frame && active && !headless && (!s?.private || lease) ? (
           <RemoteInput session={session} actual={actual} name={person.name} />
         ) : (
           <div className="ro-live-idle">
@@ -304,14 +346,29 @@ export function DesktopPanel({
                   : 'Checking desktop…'
                 : s.private && !lease
                   ? 'Private owner session'
-                  : active
-                    ? 'Connecting to the desktop…'
-                    : busy === 'wake'
-                      ? 'Starting computer…'
-                      : s.state === 'Unprovisioned'
-                        ? 'Set up the employee desktop'
-                        : s.state}
+                  : active && headless
+                    ? 'Running without a desktop'
+                    : active
+                      ? 'Connecting to the desktop…'
+                      : busy === 'wake'
+                        ? 'Starting computer…'
+                        : s.state === 'Unprovisioned'
+                          ? 'Set up the employee desktop'
+                          : s.state}
             </h3>
+            {headless && (
+              <p>
+                Background tasks run without a display. Inspect files, activity and usage in computer settings.
+              </p>
+            )}
+            {s?.state === 'Waiting for resources' && (
+              <>
+                <p>{s.resources?.waiting || s.reason || 'This computer will start when capacity is available.'}</p>
+                <button className="btn" disabled={waiting} onClick={() => void submit({ op: 'stop' })}>
+                  Cancel startup
+                </button>
+              </>
+            )}
             {!active &&
               !blocked &&
               s &&
@@ -323,12 +380,15 @@ export function DesktopPanel({
                 'Maintenance',
                 'Restoring',
                 'Provisioning',
+                'Waiting for resources',
+                'Planning',
+                'Migrating',
+                'Updating',
+                'Verifying',
+                'Repairing',
               ].includes(s.state) && (
                 <>
-                  <p>
-                    Start a Linux desktop with a persistent home folder. Saved files survive shutdown. Applications
-                    reopen from disk.
-                  </p>
+                  <p>Start with a persistent home folder. Saved files survive shutdown.</p>
                   <button
                     type="button"
                     className="btn"
@@ -347,7 +407,7 @@ export function DesktopPanel({
                   : 'Check employee access, company holds and the power policy in computer settings.'}
               </p>
             )}
-            {(!s || issue || s.state === 'Unprovisioned') && (
+            {(!s || issue) && (
               <p>
                 Start Docker Desktop or Docker Engine on the execution host. From the RunOrgs repository, run{' '}
                 <code>npm run computer:build</code>.
@@ -541,7 +601,7 @@ export function DesktopCard({
         >
           {status}
         </span>
-        {s?.running ? (
+        {s?.running && s.plan?.resolved?.desktop !== 'none' ? (
           <button
             aria-label={'Take control of ' + person.name}
             onClick={() => focus(true)}

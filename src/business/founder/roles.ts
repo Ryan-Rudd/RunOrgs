@@ -200,7 +200,7 @@ export function suggestEmployee(
     profile: {
       computer: 'None',
       desktopMode: 'automatic',
-      desktopPreset: pack === 'software-engineer' ? 'developer' : 'standard',
+      workstationProfile: 'automatic',
       intelligencePacks: [pack],
       purpose: goal,
       responsibilities: [method + '.', goal, kit.safeguard, oversight].join(' '),

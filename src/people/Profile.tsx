@@ -381,6 +381,11 @@ function Profile({ person, tab }: { person: Employee; tab: string }) {
           {current === 'Memory' && <Memory employee={person} />}
           {connected && current === 'Expertise' && <Expertise key={id} employee={person} />}
           {current === 'Tasks' && <Tasks employee={person} />}
+          {current === 'Computer' && connected && (
+            <button className="btn" onClick={() => navigate('Tools')}>
+              Edit computer preferences
+            </button>
+          )}
           {current === 'Computer' && connected && org.settings.employeeDesktop === true && (
             <DesktopSummary orgId={org.id} employeeId={id} />
           )}

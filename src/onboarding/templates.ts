@@ -1,6 +1,8 @@
 import { presetAvatar } from '../avatar'
 import { uid, type Employee } from '../model'
 import { templates as roles } from '../people/roles'
+import { parseWorkstation } from '../workstations/planSettings'
+import { resourceIssue } from '../workstations/profileTemplates'
 import { canReportTo } from '../people/hierarchy'
 
 export const templates = {
@@ -70,6 +72,13 @@ export function withoutEmployee(team: Employee[], removed: Employee) {
 
 export function teamError(team: Employee[]) {
   if (team.some((e) => !e.name.trim() || !e.role.trim())) return 'Enter a name and role for each employee.'
+  for (const e of team) {
+    if (e.profile?.workstationProfile && e.profile?.desktopMode !== 'none') {
+      const parsed = parseWorkstation(e.profile)
+      const issue = parsed.success ? resourceIssue(parsed.data) : 'Check the computer settings.'
+      if (issue) return e.name + ' · ' + issue
+    }
+  }
   if (team.some((e) => !canReportTo(team, e.id, e.managerId))) return 'Choose a valid manager for each employee.'
   if (
     team.some(

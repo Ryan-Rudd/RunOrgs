@@ -1,3 +1,4 @@
+import { SoftwareNeeds } from '../workstations/SoftwareNeeds'
 import { DesktopFields } from './DesktopFields'
 import { useId } from 'react'
 import { ShieldCheck } from 'lucide-react'
@@ -170,6 +171,7 @@ export function Editor({
         {field('purpose', 'Primary purpose', 'What outcome should this role own?')}
         {field('responsibilities', 'Role instructions', 'Describe decisions and company responsibilities', true)}
         {field('success', 'Success criteria', 'How will you measure progress?')}
+        {connected && <SoftwareNeeds profile={profile} change={(profile) => set({ ...person, profile })} />}
         {!connected && field('routine', 'Recurring responsibilities', 'Weekly operations review')}
         {connected && (
           <p className="pe-hint">
@@ -240,17 +242,7 @@ export function Editor({
   }
   if (section === 'Working environment') {
     if (connected)
-      return (
-        <div className="stack">
-          <DesktopFields person={person} change={(profile) => set({ ...person, profile })} />
-          <p className="pe-hint">
-            {org.settings.employeeDesktop === true
-              ? 'Review website access under Permissions.'
-              : 'Enable Hermes desktop actions in Computers to allow desktop assignments.'}{' '}
-            The separately managed Chromium profile stays available under its own permissions.
-          </p>
-        </div>
-      )
+      return <DesktopFields org={org} person={person} change={(profile) => set({ ...person, profile })} />
     const available = org.computers.filter((c) => c.status !== 'Terminated' && c.employeeId !== person.id)
     return (
       <div className="stack">

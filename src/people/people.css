@@ -623,3 +623,12 @@
     grid-template-columns: 1fr;
   }
 }
+
+.pe-role-review > summary {
+  color: var(--muted);
+  font-size: 13px;
+}
+.pe-role-review[open] > summary {
+  color: var(--text);
+  margin-bottom: 12px;
+}

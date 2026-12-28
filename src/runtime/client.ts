@@ -263,7 +263,7 @@ export function reconcile(snapshot: Snapshot) {
       for (const e of o.employees) {
         if (e.archived) continue
         const computer = o.computers.find((c) => c.employeeId === e.id)
-        if (computer) computer.name = e.name + ' · Computer'
+        if (computer) computer.name = String(computer.config?.alias || e.name + ' · Computer')
         else
           o.computers.push({
             id: 'live-' + e.id,
