@@ -87,6 +87,91 @@ it('persists approved versions across real SQLite ledger restarts and fails clos
   expect(() => new IntelligenceMemory(ledger.db)).toThrow('Unsupported')
 })
 
+it('applies writing guidance to relevant requests after approval and withdraws it on edit or revocation', () => {
+  const { store, org, anna, ben, job, approve, get, save, revoke } = setup()
+  const task = job('I prefer brief, factual writing. Avoid ceremonial opening paragraphs.')
+  const proposed = store.observe(org, anna, task)!
+  expect(proposed).toMatchObject({
+    kind: 'preference',
+    scope: 'conversation',
+    target: 'thread',
+    status: 'pending',
+  })
+  const briefing = (thread = 'thread') => get('Prepare a bulletin for tomorrow’s shift.', anna, thread)
+  expect(briefing().context).toBe('')
+  const approved = approve(proposed)
+  expect(briefing().references).toEqual([approved.id])
+  expect(briefing().writing).toContain('only for tone, length and format')
+  expect(briefing().writing).not.toContain('ceremonial')
+  expect(get('Reply to the supplier.', anna, 'thread').references).toEqual([approved.id])
+  expect(get('Update the warehouse inventory.', anna, 'thread').context).toBe('')
+  expect(briefing('other').context).toBe('')
+  expect(store.retrieve(company(), anna, 'Prepare a memo.', 'thread').references).toEqual([])
+  const edit = save(
+    {
+      kind: 'preference',
+      title: 'Editorial tone',
+      text: 'Use a warm opening.',
+      scope: 'employee',
+      target: anna.id,
+    },
+    approved,
+  )
+  expect(briefing().context).toBe('')
+  const corrected = approve(edit)
+  expect(briefing('other').context).toContain('Use a warm opening')
+  expect(briefing().context).not.toContain('ceremonial')
+  expect(get('Prepare a bulletin.', ben, 'thread').context).toBe('')
+  revoke(corrected)
+  expect(briefing().context).toBe('')
+})
+
+it('keeps disputed writing preferences and research claims out of style guidance', () => {
+  const { approve, get, save } = setup()
+  const preference = { ...layout, title: 'Writing style', text: 'Favor conversational prose.' }
+  const observation = approve(
+    save({
+      ...preference,
+      kind: 'observation',
+      source: 'Team survey',
+      verifiedAt: Date.now(),
+      evidence: { summary: 'The survey reported a conversational style.' },
+    }),
+  )
+  const evidence = get('Compose a progress note.')
+  expect(evidence.references).toEqual([observation.id])
+  expect(evidence.writing).toBeUndefined()
+  approve(save(preference))
+  approve(save({ ...preference, text: 'Favor formal prose.' }))
+  const disputed = get('Compose a progress note.')
+  expect(disputed.conflicts).toEqual(['Writing style'])
+  expect(disputed.writing).toBeUndefined()
+})
+
+it('compiles bounded format choices without promoting arbitrary content or negated requests', () => {
+  const { save, approve, get } = setup()
+  const record = {
+    ...layout,
+    category: 'preferences' as const,
+    title: 'Writing tone',
+    text: 'Use a subject line followed by four sentences. Mention the cobalt archive.',
+  }
+  const active = approve(save(record))
+  const reply = get('Prepare an internal update.')
+  expect(reply.context).toContain('cobalt archive')
+  expect(reply.writing).toContain('exactly 4')
+  expect(reply.writing).toContain('Subject line')
+  expect(reply.writing).not.toContain('cobalt')
+  approve(
+    save(
+      { ...record, text: 'Never use a subject line. I do not want short replies. Write 96 sentences.' },
+      active,
+    ),
+  )
+  const revised = get('Prepare an internal update.')
+  expect(revised.writing).not.toMatch(/Subject line|compact|96|up to three/)
+})
+
 it('proposes owner corrections once and keeps feedback private until approved at the chosen scope', () => {
   const { store, org, anna, get, job, approve, revoke } = setup()
   const instruction = job("I don't like how generic these designs are. Stop using so many cards and gradients.")

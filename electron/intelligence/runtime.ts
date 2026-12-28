@@ -417,6 +417,8 @@ export class IntelligenceRuntime extends AssignmentArchive {
         extra += '\nUnverified public catalog lead, no permission implied. ' + lead
       }
     }
+    if (!j.desktop && !a.site && !a.structuredReport && !j.researchRead && k.memory.writing)
+      system += k.memory.writing
     this.begin(
       j,
       a,

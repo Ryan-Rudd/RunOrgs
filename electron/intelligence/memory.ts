@@ -11,6 +11,7 @@ import {
   markConflicts,
   noContext,
   permitted,
+  queryTerms,
   rank,
   terms,
   topic,
@@ -237,7 +238,7 @@ export class IntelligenceMemory {
   retrieve(org: ExecutionOrg, employee: Employee, text: string, conversationId?: string): MemoryContext {
     const current = activeEmployee(org, employee)
     if (!current) return noContext()
-    const query = terms(text)
+    const query = queryTerms(text)
     if (!query.length) return noContext()
     const now = Date.now()
     const search = (keys: string[]) =>
