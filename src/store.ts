@@ -174,7 +174,13 @@ export function update(fn: (w: Workspace) => void) {
     if (!pending.length) pendingOrgIds = previous.orgs.map((o) => o.id)
     pending.push(...durable)
     clearTimeout(timer)
-    timer = window.setTimeout(flush, changes.some((c) => c.path.includes('controlled')) ? 0 : 100)
+    // Keep typing and pane resizing cheap. Start committed changes immediately,
+    // before a reload can cancel the pending IndexedDB read/modify/write.
+    const transient = durable.every(
+      ({ path }) => path.at(-1) === 'draft' || (path[0] === 'prefs' && /width|height/i.test(String(path[1]))),
+    )
+    if (transient) timer = window.setTimeout(flush, 100)
+    else void flush()
   }
 }
 export function edit(fn: (o: Org) => void) {
