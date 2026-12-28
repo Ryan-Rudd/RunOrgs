@@ -89,11 +89,14 @@ export class Service {
       )
     await Promise.all(
       [...this.connections.entries()].map(async ([orgId, session]) => {
-        const { provider, model, endpoint, localDigest } = session.connection
+        const { provider, model, endpoint, localDigest, reasoningEffort } = session.connection
         if (provider !== 'Ollama' && provider !== 'openai-codex') return
         try {
           const [company, employeeId] = orgId?.split(':') ?? []
-          await this.configure({ orgId: company, employeeId, provider, model, endpoint }, localDigest)
+          await this.configure(
+            { orgId: company, employeeId, provider, model, endpoint, reasoningEffort },
+            localDigest,
+          )
         } catch {
           /* An unavailable company override stays offline until reverified. */
         }
@@ -124,13 +127,18 @@ export class Service {
       throw Error('Enter a new key for this provider and endpoint.')
     return current.key
   }
-  private async catalog(input: ProviderInput, key?: string) {
+  private async catalog(
+    input: ProviderInput,
+    key?: string,
+    levels?: Map<string, string[]>,
+    imageModels?: Set<string>,
+  ) {
     const { provider, endpoint } = input
     if (provider === 'openai-codex') {
       if (key || endpoint) throw Error('Codex requires device sign-in.')
       const info = await this.probe()
       if (!info.ready) throw Error(info.detail)
-      return codexModels(this.root, this.checkout, this.lifetime.signal)
+      return codexModels(this.root, this.checkout, this.lifetime.signal, fetch, levels, imageModels)
     }
     const name = provider === 'Custom OpenAI-compatible endpoint' ? 'Custom' : provider
     if (endpoint && name !== 'Custom' && name !== 'Ollama') throw Error('Hosted provider endpoints are fixed.')
@@ -144,7 +152,7 @@ export class Service {
     const parsed = config.parse(input)
     const { provider, model, endpoint, reasoningEffort } = parsed
     const orgId = routeKey(parsed.orgId, parsed.employeeId)
-    if (reasoningEffort && (provider !== 'OpenAI' || model !== 'gpt-6.3-astra'))
+    if (reasoningEffort && provider !== 'openai-codex' && (provider !== 'OpenAI' || model !== 'gpt-6.3-astra'))
       throw Error('This reasoning setting requires OpenAI GPT-6.3 Astra.')
     const key = this.credential(parsed)
     if (key && (model.includes(key) || endpoint?.includes(key)))
@@ -154,10 +162,19 @@ export class Service {
     const info = await this.probe()
     this.lifetime.signal.throwIfAborted()
     if (!info.ready) throw Error(info.detail)
-    const catalog = await this.catalog(parsed, key)
+    const levels = new Map<string, string[]>()
+    const imageModels = new Set<string>()
+    const catalog = await this.catalog(parsed, key, levels, imageModels)
+    if (provider === 'openai-codex' && reasoningEffort && !levels.get(model)?.includes(reasoningEffort))
+      throw Error('This model does not support that reasoning effort.')
     if (!catalog.includes(model))
       throw Error('Model not found in this provider catalog. Refresh the list and choose another model.')
-    const vision = provider === 'Ollama' ? await ollamaVision(model, endpoint) : undefined
+    const vision =
+      provider === 'Ollama'
+        ? await ollamaVision(model, endpoint)
+        : provider === 'openai-codex'
+          ? imageModels.has(model)
+          : undefined
     // Preserve ordinary Hermes connections even if this server cannot attest to
     // an installed local model. The direct runtime requires a bound digest.
     const digest =
@@ -287,9 +304,13 @@ export class Service {
         return this.connections.describe(routeKey(orgId, employeeId))
       }
       case 'models': {
-        const input = catalogInput.parse(data)
+        const { includeLevels, ...input } = catalogInput
+          .extend({ includeLevels: z.literal(true).optional() })
+          .parse(data)
         if (remote && input.provider === 'openai-codex') throw Error('Codex requires a local connection.')
-        return this.catalog(input, this.credential(input))
+        const levels = new Map<string, string[]>()
+        const ids = await this.catalog(input, this.credential(input), levels)
+        return includeLevels ? { ids, levels: Object.fromEntries(levels) } : ids
       }
       case 'inheritProvider': {
         const { orgId, employeeId } = modelScope.required({ orgId: true }).parse(data)

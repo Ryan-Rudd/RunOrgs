@@ -23,7 +23,8 @@ import {
 } from 'lucide-react'
 import { Avatar, Menu, IconButton } from '../ui'
 import { confirmAction, detach, toast, secondary } from '../store'
-import { useLiveJobs, sendLive, controlLive } from '../runtime/client'
+import { useLiveJobs, sendLive, controlLive, useComputerVisit, consumeComputerVisit } from '../runtime/client'
+import { displayText } from '../runtime/presentation'
 import { useRemoteHost } from '../onboarding/runtime-types'
 import { DrivePicker } from '../resources/DrivePreview'
 import { type Employee, type Org } from '../model'
@@ -177,9 +178,12 @@ export function DesktopPanel({
     person.profile?.desktopMode === 'none' ||
     s?.hardware.mode === 'none'
   const controlled = s?.state === 'Owner controlling'
-  const job = useLiveJobs(org.id).find(
+  const visit = useComputerVisit(org.id, person.id)
+  const jobs = useLiveJobs(org.id).filter(
     (j) => j.employeeId === person.id && ['running', 'queued', 'waiting', 'blocked'].includes(j.status),
   )
+  const login = jobs.find((j) => j.status === 'waiting' && j.desktop?.stage === 'signin')
+  const job = login ?? jobs.find((j) => j.status === 'running' && j.desktop) ?? jobs[0]
   const canTake =
     active &&
     !headless &&
@@ -189,18 +193,29 @@ export function DesktopPanel({
     !!s &&
     !['Stopping', 'Restoring', 'Maintenance'].includes(s.state)
   useEffect(() => {
+    if (!visit || detached) return
+    if (!visit.signIn || controlled || blocked || headless || visit.taskId !== login?.id) {
+      consumeComputerVisit(visit)
+      return
+    }
+    if (canTake && consumeComputerVisit(visit)) {
+      started.current = true
+      void submit({ op: 'take', signInTask: visit.taskId })
+    }
+  }, [visit, detached, controlled, blocked, headless, login, canTake, submit])
+  useEffect(() => {
     if (autoTake && !started.current && canTake) {
       started.current = true
-      void submit({ op: 'take' })
+      void submit(login ? { op: 'take', signInTask: login.id } : { op: 'take' })
     }
-  }, [autoTake, canTake, submit])
+  }, [autoTake, canTake, submit, login])
   function transfer() {
-    if (!lease) return void submit({ op: 'take' })
+    if (!lease) return void submit(login ? { op: 'take', signInTask: login.id } : { op: 'take' })
     const release = () => void submit({ op: 'return', lease })
     if (s?.private)
       confirmAction(
         'Return control and end private input?',
-        'Close login and MFA screens first. The employee may see the active desktop after transfer.',
+        'Close login and verification screens first. The employee will resume the assignment and may see the active desktop.',
         release,
       )
     else release()
@@ -222,7 +237,10 @@ export function DesktopPanel({
       : 'You have control · Shift + Esc leaves keyboard input'
     : controlled
       ? 'Owner controlling in another window'
-      : job?.title || (active ? 'Live desktop' : 'Persistent workspace')
+      : login
+        ? 'Waiting for your sign-in'
+        : displayText(job?.summary || job?.title || '', 'Computer activity') ||
+          (active ? 'Live desktop' : 'Persistent workspace')
   const content = (
     <section
       className="ro-pc ro-desktop"
@@ -301,12 +319,12 @@ export function DesktopPanel({
           </span>
         )}
         <span className="grow" />
-        {!lease && (
+        {!lease && !login && (
           <IconButton label="Open managed browser" disabled={waiting} onClick={browser}>
             <Globe2 />
           </IconButton>
         )}
-        {lease && appItems.length > 0 && (
+        {lease && !s?.private && appItems.length > 0 && (
           <Menu
             trigger={
               <button aria-label="Open application" className="ro-icon" disabled={waiting}>
@@ -327,14 +345,16 @@ export function DesktopPanel({
       {s?.private && lease && (
         <div className="row ro-private-input">
           <LockKeyhole />
-          <span className="grow">Private input · Complete MFA manually.</span>
+          <span className="grow">
+            Private input · Complete MFA manually.{login && ' Close sensitive screens before returning control.'}
+          </span>
           {remote === false && !secondary && !detached && window.desktop?.computerVault && (
             <PrivateLogin key={lease} orgId={org.id} employeeId={person.id} lease={lease} />
           )}
         </div>
       )}
       <div className="ro-live-window" ref={area}>
-        {frame && active && !headless && (!s?.private || lease) ? (
+        {frame && active && !headless && (!s?.private || lease) && (!login || (s?.private && lease)) ? (
           <RemoteInput session={session} actual={actual} name={person.name} />
         ) : (
           <div className="ro-live-idle">
@@ -344,17 +364,19 @@ export function DesktopPanel({
                 ? issue
                   ? 'Desktop unavailable'
                   : 'Checking desktop…'
-                : s.private && !lease
-                  ? 'Private owner session'
-                  : active && headless
-                    ? 'Running without a desktop'
-                    : active
-                      ? 'Connecting to the desktop…'
-                      : busy === 'wake'
-                        ? 'Starting computer…'
-                        : s.state === 'Unprovisioned'
-                          ? 'Set up the employee desktop'
-                          : s.state}
+                : login && active && !lease && !controlled
+                  ? 'Take control to sign in privately'
+                  : s.private && !lease
+                    ? 'Private owner session'
+                    : active && headless
+                      ? 'Running without a desktop'
+                      : active
+                        ? 'Connecting to the desktop…'
+                        : busy === 'wake'
+                          ? 'Starting computer…'
+                          : s.state === 'Unprovisioned'
+                            ? 'Set up the employee desktop'
+                            : s.state}
             </h3>
             {headless && (
               <p>
@@ -428,7 +450,7 @@ export function DesktopPanel({
         <span className="ro-pc-state truncate" title={description}>
           {description}
         </span>
-        {lease && (
+        {lease && !login && (
           <button
             type="button"
             className="ro-control"
@@ -456,10 +478,10 @@ export function DesktopPanel({
           disabled={lease ? waiting : !canTake}
           onClick={transfer}
         >
-          <MousePointer2 />
+          {login && !lease ? <LockKeyhole /> : <MousePointer2 />}
           {lease ? 'Return control' : 'Take control'}
         </button>
-        {!lease && (
+        {!lease && !login && (
           <IconButton
             disabled={!active || controlled || waiting || blocked}
             label={paused ? 'Continue working' : 'Pause employee'}
@@ -492,7 +514,7 @@ export function DesktopPanel({
       <Instruction
         org={org}
         person={person}
-        disabled={blocked || !!s?.private || !!lease || org.settings.employeeDesktop !== true}
+        disabled={blocked || !!login || !!s?.private || !!lease || org.settings.employeeDesktop !== true}
       />
       {settings && s && (
         <DesktopSettings

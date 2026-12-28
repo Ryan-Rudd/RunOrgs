@@ -1131,3 +1131,29 @@
   background: var(--text);
   box-shadow: 0 1px 5px #0003;
 }
+.model-pop .mp-effort {
+  border: 0;
+  margin: 0;
+  padding: 10px;
+}
+.model-pop .mp-effort strong {
+  font-size: 16px;
+  color: var(--accent, var(--text));
+}
+.model-pop .mp-model-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  padding: 4px 6px;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.model-pop .mp-model-link:hover {
+  color: var(--text);
+}
+.model-pop .mp-model-link svg {
+  flex: none;
+}

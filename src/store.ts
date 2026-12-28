@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { enablePatches, produceWithPatches, produce, applyPatches, type Patch } from 'immer'
 import { log, uid, newOrg, type Workspace, type Modal, type ModalName, type Page, type Org } from './model'
 import { invalidateApprovals } from './operations/policy'
+import { clearComputerGrants } from './operations/computerPolicy'
 import { repo } from './storage'
 import { validate } from '../electron/validate'
 import { createThread, selectThread } from './chat/threads'
@@ -305,6 +306,10 @@ export function exportWorkspace() {
     JSON.stringify({ version: 1, workspace: w }),
   )
 }
+function clearImportedComputerGrants(o: Org) {
+  clearComputerGrants(o.settings)
+  for (const e of o.employees) clearComputerGrants(e.permissions)
+}
 export async function importWorkspace() {
   const input = document.createElement('input')
   input.type = 'file'
@@ -325,7 +330,9 @@ export async function importWorkspace() {
         if (p.data) delete p.data.ref
       })
       ws.prefs.provider = 'RunOrgs Demo'
+      if (ws.onboarding) clearImportedComputerGrants(ws.onboarding.draft)
       for (const o of ws.orgs) {
+        clearImportedComputerGrants(o)
         for (const doc of o.knowledge) if (doc.data) delete doc.data.hermesShare
         if (!o.demo && o.settings.execution === 'hermes') {
           o.paused = true
@@ -381,12 +388,14 @@ export function duplicateOrg(org: Org) {
     .map((e) => ({
       ...e,
       id: ids.get(e.id)!,
+      permissions: e.permissions && { ...e.permissions },
       managerId: ids.get(e.managerId || ''),
       memory: [],
       paused: false,
       status: 'Idle',
       profile: { computer: e.profile?.computer ?? 'Dedicated' },
     }))
+  clearImportedComputerGrants(draft)
   update((w) => {
     w.onboarding = { step: 4, draft }
   })

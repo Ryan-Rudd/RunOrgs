@@ -10,7 +10,7 @@ This is a single-owner preview for trusted work. An employee keeps their Linux h
 
 1. Enable **Computers → Linux desktops → Allow Hermes desktop actions** in a live company. Review employee permissions. In **People** describe the employee’s actual responsibilities, required software and formats. Leave their profile on **Automatic** to compare compatible installed images or select **Fast**, **Balanced**, **Powerful**, **Specialized** or **Custom**. Review any missing capabilities before asking for computer work.
 2. Under **Computers**, open the employee’s settings. Compare requested and installed software, capacity, and startup policy. Set company network policy separately. A profile cannot authorize website access.
-3. Choose **Start computer** to start it now or assign work using **Use desktop**. Observe the live desktop or take control. Save changes in the guest before shutdown. A headless worker has files and status without a graphical viewer.
+3. Choose **Start computer** to start it now or describe the computer work in chat. Observe the live desktop or take control. Save changes in the guest before shutdown. A headless worker has files and status without a graphical viewer.
 
 | Topic | Details |
 | --- | --- |
@@ -18,10 +18,51 @@ This is a single-owner preview for trusted work. An employee keeps their Linux h
 | [Planning](workstation-planning.md) | Evidence from responsibilities, optional hints, constraints, alternatives and blocked requests |
 | [Environment matrix](workstation-images.md) | Debian 12, RunOrgs OS, Ubuntu, Alpine and app bundles |
 | [Application requests](workstation-requests.md) | Employee proposals, approval, verification and resumption |
+| [Interactive desktop work](#interactive-desktop-work) | Firefox searches, Calculator, new Writer and Calc files, approvals and privacy |
 | [Scheduling](workstation-resources.md) | CPU and memory changes, capacity, queues, pressure evidence and limits |
 | [Accounts and networking](workstation-network.md) | Public HTTPS, policy changes, private sign-in and restrictions |
 | [Safe changes](workstation-recovery.md) | Verified migration, interrupted operations, recovery and temporary work |
 | [Test record](implementation/WORKSTATIONS.md) | Measurements, acceptance scenarios and remaining limits |
+
+## Interactive desktop work
+
+Use a live company, a configured Hermes employee and a graphical [v2 image](workstation-images.md). The legacy Debian 12 computer stays offline and the Alpine worker has no graphical browser. Open the computer from chat to watch the employee work. **Take control** pauses input so you can inspect the result. Save any edits before returning control.
+
+### Look up a public fact
+
+> Go to Wikipedia on your computer, search for “Boca Raton, Florida,” open the article and click the History section. Tell me the year the city was incorporated. Leave the browser open on that section so I can verify it.
+
+1. Review the starting URL and allowed sites in **Browse in Firefox**. For the Wikipedia portal, the list includes `www.wikipedia.org`, `en.wikipedia.org`, `upload.wikimedia.org` and `thumb.wikimedia.org`. The last two serve media. If you use an exact research domain list, include all required hosts.
+2. Choose **Allow once** if the request matches the assignment. Firefox opens a temporary public profile for this task. Search terms come from the assignment and go to the site. A search may open the matching article directly. The employee can follow an eligible link, scroll and use a contents link or scroll to a named heading.
+3. Inspect the displayed article and the chat answer. In this example, compare the city name in the introduction with the incorporation row in the infobox. A year in the early history of a settlement can refer to a different event. If a step fails, check the live page and website rules before retrying.
+
+In a disposable company, James used Hermes 0.17.0 and a local Qwen model. The guest submitted the search, followed the redirect to the article and clicked the contents link. [Firefox remained on History](media/employee-firefox-history.png), and [James reported May 26, 1925 in chat](media/employee-wikipedia-reply.png). The host returned to its offline default. The [Boca Raton article](https://en.wikipedia.org/wiki/Boca_Raton,_Florida#History) is maintained by Wikipedia contributors and available under [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/).
+
+The [interactive controller](../electron/runtime/interactive.ts) limits a browser assignment to 12 steps and a 15-minute session. The [Firefox driver](../electron/runtime/guestBrowser.ts) returns bounded text, headings and eligible same-origin article links. It checks link identity again before clicking. It can miss material in images, embedded documents, collapsed tables or long pages. Changed elements, overlays, unsupported search forms and restricted pages can stop progress. Verification challenges require an owner. This workflow provides no arbitrary script, checkout, account change or submission tool.
+
+A public task leaves Firefox open so you can inspect it. The next browser assignment closes the previous temporary browser if you haven’t taken control of it. RunOrgs preserves employee sign-in windows and windows you’ve taken over. On a small computer, close any windows you’re finished with before starting a separate browser session.
+
+### Work in an application
+
+| Ask in chat | What to inspect |
+| --- | --- |
+| “Open Calculator, multiply 37 by 23 and leave the result visible.” | Check the calculator display against the reply. The tool accepts two nonnegative integers up to 999,999 and one arithmetic operation. Results must fit 12 integer digits and at most six decimal places. |
+| “Open Writer and create a new three-line checklist for a site visit.” | Open **Files → My Computer → Documents** and look for a new `Task-<id>.odt` file. A draft can contain up to 500 lines and 24,000 characters. |
+| “Open Calc and create a sheet with Item and Quantity columns. Add 12 chairs and 3 desks, then select the quantity for chairs.” | Inspect the new `Task-<id>.ods` file. The tool accepts a rectangular table of literal values, up to 200 rows, 20 columns, 256 characters per cell and 24,000 characters total. |
+
+The [application controls](../electron/runtime/guestApps.ts) can verify the saved task document, select a Writer line or Calc cell, and scroll within that document. They cannot choose an existing owner file to overwrite. Taking control or restarting can invalidate the task’s access to the window. The saved file remains in the employee’s home. For the separate reviewed spreadsheet handoff, see [what Hermes can see and change](#what-hermes-can-see-and-change).
+
+### Choose who needs approval
+
+In **Computers → Linux desktops → Computer approvals**, configure **Public browsing and search** separately from **New office drafts**. The latter also governs Calculator. Choose **Save computer approvals** and let the execution host sync. Review an individual employee’s **Permissions → Interactive computer approvals** before granting an exception.
+
+- **Ask by default** requests review unless you explicitly grant an employee automatic access.
+- **Always ask** requires review for everyone. **Blocked** denies the operation.
+- **Automatic** covers eligible employees, including future hires. Employee restrictions, advisory autonomy, required file approvals and applicable company rules still apply.
+
+Approving an action and allowing a network destination are separate decisions. With no company network rule set, eligible interactive steps can temporarily use the listed hosts. An explicit **Offline** policy blocks that access. Company and employee restrictions still apply. Website access affects the guest during the allowed interval. A displayed page may stay open after access closes. Check the [network guide](workstation-network.md) for DNS, redirects and supported destinations.
+
+Public browsing sends selected page content to the configured model. The website sees the search terms and the activity log can contain them. Keep credentials, customer records and confidential queries out of public searches. [Private sign-in](#sign-in-and-return-control) and screenshot review require separate decisions. [Run the opt-in checks](#verify-interactive-work) to test your installation.
 
 ## Start on Apple silicon
 
@@ -43,7 +84,7 @@ The first two computer commands exercise the original Debian 12 environment. Ski
 1. [Configure Hermes and a model](execution-report.md#run-it-locally). Live assignments require an available model and approved provider. The existing demo remains simulated. Use a live company.
 2. Under **Computers**, choose **Linux desktops**. Enable desktop actions for this company. Review each employee’s computer and file permissions. Choose **Automatic** for an on-demand computer, **Always running** to request a slot on company synchronization, or **No desktop** to keep the employee on text and permitted integrations.
 3. Open an employee and select **Start computer**. Watch the actual screen. Choose **Take control** to interact. The settings panel covers hardware, OS, installed software, account access, network policy, storage, recovery and activity. Hardware changes require shutdown. Company limits live under **Advanced**. The regular Chromium viewer remains available separately.
-4. In live chat, enable **Use desktop** on the assignment. An example is “Ask our researcher to check https://example.org/ and put the source and its guidance in a spreadsheet. I will add a reference. Then ask our writer to prepare a handbook paragraph from the approved sheet.” The CEO needs delegation permission, a researcher needs browsing and file access, and a writer needs file access. Use direct reports and a model that follows structured instructions. Inspect the proposed URL before approving it.
+4. Describe what you want done in live chat. An example is “Ask our researcher to check https://example.org/ and put the source and its guidance in a spreadsheet. I will add a reference. Then ask our writer to prepare a handbook paragraph from the approved sheet.” The CEO needs delegation permission, a researcher needs browsing and file access, and a writer needs file access. Use direct reports and a model that follows structured instructions. Inspect the proposed URL before approving it.
 5. When the sheet is ready, take control of the researcher’s computer. Change a cell, commit the edit with Enter and save. **Return control** requests a new assessment. Review the recipient, table and employee note before approving sharing. The second employee receives access only after the grant succeeds. Inspect the resulting Writer file in **Files → My Computer → Documents**. No email or publishing capability is enabled by this workflow.
 6. Save open documents before shutdown. Wake the desktop again and reopen the files in the associated applications. Window arrangement, unsaved work and running processes are not restored. The system does not hibernate memory.
 
@@ -105,6 +146,7 @@ runorgsd  ─  SQLite coordinator, approvals, drive, resource scheduler
                             ├─ read-only image, per-employee home
                             ├─ Openbox, Xfce components and Xvfb
                             ├─ frame capture via Pillow
+                            ├─ Firefox controls and scoped HTTPS relay
                             └─ serialized X11 input and LibreOffice UNO
 ```
 
@@ -134,9 +176,12 @@ The guest surface has no unrestricted host terminal, host clipboard, mounted per
 
 ### What Hermes can see and change
 
-The inspected [pinned adapter](hermes.md) runs on the execution host. RunOrgs passes typed proposals through the [coordinator](../electron/runtime/coordinator.ts) and the [policy checks](../electron/runtime/actions.ts). The model receives authorized bounded text and cells. It does not receive desktop screenshots, authentication fields, browser profiles or raw X11 access. No host desktop driver is enabled. Setup checks [Ollama model metadata](https://docs.ollama.com/api-reference/show-model-details) for reported image support. The tested Qwen model reported no vision support. Other providers or missing capabilities display as unverified. Even a vision model gets no screen pixels in this implementation. The model chooses the actions and content. Invalid proposals fail closed and model output still needs human review.
+The [pinned Hermes adapter](hermes.md) runs on the execution host. The [coordinator](../electron/runtime/coordinator.ts) checks typed proposals against [company rules and employee permissions](../electron/runtime/actions.ts). The model normally receives text, cells or a verified app result. It has no raw X11 controls, host desktop access, browser profile export or continuous screen feed. Treat suggested actions and answers as proposals to check against the visible result.
 
-- **Research** uses the existing public reader. The service requires approval and checks the optional exact HTTPS domain list. It refuses private addresses and redirects. The guest opens a locally saved, escaped copy of the approved text in Firefox. This is a visible offline reader. For an interactive site, use an eligible desktop and review the separate [website policy](workstation-network.md).
+**Screenshot review** is separate from watching the desktop. When a supported vision model is available, a task app can capture a still image for owner review. Inspect the image for sensitive material before approving. Only the reviewed frame is eligible for that model request. Decline the image to continue with text. The [image transport](../electron/runtime/acpClient.ts) requires a vision-capable Ollama or ChatGPT/Codex route. Setup checks [Ollama model metadata](https://docs.ollama.com/api-reference/show-model-details) for reported image support. The Qwen model used in the earlier demonstration reported no vision support. Text-only results provide no evidence that a vision provider accepted a screenshot.
+
+- **Interactive research** uses the live guest browser described [above](#look-up-a-public-fact). The service runs fixed Firefox controls over a guest-local connection. The model receives selected rendered text and proposed link identifiers. The driver excludes form values and filters common secret patterns. These filters cannot identify every confidential sentence. Check the scope before allowing access.
+- **Single-page research** uses the existing public reader. The service checks approval and the optional exact HTTPS domain list. It refuses private addresses and redirects. The guest opens a locally saved, escaped copy of the approved text in Firefox. The saved copy has no live website interaction. The [host Chrome viewer](browser-environments.md) also has its own controls and profile.
 - **Office work** uses [LibreOffice UNO](../infra/computer/office.py) over a guest-local pipe. It opens actual app windows and writes literal spreadsheet values or a Writer document. It limits supported imports, disables macros and prevents silent replacement of an existing file. For desktop tasks the bounded sheet supports 80 rows by 16 cells, with 640 characters per cell.
 - **Owner intervention** invalidates pending input. For a sheet review, returning control rereads the saved table, compares its revision, and gives Hermes the actual changes before another decision. An approved handoff rechecks the rows and grants the named recipient read access. The recipient opens a local copy of the authorized bytes, and the coordinator checks the approved cells. A later grant revocation cannot recall an already copied file. Keep private information out of reviewed sheets. The whole document is transferred, including metadata.
 - **Limitations** include no general-purpose visual agent, cross-provider capability detection, accessibility-tree driver, agent terminal, arbitrary interactive business app integrations or autonomous slide generation. The owner can use installed apps directly. File references in chat identify a location. They do not grant the model general access to a file or its contents.
@@ -159,6 +204,47 @@ The [native Linux installation guide](computer-host.md) covers systemd, automati
 Ordinary Docker Desktop uses a shared Linux VM on this Mac. Native Engine uses the server kernel. An operator can request a configured Kata runtime using `RUNORGS_DOCKER_RUNTIME=io.containerd.kata.v2` or the registered `kata-runtime` alias on a suitable host. The provider passes that selection to launches and snapshot helpers, with no automatic fallback. Verify the actual shim, guest kernels, storage and resource constraints on that host. No Kata deployment was verified in this run.
 
 The open-source core keeps its Apache 2.0 license. There is no subscription, cloud account, paid provisioning or billing requirement for local desktop operation. The provider interface separates volume and instance lifecycle, resource measurement and authenticated control. The ledger records approximate cumulative allocation time, CPU-seconds and MiB-seconds for capacity planning. They are allocation estimates, especially across crashes, with no billing authority. An external managed provider would need durable capacity reservations, cost authorization before provisioning, authenticated tenant identities, key management, usage reconciliation and independent network and VM isolation. The [cloud roadmap](cloud.md) describes that separate product.
+
+## Verify interactive work
+
+These checks are opt-in. Use Node 24, a running local Docker engine, an isolated test installation and the `runorgs-computer:runorgs-v2` image. Build the desktop app before running the native scenarios. Follow [the local setup instructions](execution-report.md#run-it-locally) to prepare pinned Hermes and an installed model on a loopback Ollama server. Substitute your actual checkout and port below.
+
+```sh
+npm run workstation:build -- runorgs
+npm run workstation:verify -- runorgs
+npm run build
+export RUNORGS_TEST_HERMES="$HOME/.hermes/hermes-agent"
+export RUNORGS_TEST_OLLAMA=http://127.0.0.1:18756
+export RUNORGS_TEST_MODEL=qwen3:4b-instruct
+```
+
+The [native test](../scripts/computer-wikipedia.mjs) launches Electron with a temporary workspace and sends the employee a chat assignment. Each flag authorizes the test to make the corresponding owner decision. Run each command separately.
+
+```sh
+node scripts/computer-wikipedia.mjs --approve-calculator
+node scripts/computer-wikipedia.mjs --approve-wikipedia
+```
+
+To check a packaged build, set `RUNORGS_TEST_APP` to the absolute path of its executable, such as `"$PWD/release/interactive-computer/mac-arm64/RunOrgs.app/Contents/MacOS/RunOrgs"` on Apple Silicon. The test passes a temporary user data directory and verifies the workspace path and packaging status before configuring the test company.
+
+If the computer waits for memory while a local model is loaded, try a smaller context on the dedicated test server. On a 16 GB Mac, the packaged Wikipedia run shown above used `OLLAMA_CONTEXT_LENGTH=16384` when starting Ollama. With 65,536 tokens, the desktop had to wait for the model to unload. This setting applies only to the test server.
+
+The Calculator scenario checks the visible guest application and the multiplication result in chat. The Wikipedia scenario makes a **live public search**. It checks the proposed hosts, decision, navigation history, returned year, browser window and release of temporary network access. Review the screenshots and `evidence.json` in `qa/computer-calculator-*` or `qa/computer-wikipedia-*`. Inspect the actual page and answer before treating the run as successful. A changed site layout, an unavailable image or an incorrect model response can fail the test.
+
+To verify the image approval, select a compatible local vision model in `RUNORGS_TEST_MODEL` and run `node scripts/computer-wikipedia.mjs --review-calculator`. The test stops for review before any image leaves the desktop service. Examine the Calculator preview and destination in `review.png` inside its test directory. Type `SHARE` only if you want to send that image to the selected local model. Calculator also supplies an independently verified result in text.
+
+To check private takeover and the separate reading decision, run `node scripts/computer-acceptance.mjs --approve-example-org --resume-example`. This test returns control on a public Example Domain page without entering any credentials. The separate session fixture below tests local sign-in storage.
+
+For narrower checks, use these commands individually. They exercise the underlying controls independently of the model’s decisions and the chat interface.
+
+| Command | Scope |
+| --- | --- |
+| `RUNORGS_TEST_GUEST_APPS=1 npx vitest run electron/runtime/guestApps.test.ts` | Direct Calculator, Writer and Calc operations, document verification, frame capture and task isolation. |
+| `node electron/runtime/guestBrowser.fixture.mjs` | Live Wikipedia navigation, search, contents link, scrolling and stale link rejection. |
+| `node electron/runtime/guestBrowser.session.fixture.mjs` | A public example.org page and a synthetic guest-local login. Checks the persistent employee profile against a separate public task profile. |
+| `npm run computer:private` | Private input through the daemon, lease expiry, restart, second-employee isolation and checks for generated secrets in service data. |
+
+Keep raw screenshots, logs and test profiles private. A direct browser check cannot establish that the employee completed the assignment through Hermes. These checks use no real account credentials and do not verify a third-party MFA flow.
 
 ## Earlier Debian 12 verification matrix
 
@@ -225,3 +311,13 @@ Review the resulting `evidence.json` and the screenshots before retaining any ev
 ## Teaching and recurring verification
 
 From a live computer, take control and follow [Teach an employee](implementation/AUTOMATION.md) for supported list or price comparisons in Mousepad. Private typing and arbitrary demonstrations are excluded. [Recurring receiving reports](implementation/RELIABILITY.md) exercised a real Writer document, service restart, idle shutdown and restoration. These tests used disposable non-sensitive fixtures. A production home needs a separate [backup](computer-storage.md).
+
+## Sign in and return control
+
+Enable employee desktops. If no company network policy is configured, approving a sign-in temporarily allows that hostname on this employee’s computer. Returning control or reaching the 15-minute limit ends the temporary access. Explicit company and employee restrictions still apply. Ask an employee to open the sign-in page on their computer. Approve the exact HTTPS address and choose **Take control privately** in chat. Private input turns on automatically for a pending sign-in. Check the address in Firefox, sign in there and close sensitive screens. Choose **Return control** and confirm to resume the original assignment. An expired control lease leaves automation paused.
+
+The managed employee browser can retain supported sessions in the employee’s home. Public research starts in a separate temporary profile. Returning control tells the service that you are finished with private input. It neither verifies a successful login nor authorizes reading the signed-in page.
+
+If the assignment requires further reading, review **Read after sign-in**. Choosing **Allow signed-in text** can disclose private account content to the configured model. Close unrelated views and confirm the active page and requested sites first. Decline if the contents should stay private. You can share an approved excerpt yourself. Never put passwords or MFA codes in chat. Sign out in Firefox or revoke the session with the provider to end saved access.
+
+For eligible single-page public reads, select **Ask every time**, session access or ongoing permission for this employee and exact URL. Session permission lasts until the execution service restarts. Open the original approved request and choose **Ask every time for this URL** to revoke it. This permission excludes interactive browsing and sign-in. Permission changes and policy checks still apply. Sign-in handoffs always need individual review.

@@ -1,11 +1,13 @@
+import { runtimeCall } from '../runtime/client'
+import { displayText } from '../runtime/presentation'
 import { z } from 'zod'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronRight, MessageCircle, ShieldCheck, X } from 'lucide-react'
 import { type Approval, type Org } from '../model'
 import { useApp, close, toast, showChat, message, open, edit } from '../store'
 import { Avatar, Dialog } from '../ui'
 import { longDate } from './controls'
-import { liveBlock, operationNames, submitDecision } from './live'
+import { computerReview, liveBlock, operationNames, submitDecision } from './live'
 import { sameReview } from './policy'
 import { grantDays, parseSoftwareReview, type SoftwareDecision, type SoftwareReview } from './software'
 
@@ -22,6 +24,7 @@ const notes = {
   shareSpreadsheet:
     'Give the named employee read access through Company Drive. The saved rows and employee note will be sent to their model provider.',
   desktopDocument: 'Save this document in Writer on the employee computer. Nothing is sent externally.',
+  desktopApp: 'Review this desktop action for this task.',
   application: 'The service checks the approved version on this employee’s computer before continuing this task.',
 }
 
@@ -256,6 +259,106 @@ function SpreadsheetReview({ body, sharing }: { body: string; sharing: boolean }
   }
 }
 
+// This is the exact pending capture held by the service, never a fresh frame
+// from the desktop stream. Keep the bytes local to this mounted review.
+function PendingScreenshot({
+  org,
+  approval,
+  viewed,
+}: {
+  org: Org
+  approval: Approval
+  viewed: (a?: Approval) => void
+}) {
+  const [image, setImage] = useState('')
+  const [zoom, setZoom] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState(false)
+  useEffect(() => () => viewed(undefined), [viewed])
+  const fail = () => {
+    viewed(undefined)
+    setError(true)
+    setImage('')
+  }
+  async function load() {
+    if (loading || !approval.taskId) return
+    setLoading(true)
+    setError(false)
+    try {
+      const { ws, locked } = useApp.getState()
+      const current = ws.orgs.find((o) => o.id === org.id)
+      if (
+        locked ||
+        !current ||
+        ws.active !== org.id ||
+        !sameReview(
+          current.approvals.find((a) => a.id === approval.id),
+          approval,
+        ) ||
+        liveBlock(current, approval)
+      )
+        throw Error()
+      const { image } = await runtimeCall<{ image: string }>('computer', {
+        orgId: org.id,
+        employeeId: approval.employeeId,
+        op: 'reviewFrame',
+        taskId: approval.taskId,
+        reviewId: approval.id,
+      })
+      if (typeof image !== 'string' || image.length > 4_000_000 || !/^\/9j\/[a-zA-Z0-9+/]+=*$/.test(image))
+        throw Error()
+      setImage('data:image/jpeg;base64,' + image)
+    } catch {
+      fail()
+    } finally {
+      setLoading(false)
+    }
+  }
+  return image ? (
+    <button
+      type="button"
+      aria-label={zoom ? 'Fit screenshot' : 'Enlarge screenshot'}
+      aria-pressed={zoom}
+      onClick={() => setZoom(!zoom)}
+      style={{
+        cursor: zoom ? 'zoom-out' : 'zoom-in',
+        padding: 0,
+        display: 'grid',
+        placeItems: 'center',
+        width: '100%',
+        background: 'transparent',
+      }}
+    >
+      <img
+        alt="Screenshot proposed for this task"
+        draggable={false}
+        style={{
+          width: zoom ? '100%' : 'auto',
+          maxWidth: '100%',
+          height: 'auto',
+          maxHeight: zoom ? 'none' : 'max(150px, calc(90vh - 345px))',
+          objectFit: 'contain',
+          borderRadius: 8,
+          border: '1px solid var(--border)',
+        }}
+        src={image}
+        onLoad={(event) => {
+          if (event.currentTarget.naturalWidth && event.currentTarget.naturalHeight) viewed(approval)
+          else fail()
+        }}
+        onError={fail}
+      />
+    </button>
+  ) : (
+    <>
+      {error && <p role="alert">The screenshot is unavailable. Try again or continue with text.</p>}
+      <button className="btn" disabled={loading} onClick={load}>
+        {loading ? 'Loading screenshot…' : 'View screenshot'}
+      </button>
+    </>
+  )
+}
+
 export function RuntimeReview({ org, approval }: { org: Org; approval: Approval }) {
   const [snapshot, review] = useState(approval)
   const [error, setError] = useState('')
@@ -263,6 +366,7 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
   const [revising, revise] = useState(false)
   const [comment, setComment] = useState('')
   const [selection, setSelection] = useState<SoftwareDecision>()
+  const [viewedFrame, setViewedFrame] = useState<Approval>()
   const lock = useRef(false)
   const prefs = useApp((s) => s.ws.prefs)
   const pending = approval.status === 'Pending'
@@ -271,6 +375,8 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
   const employee = org.employees.find((e) => e.id === a.employeeId)
   const task = org.tasks.find((t) => t.id === a.taskId)
   const kind = String(a.data?.kind) as keyof typeof operationNames
+  const scope = computerReview(a)
+  const frame = kind === 'desktopApp' && a.data?.frameReview === true
   const software = kind === 'application' ? parseSoftwareReview(a.data?.body) : undefined
   const known = Object.hasOwn(operationNames, kind)
   const block = liveBlock(org, a)
@@ -300,6 +406,8 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
         action === 'approve' && software
           ? (selection ?? { app: software.choices[0].id, remember: false })
           : undefined,
+        undefined,
+        viewedFrame,
       )
       const state = useApp.getState()
       if (
@@ -327,11 +435,13 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
       } else {
         close()
         toast(
-          action === 'decline'
-            ? 'Request declined.'
-            : kind === 'draft'
-              ? 'Consent recorded. Nothing was sent.'
-              : 'Approval recorded. Check the task for its outcome.',
+          frame && action === 'decline'
+            ? 'Screenshot skipped. The task can continue with text.'
+            : action === 'decline'
+              ? 'Request declined.'
+              : kind === 'draft'
+                ? 'Consent recorded. Nothing was sent.'
+                : 'Approval recorded. Check the task for its outcome.',
         )
       }
     } catch (err) {
@@ -343,8 +453,8 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
   }
   return (
     <Dialog
-      title={software && pending ? 'Review software request' : a.title}
-      width={660}
+      title={software && pending ? 'Review software request' : displayText(a.title, 'Review request')}
+      width={frame ? 850 : 660}
       onClose={() => {
         if (!busy) close()
       }}
@@ -355,7 +465,7 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
           <div className="grow ops-lines">
             <strong>{employee?.name ?? 'Former employee'}</strong>
             <small>
-              {org.name} · {known ? operationNames[kind] : a.type}
+              {org.name} · {scope?.title || (known ? operationNames[kind] : a.type)}
             </small>
           </div>
           {employee && !employee.archived && (
@@ -365,40 +475,47 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
             </button>
           )}
         </div>
-        {a.reason && <p>{a.reason}</p>}
-        <dl className="ops-meta">
-          <div>
-            <dt>Requested</dt>
-            <dd>{longDate(a.at, prefs)}</dd>
-          </div>
-          {a.expires && (
+        {a.reason && !frame && <p>{a.reason}</p>}
+        {frame && pending ? (
+          <small>
+            {task?.title}
+            {task?.title?.length === 80 ? '…' : ''}
+          </small>
+        ) : (
+          <dl className="ops-meta">
             <div>
-              <dt>Expires</dt>
-              <dd>{longDate(a.expires, prefs)}</dd>
+              <dt>Requested</dt>
+              <dd>{longDate(a.at, prefs)}</dd>
             </div>
-          )}
-          {a.data?.recipient && (
+            {a.expires && (
+              <div>
+                <dt>Expires</dt>
+                <dd>{longDate(a.expires, prefs)}</dd>
+              </div>
+            )}
+            {a.data?.recipient && (
+              <div>
+                <dt>{kind === 'research' ? 'URL' : kind === 'file' ? 'File' : 'Recipient'}</dt>
+                <dd>{String(a.data.recipient)}</dd>
+              </div>
+            )}
+            {task && (
+              <div>
+                <dt>Task</dt>
+                <dd>
+                  <button className="ops-link" disabled={busy} onClick={() => open('task', task.id)}>
+                    {task.title}
+                    <ChevronRight />
+                  </button>
+                </dd>
+              </div>
+            )}
             <div>
-              <dt>{kind === 'research' ? 'URL' : kind === 'file' ? 'File' : 'Recipient'}</dt>
-              <dd>{String(a.data.recipient)}</dd>
+              <dt>Status</dt>
+              <dd>{approval.status}</dd>
             </div>
-          )}
-          {task && (
-            <div>
-              <dt>Task</dt>
-              <dd>
-                <button className="ops-link" disabled={busy} onClick={() => open('task', task.id)}>
-                  {task.title}
-                  <ChevronRight />
-                </button>
-              </dd>
-            </div>
-          )}
-          <div>
-            <dt>Status</dt>
-            <dd>{approval.status}</dd>
-          </div>
-        </dl>
+          </dl>
+        )}
         {typeof a.data?.body === 'string' &&
           (software ? (
             <SoftwareCard
@@ -414,13 +531,45 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
           ) : kind === 'spreadsheet' || kind === 'shareSpreadsheet' ? (
             <SpreadsheetReview body={a.data.body} sharing={kind === 'shareSpreadsheet'} />
           ) : (
-            <div className="ops-letter">{a.data.body}</div>
+            <div dir="ltr" className="ops-letter">
+              {scope || kind === 'application'
+                ? displayText(a.data.body, 'Request details unavailable.')
+                : a.data.body}
+            </div>
           ))}
+        {!!scope?.hosts.length && !block && <p dir="ltr">Allowed sites · {scope.hosts.join(', ')}</p>}
         {known && (
           <small className="ops-notice">
             <ShieldCheck />
-            {notes[kind]}
+            {scope?.notice || notes[kind]}
           </small>
+        )}
+        {frame && pending && !changed && !block && (
+          <PendingScreenshot org={org} approval={a} viewed={setViewedFrame} />
+        )}
+        {!scope && a.status === 'Approved' && a.data?.rememberRead === true && (
+          <button
+            className="btn"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true)
+              try {
+                await runtimeCall('decision', {
+                  orgId: org.id,
+                  id: a.id,
+                  version: a.data?.version,
+                  action: 'forget',
+                })
+                toast('Future requests for this URL will need approval.')
+              } catch {
+                toast('Could not reset this permission. Check that the employee and connection are active.')
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            Ask every time for this URL
+          </button>
         )}
         {approval.decision && <p>{approval.decision}</p>}
         {pending && (
@@ -432,6 +581,7 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
                   className="btn"
                   onClick={() => {
                     review(approval)
+                    setViewedFrame(undefined)
                     setSelection(undefined)
                     setComment('')
                     revise(false)
@@ -461,28 +611,40 @@ export function RuntimeReview({ org, approval }: { org: Org; approval: Approval 
                   </label>
                 )}
                 <div className="ops-buttons">
-                  {employee && !employee.archived && (
+                  {employee && !employee.archived && !frame && (
                     <button className="btn" disabled={busy} onClick={() => revise(!revising)}>
                       {revising ? 'Back' : 'Request changes'}
                     </button>
                   )}
                   <span className="grow" />
                   <button
-                    className="btn danger"
+                    className={frame ? 'btn' : 'btn danger'}
                     disabled={busy || (revising && !comment.trim())}
                     onClick={() => void choose('decline')}
                   >
                     <X />
-                    {revising ? 'Decline and draft feedback' : software ? 'Deny' : 'Decline'}
+                    {frame
+                      ? 'Continue without screenshot'
+                      : revising
+                        ? 'Decline and draft feedback'
+                        : software
+                          ? 'Deny'
+                          : 'Decline'}
                   </button>
                   {!revising && (
-                    <button className="primary" disabled={busy || !!block} onClick={() => void choose('approve')}>
+                    <button
+                      className="primary"
+                      disabled={busy || !!block || (frame && !sameReview(viewedFrame, a))}
+                      onClick={() => void choose('approve')}
+                    >
                       <Check />
                       {busy
                         ? 'Waiting for service…'
-                        : software && selection?.remember
-                          ? 'Approve and allow similar requests'
-                          : 'Approve'}
+                        : frame
+                          ? 'Share this screenshot'
+                          : software && selection?.remember
+                            ? 'Approve and allow similar requests'
+                            : 'Approve'}
                     </button>
                   )}
                 </div>

@@ -20,7 +20,7 @@ import { edit, useApp, useOrg, confirmAction, detach, pauseEmployee, toast } fro
 import { Avatar, Dialog, IconButton, Menu, type MenuItem } from '../ui'
 import { services } from '../services'
 import { Browser } from './Browser'
-import { live } from '../runtime/client'
+import { live, useComputerVisit } from '../runtime/client'
 import { LivePanel } from './Live'
 import { DesktopPanel } from './Desktop'
 
@@ -158,6 +158,10 @@ export function ComputerPanel({ id, detached, focused, onSelect, browser, autoTa
   const [selected, setSelected] = useState('')
   const pc = org.computers.find((c) => c.id === ((detached && selected) || id))
   const person = org.employees.find((e) => e.id === pc?.employeeId && !e.archived)
+  const visit = useComputerVisit(org.id, person?.id)
+  useEffect(() => {
+    if (visit && !detached && !focused) setChoice(undefined)
+  }, [visit, detached, focused])
   const [showDetails, setShowDetails] = useState(false)
   const simulationStopped = useApp((s) => !!s.ws.prefs.stopSimulation)
   const defaultAgent = org.employees.find((e) => e.id === org.lastEmployeeId && !e.archived)

@@ -687,6 +687,7 @@ describe('typed employee computer operations', () => {
   const adapter = {
     isBlocked: () => blocked,
     page: vi.fn(async () => {}),
+    signIn: vi.fn(async () => {}),
     spreadsheet: vi.fn(async () => ({ id: 'guest-table' })),
     read: vi.fn(async () => structuredClone(rows)),
     share: vi.fn(async () => ({ id: 'drive-table' })),
@@ -727,6 +728,66 @@ describe('typed employee computer operations', () => {
     org.settings.employeeDesktop = true
     owner = new Coordinator(root, browser, run, () => route, adapter)
     owner.sync([org])
+  })
+
+  it('keeps private login separate from public reads and resumes only on explicit return', async () => {
+    const id = owner.enqueue({ ...request(), text: 'Open the login page on your computer' })
+    await reply(JSON.stringify({ action: 'research', url: 'https://example.org/login' }))
+    const record = snapshot().reviews[0]
+    expect(record.data?.signIn).toBe(true)
+    expect(record.data?.rememberRead).toBeUndefined()
+    await owner.decision(decision())
+    await setImmediate()
+    expect(adapter.signIn).toHaveBeenCalledOnce()
+    expect(browser.read).not.toHaveBeenCalled()
+    expect(job(id).desktop?.stage).toBe('signin')
+    owner.desktopReturned('a', 'chief', false)
+    expect(job(id).status).toBe('waiting')
+    owner.desktopReturned('a', 'chief')
+    expect(job(id).status).toBe('queued')
+    await reply('Control returned.')
+    expect(job(id)).toMatchObject({ status: 'completed', result: 'Control returned.' })
+  })
+
+  it('requires a fresh owner decision when a public page challenges the reader', async () => {
+    browser.read.mockRejectedValueOnce(
+      new Error('Sign-in or verification required. Ask the owner to inspect the browser.'),
+    )
+    const id = await propose(page)
+    await owner.decision(decision())
+    await setImmediate()
+    expect(job(id).status).toBe('waiting')
+    expect(snapshot().reviews.find((r) => r.status === 'Pending')?.data).toMatchObject({
+      signIn: true,
+      body: 'https://example.org/guide',
+    })
+    expect(adapter.signIn).not.toHaveBeenCalled()
+  })
+
+  it('can revoke a remembered read from its approved request', async () => {
+    await propose(page)
+    const first = decision()
+    await owner.decision({ ...first, rememberRead: 'always' })
+    await setImmediate()
+    await reply('Report')
+    await owner.decision({ ...first, action: 'forget' })
+    const next = await propose(page)
+    await setImmediate()
+    expect(snapshot().reviews.find((r) => r.taskId === next)?.status).toBe('Pending')
+  })
+
+  it('remembers only the reviewed public URL within the session', async () => {
+    await propose(page)
+    await owner.decision({ ...decision(), rememberRead: 'session' })
+    await setImmediate()
+    await reply('Report')
+    const next = await propose(page)
+    await setImmediate()
+    expect(snapshot().reviews.find((r) => r.taskId === next)?.status).toBe('Approved')
+    await setImmediate()
+    await reply('Report')
+    const other = await propose(page.replace('/guide', '/different'))
+    expect(snapshot().reviews.find((r) => r.taskId === other)?.status).toBe('Pending')
   })
 
   describe('employee application requests', () => {

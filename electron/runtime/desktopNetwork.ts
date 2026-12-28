@@ -188,7 +188,7 @@ export class DesktopNetwork {
         this.detail =
           this.state === 'offline'
             ? offline
-            : 'Website blocked. Check approved domains, blocked domains and sign-in redirects.'
+            : 'Blocked requests can include background traffic. Check website rules if content is missing.'
       this.send(CLOSE, id)
       return
     }

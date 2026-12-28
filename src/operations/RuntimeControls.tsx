@@ -22,8 +22,18 @@ const restrictions = {
     ],
   ],
   'Computer access': [
-    ['Public research', 'Review the exact URL before the service can retrieve public page text.'],
-    ['Authenticated browsing', 'Employee logins, saved cookies and unrestricted navigation are disabled.'],
+    [
+      'Public research',
+      'Text-only research requires review of the exact URL. Interactive public browsing and search ask by default.',
+    ],
+    [
+      'Computer approvals',
+      'Open Computers to set company rules for interactive browsing and new office drafts. Use Permissions in an employee profile for individual limits or exceptions.',
+    ],
+    [
+      'Authenticated browsing',
+      'Sign-in requires owner control. Browser sessions may persist on the employee desktop. Returning to a private session requires separate review.',
+    ],
     [
       'Device access',
       'Employees cannot run terminal commands, access personal files or use the system clipboard.',

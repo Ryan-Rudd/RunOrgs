@@ -2,6 +2,7 @@ import { log, uid, type Employee, type Org } from '../model'
 import { initializeEmployee } from '../simulation/provision'
 import { hasWork } from '../chat/liveTasks'
 import { usesHermes } from '../operations/execution'
+import { clearComputerGrants } from '../operations/computerPolicy'
 import { workstationKeys, parseWorkstation } from '../workstations/planSettings'
 import { resourceIssue } from '../workstations/profileTemplates'
 import { canReportTo } from './hierarchy'
@@ -65,6 +66,8 @@ export function validateEmployee(org: Org, draft: Employee) {
 export function newEmployee(org: Org, source?: Employee): Employee {
   const connected = usesHermes(org)
   const defaultManager = org.employees.find((e) => !e.archived && !e.managerId)
+  const permissions = { ...source?.permissions }
+  clearComputerGrants(permissions)
   return {
     id: uid(),
     name: source ? source.name + ' copy' : '',
@@ -103,7 +106,7 @@ export function newEmployee(org: Org, source?: Employee): Employee {
       : source
         ? { ...source.profile, email: '', files: [], tools: [] }
         : { computer: 'Dedicated' },
-    permissions: source?.permissions ? { ...source.permissions } : {},
+    permissions,
   }
 }
 

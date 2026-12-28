@@ -209,6 +209,118 @@ describe('background service controls', () => {
     )
   })
 
+  function prepareFrame() {
+    org().settings.employeeDesktop = true
+    request().title = 'Review a screenshot'
+    request().data = {
+      live: true,
+      kind: 'desktopApp',
+      version: 'version-1',
+      frameReview: true,
+      body: 'Share the Writer screenshot with Model A running on Provider B.',
+    }
+    call.mockImplementation(async (method: string) =>
+      method === 'computer' ? { image: '/9j/test' } : { ok: true },
+    )
+    mount()
+    fireEvent.click(screen.getByRole('button', { name: /Review a screenshot/ }))
+  }
+
+  it('requires an explicitly loaded image and shares only the decision reference', async () => {
+    prepareFrame()
+    const share = () => screen.getByRole('button', { name: 'Share this screenshot' }) as HTMLButtonElement
+    expect(share().disabled).toBe(true)
+    expect(call).not.toHaveBeenCalled()
+    await expect(submitDecision(org().id, request(), 'approve')).rejects.toThrow(/View this screenshot/)
+    click('View screenshot')
+    const image = await screen.findByAltText('Screenshot proposed for this task')
+    expect(call).toHaveBeenCalledExactlyOnceWith('computer', {
+      op: 'reviewFrame',
+      orgId: org().id,
+      employeeId: 'mira',
+      taskId: 'job',
+      reviewId: 'req',
+    })
+    expect(share().disabled).toBe(true)
+    Object.defineProperties(image, { naturalHeight: { value: 260 }, naturalWidth: { value: 500 } })
+    fireEvent.load(image)
+    expect(share().disabled).toBe(false)
+    fireEvent.click(share())
+    await waitFor(() =>
+      expect(call).toHaveBeenLastCalledWith('decision', {
+        orgId: org().id,
+        id: 'req',
+        action: 'approve',
+        version: 'version-1',
+      }),
+    )
+    expect(JSON.stringify(useApp.getState().ws)).not.toContain('/9j/test')
+  })
+
+  it('can continue without viewing or sharing a screenshot', async () => {
+    prepareFrame()
+    click('Continue without screenshot')
+    await waitFor(() =>
+      expect(call).toHaveBeenCalledExactlyOnceWith('decision', {
+        orgId: org().id,
+        id: 'req',
+        action: 'decline',
+        version: 'version-1',
+      }),
+    )
+  })
+
+  it('keeps sharing disabled when a screenshot cannot be decoded', async () => {
+    prepareFrame()
+    click('View screenshot')
+    const image = await screen.findByAltText('Screenshot proposed for this task')
+    fireEvent.error(image)
+    expect(screen.getByRole('alert').textContent).toContain('screenshot is unavailable')
+    click('Share this screenshot')
+    expect(call).toHaveBeenCalledTimes(1)
+  })
+
+  it('invalidates a reviewed screenshot when the task changes', async () => {
+    prepareFrame()
+    click('View screenshot')
+    const image = await screen.findByAltText('Screenshot proposed for this task')
+    Object.defineProperties(image, { naturalHeight: { value: 260 }, naturalWidth: { value: 500 } })
+    fireEvent.load(image)
+    act(() =>
+      edit((o) => {
+        o.approvals[0].data!.version = 'version-2'
+      }),
+    )
+    expect(screen.queryByAltText('Screenshot proposed for this task')).toBeNull()
+    click('Review updated request')
+    click('Share this screenshot')
+    expect(call).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: 'View screenshot' })).toBeDefined()
+  })
+
+  it('permits approved interactive reads without file access and rejects malformed site scopes', async () => {
+    org().settings.employeeDesktop = true
+    org().employees[0].permissions = { files: false }
+    request().data = {
+      live: true,
+      kind: 'desktopResearch',
+      interactive: true,
+      version: 'v',
+      hosts: 'example.org,docs.example.org',
+      body: 'https://example.org/',
+    }
+    call.mockResolvedValue({ ok: true })
+    await submitDecision(org().id, request(), 'approve')
+    for (const hosts of ['', '*.example.org', 'example.org,https://docs.example.org', 'other.org']) {
+      request().data!.hosts = hosts
+      await expect(submitDecision(org().id, request(), 'approve')).rejects.toThrow(/verified/)
+    }
+    request().data!.hosts = 'example.org'
+    org().settings.computerPublic = 'blocked'
+    await expect(submitDecision(org().id, request(), 'approve')).rejects.toThrow(/Blocked/)
+    expect(call).toHaveBeenCalledTimes(1)
+  })
+
   it('sends a versioned decision only, without synthesizing approval, activity or delivery', async () => {
     call.mockResolvedValue({ ok: true })
     mount()

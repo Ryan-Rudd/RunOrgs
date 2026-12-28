@@ -170,10 +170,18 @@ it('lists only visible account models in priority order without aliases or crede
   const fetchCatalog = vi.fn(async () =>
     Response.json({
       models: [
-        { slug: 'model-b', priority: 2 },
-        { slug: 'hidden-id', visibility: 'hide' },
+        {
+          slug: 'model-b',
+          input_modalities: ['text', 'image'],
+          priority: 2,
+          supported_reasoning_levels: [{ effort: 'high' }, 'invalid', { effort: 'low' }],
+        },
+        { slug: 'hidden-id', visibility: 'hide', input_modalities: ['image'] },
         { slug: 'model-a', priority: 1, supported_in_api: false },
-        { slug: 'model-a' },
+        { slug: 'model-a', input_modalities: ['image'] },
+        { slug: 'model-c', input_modalities: 'image' },
+        { slug: 'model-d', input_modalities: ['image'] },
+        { slug: 'model-d', input_modalities: ['text'] },
         { slug: 'fixture-access' },
         { slug: 'other', visibility: 'hidden' },
         { slug: 'invalid id' },
@@ -182,7 +190,16 @@ it('lists only visible account models in priority order without aliases or crede
     }),
   )
   const signal = new AbortController().signal
-  expect(await codexModels(root, '/trusted', signal, fetchCatalog)).toEqual(['model-a', 'model-b'])
+  const levels = new Map<string, string[]>()
+  const images = new Set<string>()
+  expect(await codexModels(root, '/trusted', signal, fetchCatalog, levels, images)).toEqual([
+    'model-a',
+    'model-b',
+    'model-c',
+    'model-d',
+  ])
+  expect([...images]).toEqual(['model-b'])
+  expect(levels.get('model-b')).toEqual(['low', 'high'])
   expect(fetchCatalog).toHaveBeenCalledWith(
     baseUrl + '/models?client_version=1.0.0',
     expect.objectContaining({ redirect: 'error' }),

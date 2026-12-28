@@ -1,3 +1,7 @@
+import type { GuestBrowserAction, GuestBrowserView } from './guestBrowser'
+import { guestAppAction, type GuestAppAction, type GuestAppResult } from './guestApps'
+import { interactivePolicy } from '../../src/operations/computerPolicy'
+import { browserHosts } from './interactive'
 import { z } from 'zod'
 import type { ExecutionOrg, LiveJob } from './types'
 import { newOrg, type Employee } from '../../src/model'
@@ -31,6 +35,21 @@ export interface DesktopOperations {
     workload: 'build' | 'data' | 'application',
     operation: (run: SoftwareRun) => Promise<T>,
   ): Promise<T>
+  browse?(
+    ctx: DesktopContext,
+    action: GuestBrowserAction,
+    hosts: string[],
+    employee: boolean,
+    authorize: () => void,
+  ): Promise<GuestBrowserView>
+  endBrowsing?(ctx: DesktopContext): Promise<void>
+  interact?(
+    ctx: DesktopContext,
+    action: GuestAppAction,
+    capture: boolean,
+    authorize: () => void,
+  ): Promise<GuestAppResult>
+  signIn?(ctx: DesktopContext, url: string): Promise<void>
   page(ctx: DesktopContext, url: string, text: string): Promise<void>
   spreadsheet(ctx: DesktopContext, name: string, rows: string[][]): Promise<{ id: string }>
   read(ctx: DesktopContext, id: string): Promise<string[][]>
@@ -66,12 +85,25 @@ const value = z.string().trim().min(1).max(12000)
 const assignment = z.strictObject({ employee: z.string().max(150), instructions: value })
 export const actionSchema = z.discriminatedUnion('action', [
   softwareRequest,
+  z.strictObject({
+    action: z.literal('desktopApp'),
+    work: guestAppAction,
+    frameReview: z.literal(true).optional(),
+  }),
   assignment.extend({
     action: z.literal('delegate'),
     then: assignment.optional(),
     parallel: z.array(assignment).min(1).max(4).optional(),
   }),
-  z.strictObject({ action: z.literal('desktopResearch'), url: z.url().max(1600) }),
+  z.strictObject({
+    action: z.literal('desktopResearch'),
+    signIn: z.literal(true).optional(),
+    interactive: z.literal(true).optional(),
+    search: z.string().trim().min(1).max(160).optional(),
+    section: z.string().trim().min(1).max(180).optional(),
+    resumeBrowser: z.literal(true).optional(),
+    url: z.url().max(1600),
+  }),
   z.strictObject({ action: z.literal('spreadsheet'), name: safeName('ods'), rows: sheetRows }),
   z.strictObject({ action: z.literal('shareSpreadsheet'), note: z.string().trim().min(1).max(1500) }),
   z.strictObject({ action: z.literal('desktopDocument'), name: safeName('odt'), body: value }),
@@ -90,12 +122,20 @@ export const actionSchema = z.discriminatedUnion('action', [
 export type Proposal = z.infer<typeof actionSchema>
 export type DesktopProposal = Extract<
   Proposal,
-  { action: 'desktopResearch' | 'spreadsheet' | 'shareSpreadsheet' | 'desktopDocument' | 'application' }
+  {
+    action:
+      'desktopApp' | 'desktopResearch' | 'spreadsheet' | 'shareSpreadsheet' | 'desktopDocument' | 'application'
+  }
 >
 export function desktopProposal(p: Proposal): p is DesktopProposal {
-  return ['desktopResearch', 'spreadsheet', 'shareSpreadsheet', 'desktopDocument', 'application'].includes(
-    p.action,
-  )
+  return [
+    'desktopApp',
+    'desktopResearch',
+    'spreadsheet',
+    'shareSpreadsheet',
+    'desktopDocument',
+    'application',
+  ].includes(p.action)
 }
 export function proposed(text: string) {
   const json = text
@@ -111,7 +151,14 @@ export function proposed(text: string) {
   }
   const item = actionSchema.safeParse(parsed)
   if (!item.success) throw Error('Hermes proposed an unsupported operation. No action was performed.')
-  return item.data
+  const request = item.data
+  if (
+    (request.action === 'desktopApp' && request.frameReview) ||
+    (request.action === 'desktopResearch' &&
+      (request.resumeBrowser || (request.signIn && (request.interactive || request.search || request.section))))
+  )
+    throw Error('Only the owner can authorize a private session or screenshot.')
+  return request
 }
 export function reports(o: ExecutionOrg, e: Employee) {
   return o.employees.filter((r) => r.managerId === e.id && !r.archived && !r.paused && e.id !== r.id)
@@ -147,6 +194,7 @@ export function policy(o: ExecutionOrg, e: Employee, p: Proposal) {
       draft: 'communication',
       file: 'files',
       desktopResearch: 'browse',
+      desktopApp: 'files',
       spreadsheet: 'files',
       desktopDocument: 'files',
       shareSpreadsheet: 'files',
@@ -156,12 +204,15 @@ export function policy(o: ExecutionOrg, e: Employee, p: Proposal) {
   const rules = operationRules(o, e, action)
   // The guest reader also persists a private, inert copy in Work.
   if (p.action === 'desktopResearch') {
-    rules.push(...desktopFiles(o, e))
+    if (!p.interactive && !p.signIn) rules.push(...desktopFiles(o, e))
     const { hostname } = browserUrl(p.url, undefined, true)
     const domains = o.settings.desktopDomains
     if (domains !== undefined) {
       if (!validDesktopDomains(domains)) throw Error('The desktop research domain list is invalid.')
-      if (domains.length && !domains.includes(hostname))
+      if (
+        domains.length &&
+        (!domains.includes(hostname) || (p.interactive && browserHosts(p.url).some((h) => !domains.includes(h))))
+      )
         throw Error('This host is outside the company’s approved desktop research domains.')
     }
   }
@@ -190,13 +241,24 @@ export function policy(o: ExecutionOrg, e: Employee, p: Proposal) {
       p.then.employee = second.id
     }
   }
-  const review =
-    ['research', 'draft', 'desktopResearch', 'shareSpreadsheet'].includes(p.action) ||
-    e.permissions?.approval ||
-    o.autonomy === 'Advisory' ||
-    e.autonomy === 'Advisory' ||
-    rules.some((r) => r.data?.behavior === 'Require owner approval') ||
-    (p.action === 'delegate' ? o.settings.approveDelegation : o.settings.approveFiles)
+  const interactive =
+    p.action === 'desktopApp'
+      ? interactivePolicy(o, e, 'scratch')
+      : p.action === 'desktopResearch' && p.interactive
+        ? interactivePolicy(o, e, 'search')
+        : undefined
+  if (interactive?.blocked) throw Error(interactive.reason)
+  const review = interactive
+    ? interactive.review ||
+      rules.some((r) => r.data?.behavior === 'Require owner approval') ||
+      (p.action === 'desktopResearch' && !!(p.resumeBrowser || p.signIn)) ||
+      (p.action === 'desktopApp' && !!p.frameReview)
+    : ['research', 'draft', 'desktopResearch', 'shareSpreadsheet'].includes(p.action) ||
+      e.permissions?.approval ||
+      o.autonomy === 'Advisory' ||
+      e.autonomy === 'Advisory' ||
+      rules.some((r) => r.data?.behavior === 'Require owner approval') ||
+      (p.action === 'delegate' ? o.settings.approveDelegation : o.settings.approveFiles)
   const stamp = createHash('sha256')
     .update(
       JSON.stringify([
@@ -217,9 +279,37 @@ export function policy(o: ExecutionOrg, e: Employee, p: Proposal) {
   return { review, stamp }
 }
 export function description(o: ExecutionOrg, p: Proposal) {
+  if (p.action === 'desktopApp') {
+    const w = p.work
+    const name = { calculator: 'Calculator', writer: 'Writer', calc: 'Calc' }[w.app]
+    const body =
+      w.op === 'calculate'
+        ? 'Calculate ' + w.left + ' ' + w.operator + ' ' + w.right
+        : w.op === 'write'
+          ? 'Create a new ' +
+            name +
+            ' document · ' +
+            (w.app === 'writer' ? w.text.length + ' characters' : w.rows.length + ' rows')
+          : 'Check the current task document'
+    return {
+      title: p.frameReview ? 'Review a screenshot' : 'Use ' + name + ' on the employee desktop',
+      body,
+      recipient: '',
+    }
+  }
   if (p.action === 'application') return { title: 'Review a software request', body: p.reason, recipient: '' }
   if (p.action === 'desktopResearch')
-    return { title: 'Read a public page on the employee desktop', body: p.url, recipient: '' }
+    return {
+      title: p.resumeBrowser
+        ? 'Review access after sign-in'
+        : p.interactive
+          ? 'Browse in Firefox'
+          : p.signIn
+            ? 'Open Firefox for private sign-in'
+            : 'Read a public page on the employee desktop',
+      body: p.url,
+      recipient: '',
+    }
   if (p.action === 'spreadsheet')
     return { title: 'Create ' + p.name + ' in Calc', body: JSON.stringify(p.rows, null, 2), recipient: '' }
   if (p.action === 'shareSpreadsheet')
@@ -307,6 +397,7 @@ export function instructions(o: ExecutionOrg, e: Employee, j: LiveJob, hasDeskto
             : []),
           ...(start && e.permissions?.browse !== false && e.permissions?.files !== false
             ? [
+                'When asked to open a login page, request the official HTTPS login URL for owner takeover using {"action":"desktopResearch","signIn":true,"url":"https://example.org/login"}. Never ask for credentials or codes.',
                 'For research on an employee desktop begin with {"action":"desktopResearch","url":"https://example.org/"}. Use the exact requested public URL. RunOrgs displays the authorized text in Firefox and returns it to you for analysis.',
               ]
             : []),

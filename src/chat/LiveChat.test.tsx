@@ -8,6 +8,7 @@ import { reconcile, type LiveJob } from '../runtime/client'
 import { AssignTask } from '../people/Appoint'
 import { EmployeeProfile } from '../people/Profile'
 import { Chat, TaskDetail } from './index'
+import { ComputerPanel } from '../computer/Panel'
 
 // Keep the real runtime client, projection, store and components together.
 // Only the desktop IPC boundary and local disk writes are replaced.
@@ -70,6 +71,8 @@ beforeEach(() => {
     ws: { ...blank(), orgs: [org], tabs: [org.id], active: org.id, ready: true },
     loaded: true,
     modal: undefined,
+    confirm: undefined,
+    locked: false,
   })
   project()
 })
@@ -86,6 +89,211 @@ function renderChat() {
   )
   return screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
 }
+
+it('watches the current task and shows only its confirmed steps without exposing protocol frames', async () => {
+  edit((o) => {
+    o.settings.employeeDesktop = true
+  })
+  renderChat()
+  const turn = job({
+    desktop: { stage: 'browsing', steps: 2 },
+    summary: 'Scrolling through the results',
+    partial: '{"action":"INTERNAL_PAYLOAD"}',
+  })
+  const step = { orgId: 'org', employeeId: 'lead', taskId: 'turn', version: 1, at: now, type: 'Computer' } as const
+  act(() =>
+    reconcile({
+      jobs: [turn],
+      reviews: [],
+      events: [
+        { ...step, id: 'a', seq: 1, detail: 'Opened Firefox' },
+        { ...step, id: 'b', seq: 2, detail: 'Clicked search' },
+        { ...step, id: 'c', seq: 3, detail: '{"action":"INTERNAL_PAYLOAD"}' },
+        { ...step, id: 'd', seq: 4, detail: 'SECRET', orgId: 'different' },
+      ],
+      full: true,
+      cursor: 4,
+      session: 'test',
+    }),
+  )
+  expect(screen.getByText('Scrolling through the results')).toBeDefined()
+  expect(screen.getByText(/2 steps/)).toBeDefined()
+  fireEvent.click(screen.getByText(/3 computer actions/))
+  expect(screen.getByText('Clicked search')).toBeDefined()
+  expect(screen.getByRole('log').textContent).not.toMatch(/SECRET|INTERNAL_PAYLOAD|[{}]/)
+  fireEvent.click(screen.getByRole('button', { name: 'Watch computer' }))
+  expect(useApp.getState().ws.orgs[0]).toMatchObject({ panel: true, computerId: 'live-lead' })
+  expect(runtime).not.toHaveBeenCalled()
+  project({ ...turn, status: 'completed', summary: 'Finished checking the page.', updated: now + 3000 })
+  expect(thread().messages.map((m) => m.text)).toEqual(['Review this', 'Finished checking the page.'])
+  expect(screen.queryByRole('button', { name: 'Watch computer' })).toBeNull()
+})
+
+it('takes private control from chat with one click, requires return confirmation and continues the same job', async () => {
+  edit((o) => {
+    o.settings.employeeDesktop = true
+  })
+  const turn = job({ status: 'waiting', desktop: { stage: 'signin' }, summary: 'Private sign-in required' })
+  project(turn)
+  let status = {
+    employeeId: 'lead',
+    running: true,
+    state: 'Paused',
+    private: true,
+    paused: true,
+    provider: 'Docker',
+    hardware: { mode: 'automatic' },
+    memory: 0,
+    cpu: 0,
+  }
+  runtime.mockImplementation(async (method, data) => {
+    if (method === 'health') return { remote: false }
+    if (method !== 'computer') throw Error('Unexpected request')
+    if (data.op === 'take') {
+      status = { ...status, state: 'Owner controlling' }
+      return { status, lease: 'private-lease' }
+    }
+    if (data.op === 'frame') return { status, image: '/9j/test', width: 1280, height: 800 }
+    if (data.op === 'return') status = { ...status, state: 'Ready', private: false, paused: false }
+    return { status }
+  })
+  function Shell() {
+    const org = useApp((state) => state.ws.orgs[0])
+    return (
+      <>
+        <Chat />
+        {org.panel && <ComputerPanel id={org.computerId!} />}
+      </>
+    )
+  }
+  render(
+    <Tooltip.Provider>
+      <Shell />
+    </Tooltip.Provider>,
+  )
+  expect((screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Take control privately' }))
+  await screen.findByText(/Complete MFA manually/)
+  expect(runtime).toHaveBeenCalledWith('computer', {
+    orgId: 'org',
+    employeeId: 'lead',
+    op: 'take',
+    signInTask: 'turn',
+  })
+  expect(runtime.mock.calls.filter(([, d]) => d?.op === 'take')).toHaveLength(1)
+  expect(screen.queryByRole('button', { name: 'Private input mode' })).toBeNull()
+  await screen.findByAltText('Live desktop for Maya')
+  expect(
+    runtime.mock.calls.filter(([, d]) => d?.op === 'frame').every(([, d]) => d.lease === 'private-lease'),
+  ).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Return control' }))
+  const confirm = useApp.getState().confirm!
+  expect(confirm.title).toContain('private input')
+  expect(runtime.mock.calls.some(([, d]) => d?.op === 'return')).toBe(false)
+  act(() => confirm.action())
+  await waitFor(() =>
+    expect(runtime).toHaveBeenCalledWith('computer', {
+      orgId: 'org',
+      employeeId: 'lead',
+      op: 'return',
+      lease: 'private-lease',
+    }),
+  )
+  project({ ...turn, status: 'running', desktop: { stage: 'resumed' }, summary: 'Resuming work' })
+  expect(screen.getByText('Resuming work', { selector: '.work-current > div' })).toBeDefined()
+  expect(useApp.getState().ws.orgs[0].tasks).toHaveLength(1)
+  expect(runtime.mock.calls.filter(([, d]) => d?.op === 'take')).toHaveLength(1)
+})
+
+it('drops an unclaimed sign-in click when the owner navigates away', async () => {
+  edit((o) => {
+    o.settings.employeeDesktop = true
+  })
+  project(job({ status: 'waiting', desktop: { stage: 'signin' } }))
+  renderChat()
+  fireEvent.click(screen.getByRole('button', { name: 'Take control privately' }))
+  expect(useApp.getState().ws.orgs[0].panel).toBe(true)
+  act(() =>
+    edit((o) => {
+      o.panel = false
+    }),
+  )
+  cleanup()
+  runtime.mockImplementation(async (method: string) =>
+    method === 'health'
+      ? { remote: false }
+      : {
+          status: {
+            employeeId: 'lead',
+            running: true,
+            state: 'Paused',
+            private: true,
+            paused: true,
+            provider: 'Docker',
+            hardware: { mode: 'automatic' },
+            memory: 0,
+            cpu: 0,
+          },
+        },
+  )
+  render(
+    <Tooltip.Provider>
+      <ComputerPanel id="live-lead" />
+    </Tooltip.Provider>,
+  )
+  await screen.findByText('Take control to sign in privately')
+  expect(runtime.mock.calls.some(([, command]) => command?.op === 'take')).toBe(false)
+})
+
+it('separates signed-in page text consent from public browsing and keeps both decisions single-use', async () => {
+  edit((o) => {
+    o.settings.employeeDesktop = true
+  })
+  renderChat()
+  const turn = job({ status: 'waiting', desktop: { stage: 'browsing' } })
+  runtime.mockResolvedValue({ ok: true })
+  for (const resumed of [false, true]) {
+    const id = resumed ? 'private' : 'public'
+    act(() =>
+      reconcile({
+        jobs: [turn],
+        reviews: [
+          {
+            id,
+            taskId: 'turn',
+            employeeId: 'lead',
+            orgId: 'org',
+            status: 'Pending',
+            type: 'Hermes',
+            title: 'Review',
+            at: now,
+            data: {
+              kind: 'desktopResearch',
+              live: true,
+              body: 'https://example.org/',
+              interactive: true,
+              hosts: 'example.org,docs.example.org',
+              rememberRead: true,
+              resumeBrowser: resumed,
+              version: id,
+            },
+          },
+        ],
+        events: [],
+        cursor: 0,
+        session: 'test',
+        full: false,
+      }),
+    )
+    expect(screen.queryByRole('combobox', { name: 'Permission for this exact URL and employee' })).toBeNull()
+    const label = resumed ? 'Allow signed-in text' : 'Allow once'
+    expect(screen.getByText(resumed ? /private account information/ : /public page text/)).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    await waitFor(() =>
+      expect(runtime).toHaveBeenCalledWith('decision', { version: id, orgId: 'org', id, action: 'approve' }),
+    )
+  }
+})
 const thread = () => useApp.getState().ws.orgs[0].conversations[0]
 it('submits the scoped text once, without files or knowledge, and waits for the daemon to author history', async () => {
   const input = renderChat()
@@ -458,27 +666,64 @@ it('loads the signed-in ChatGPT catalog in chat and retries without asking for a
     if (method === 'oauth') return { state: 'connected' }
     if (method === 'models') {
       if (++requests === 1) throw Error('Catalog unavailable')
-      return ['account-model']
+      return { ids: ['account-model', 'small'], levels: { 'account-model': ['low', 'high'] } }
     }
     if (method === 'configure') {
-      const saved = { provider: payload.provider, model: payload.model, ready: true, overridden: true }
+      const saved = {
+        provider: payload.provider,
+        model: payload.model,
+        reasoningEffort: payload.reasoningEffort,
+        ready: true,
+        overridden: true,
+      }
       config.mockResolvedValue(saved)
       return saved
     }
   })
   renderChat()
   fireEvent.click(screen.getByRole('button', { name: 'Maya model · Choose model' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'ChatGPT · Connected' }))
+  expect(screen.queryByText('Choose a provider')).toBeNull()
   await screen.findByText('Catalog unavailable')
   expect(screen.queryByRole('textbox', { name: 'Employee model' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Refresh models' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'account-model' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Verify and use model' }))
+  const slider = await screen.findByRole('slider')
+  expect(slider.getAttribute('max')).toBe('1')
+  expect(screen.queryByText('small')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'account-model' }))
+  await screen.findByText('small')
+  fireEvent.click(screen.getByRole('button', { name: 'account-model' }))
+  fireEvent.change(screen.getByRole('slider'), { target: { value: '0' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Use model' }))
   await screen.findByRole('button', { name: 'Maya model · account-model' })
   expect(runtime).toHaveBeenCalledWith('configure', {
     orgId: 'org',
     employeeId: 'lead',
     provider: 'openai-codex',
     model: 'account-model',
+    reasoningEffort: 'low',
   })
+})
+
+it('lists connected models together without mixing API credentials into ChatGPT', async () => {
+  config.mockResolvedValue({ provider: 'OpenAI', model: 'first', ready: true, hasKey: true })
+  runtime.mockImplementation(async (method, payload) => {
+    if (method === 'health') return { remote: false }
+    if (method === 'oauth') return { state: 'connected' }
+    if (method === 'models')
+      return payload.provider === 'OpenAI' ? ['first', 'second'] : { ids: ['third'], levels: {} }
+    if (method === 'configure') return { ...payload, ready: true, overridden: true }
+  })
+  renderChat()
+  fireEvent.click(await screen.findByRole('button', { name: 'Maya model · first' }))
+  await screen.findByText('second')
+  fireEvent.click(await screen.findByText('third'))
+  fireEvent.click(screen.getByRole('button', { name: 'Use model' }))
+  await waitFor(() =>
+    expect(runtime).toHaveBeenCalledWith('configure', {
+      provider: 'openai-codex',
+      model: 'third',
+      employeeId: 'lead',
+      orgId: 'org',
+    }),
+  )
 })

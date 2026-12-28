@@ -1,4 +1,5 @@
 import { GuestNetwork } from './GuestNetwork'
+import { CompanyComputerPolicy, ComputerPolicySummary } from './InteractivePolicy'
 import { ApplicationManager } from './ApplicationManager'
 import { Performance, Diagnostics, HostSettings, bytes, detail, measures } from './MachineTools'
 import { Environment, describe } from './Environment'
@@ -22,41 +23,44 @@ import type { Session } from './desktopSession'
 export function DesktopAccess({ org, enabled }: { org: Org; enabled: () => void }) {
   const allowed = org.settings.employeeDesktop === true
   return (
-    <div className="ro-desktop-access">
-      <label className="row">
-        <input
-          type="checkbox"
-          checked={allowed}
-          onChange={(e) => {
-            const enable = e.target.checked
-            const apply = () => {
-              edit((o) => {
-                if (o.id !== org.id) return
-                o.settings.employeeDesktop = enable
-                log(o, enable ? 'Enabled Hermes desktop actions' : 'Disabled Hermes desktop actions', 'Computer')
-              })
-              if (enable) enabled()
-            }
-            if (enable)
-              confirmAction(
-                'Enable desktop actions for ' + org.name + '?',
-                'Eligible employees may use a Linux container on the configured host for desktop assignments. Saved files and browser sessions can persist after shutdown. Containers share a kernel. Only use trusted workloads.',
-                apply,
-              )
-            else
-              confirmAction(
-                'Disable employee desktops?',
-                'This stops running Linux computers. Save open files first to avoid losing unsaved changes.',
-                apply,
-              )
-          }}
-        />
-        Allow Hermes desktop actions
-      </label>
-      <p className="muted">
-        Manage employee access in Working environment. Disabling desktop actions stops active Linux computers.
-      </p>
-    </div>
+    <>
+      <div className="ro-desktop-access">
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={allowed}
+            onChange={(e) => {
+              const enable = e.target.checked
+              const apply = () => {
+                edit((o) => {
+                  if (o.id !== org.id) return
+                  o.settings.employeeDesktop = enable
+                  log(o, enable ? 'Enabled Hermes desktop actions' : 'Disabled Hermes desktop actions', 'Computer')
+                })
+                if (enable) enabled()
+              }
+              if (enable)
+                confirmAction(
+                  'Enable desktop actions for ' + org.name + '?',
+                  'Eligible employees may use a Linux container on the configured host for desktop assignments. Saved files and browser sessions can persist after shutdown. Containers share a kernel. Only use trusted workloads.',
+                  apply,
+                )
+              else
+                confirmAction(
+                  'Disable employee desktops?',
+                  'This stops running Linux computers. Save open files first to avoid losing unsaved changes.',
+                  apply,
+                )
+            }}
+          />
+          Allow Hermes desktop actions
+        </label>
+        <p className="muted">
+          Manage employee access in Working environment. Disabling desktop actions stops active Linux computers.
+        </p>
+      </div>
+      <CompanyComputerPolicy org={org} />
+    </>
   )
 }
 const tabs = [
@@ -477,6 +481,7 @@ export function DesktopSettings({
                 control.
               </p>
               {detail('Managed browser', person.permissions?.browse === false ? 'Disabled' : 'Subject to policy')}
+              <ComputerPolicySummary org={org} person={person} />
               <p className="muted">
                 Manage employee permissions in the employee profile. Grant access to individual logins in Vault.
               </p>

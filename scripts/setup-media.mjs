@@ -98,9 +98,9 @@ for (const missing of [true, false]) {
     await button(lead.name + ' model · qwen2.5:1.5b').waitFor()
     await expect(p.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(/Compare three/)
     await button(lead.name + ' model · qwen2.5:1.5b').click()
-    await button('Change provider').waitFor()
+    await button('Add connection').waitFor()
     await p.keyboard.press('Escape')
-    await expect(button('Change provider')).toHaveCount(0)
+    await expect(button('Add connection')).toHaveCount(0)
   } finally {
     await app?.close()
     await rm(profile, { recursive: true, force: true, maxRetries: 4 })

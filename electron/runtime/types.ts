@@ -59,13 +59,26 @@ export type LiveJob = {
   artifact?: { name: string; text: string }
   desktop?: {
     stage:
-      'assigned' | 'research' | 'review' | 'returned' | 'shared' | 'opened' | 'document' | 'saved' | 'application'
+      | 'browsing'
+      | 'appControl'
+      | 'signin'
+      | 'resumed'
+      | 'assigned'
+      | 'research'
+      | 'review'
+      | 'returned'
+      | 'shared'
+      | 'opened'
+      | 'document'
+      | 'saved'
+      | 'application'
     id?: string
     name?: string
     recipient?: string
     note?: string
     revision?: string
     interrupted?: boolean
+    steps?: number
   }
   model?: string
   runtime?: RuntimeId

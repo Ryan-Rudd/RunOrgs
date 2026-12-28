@@ -203,7 +203,6 @@ try {
   await page.locator('.work-foot summary').click()
   await expect(page.locator('.work-foot ol')).toContainText('Public page saved to Files.')
   await evidence('03-timeline')
-  await page.locator('.work-foot summary').click()
   await button('Task details').click()
   const detail = page.getByRole('dialog')
   await expect(detail.getByText('Developer details')).toBeVisible()

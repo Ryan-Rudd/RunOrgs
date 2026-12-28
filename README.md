@@ -57,11 +57,11 @@ RunOrgs checks for Hermes in the background. If it needs setup, choose **Downloa
 
 ### Pick a model in chat
 
-Open an employee’s chat and click **Choose model** beside the message box. Choose a provider, connect your account if prompted, then pick from its model list. You never need to type a model ID. Click **Verify and use model** to save it for that employee.
+Open an employee’s chat and click **Choose model** beside the message box. The picker groups available models by connection. If nothing is connected yet, choose an account to get started. You never need to type a model ID. Click **Verify and use model** to save it for that employee.
 
-- **Switch models** by clicking the model name, picking another option and choosing **Use model**. Your draft stays in place. Supported OpenAI API models also show a reasoning effort slider.
+- **Switch models** by clicking the model name, picking another option and choosing **Use model**. Your draft stays in place. When ChatGPT is your only connection and the model supports reasoning effort, the slider opens first. Click the model name above the slider to see the full list.
 - **Return to the team’s model** with **Use company default**. Other employees keep their own selections.
-- **Already signed in with ChatGPT?** RunOrgs checks the saved Hermes session when you reopen the picker. If you see **ChatGPT · Connected** and the chat bar still says **Choose model**, select a model for this employee. If the list fails to load, try **Refresh models** first.
+- **Already signed in with ChatGPT?** RunOrgs checks the saved Hermes session when you reopen the picker. If the chat bar still says **Choose model**, select a model for this employee. If the list fails to load, try **Refresh models** first.
 
 | Select a model for one employee | Check the model before sending |
 | --- | --- |
@@ -84,7 +84,31 @@ npm run workstation:build -- runorgs runorgs-development alpine
 npm run workstation:verify -- runorgs runorgs-development alpine
 ```
 
-In a live company, open **Computers → Linux desktops** and enable **Allow Hermes desktop actions**. Choose **Start computer** or select **Use desktop** on an assignment. Take control to sign in privately, edit a document or review a handoff. Return control when the employee can continue.
+### Watch an employee browse
+
+In a live company, open **Computers → Linux desktops** and enable **Allow Hermes desktop actions**. A short research task lets you watch an employee use a graphical RunOrgs OS desktop.
+
+> Go to Wikipedia on your computer, search for “Boca Raton, Florida,” open the article and click the History section. Tell me the year the city was incorporated. Leave the browser open there so I can check.
+
+Review **Browse in Firefox** and the listed sites before choosing **Allow once**. You can watch the search and inspect the source on the employee’s desktop. The configured model receives selected page text. Search terms also go to the website, so keep them public.
+
+| [James’s Firefox window](docs/media/employee-firefox-history.png) | [His answer in chat](docs/media/employee-wikipedia-reply.png) |
+| --- | --- |
+| [![Firefox at the History heading of the Boca Raton article](docs/media/employee-firefox-history.png)](docs/media/employee-firefox-history.png) | [![James reports the incorporation date in RunOrgs](docs/media/employee-wikipedia-reply.png)](docs/media/employee-wikipedia-reply.png) |
+
+In the packaged Mac app, James used Hermes 0.17.0 with a local Qwen model. He typed the search, opened the article, clicked **History** and reported **May 26, 1925**. Firefox stayed open for inspection while network access returned to the offline default. [Repeat the test](docs/computers.md#verify-interactive-work).
+
+### Decide what the employee can access
+
+| Approve the sites for one task | Review the exact image and destination |
+| --- | --- |
+| [![James requests permission to browse Wikipedia](docs/media/employee-browser-approval.png)](docs/media/employee-browser-approval.png) | [![Calculator showing 851 before sharing with the local model](docs/media/employee-screenshot-review.png)](docs/media/employee-screenshot-review.png) |
+
+For a task without web access, ask the employee to calculate `37 × 23` in Calculator or create a new Writer document or Calc sheet. **Computer approvals** lets you set separate rules for public searches and new drafts. [See supported actions, limits and opt-in tests](docs/computers.md#interactive-desktop-work).
+
+When an employee requests an app screenshot, check the preview and the model provider. **Share this screenshot** sends only that image. **Continue without screenshot** lets the employee use text alone. Login screens and private takeover stay out of screenshot sharing.
+
+**Signing in** requires your help. Ask the employee to open the sign-in page, review the address, then choose **Take control privately** in chat. Verify private input and the Firefox address before entering credentials or completing MFA. Close sensitive screens before choosing **Return control**. A separate **Allow signed-in text** decision can expose account information to the model. [Review the handoff and privacy rules](docs/computers.md#sign-in-and-return-control).
 
 <details>
 <summary>See hiring, desktop control, applications and resource management in the native app</summary>
@@ -105,7 +129,7 @@ See the [TypeScript build](docs/media/workstation-build.png), [saved Calc edit](
 
 </details>
 
-This preview uses shared-kernel Linux containers for trusted work. Network access starts offline. The owner can enable restricted public HTTPS on supported desktops. The model receives scoped task data. Screen pixels and private sign-in input stay out of model prompts. Existing Debian 12 homes retain their environment until you apply a migration.
+This preview uses shared-kernel Linux containers for trusted work. Guest networking starts offline. Supported desktops can temporarily reach approved HTTPS sites subject to company and employee restrictions. Private sign-in input and the live screen stream stay out of model prompts. Sharing an app screenshot requires separate review of that image. Existing Debian 12 homes retain their environment until you apply a migration.
 
 [Setup and security](docs/computers.md) · [Supported images](docs/workstation-images.md) · [Resource management](docs/workstation-resources.md) · [Network controls](docs/workstation-network.md) · [Recovery](docs/workstation-recovery.md) · [Tests and measurements](docs/implementation/WORKSTATIONS.md)
 
@@ -204,7 +228,7 @@ In **Settings → Execution**, set the number of simultaneous workers, cap daily
 | --- | --- |
 | [Jobs and recovery](docs/architecture.md) | The coordinator keeps a SQLite queue, tracks dependencies and recovers interrupted jobs. Hermes handles model turns over Agent Client Protocol 1. |
 | [Knowledge and permissions](docs/governance.md) | Approve versioned notes for an employee, department or company. Revoke access, review expiring requests or use emergency controls to stop work. |
-| [Browser access](docs/browser-environments.md) | Inspect a private Chrome session and take over input. Employee research is limited to approved public text. Signed-in interaction stays with the owner. |
+| [Browser access](docs/browser-environments.md) | Inspect an approved public read in Chrome or [watch an employee search and follow article links in Firefox](docs/computers.md#interactive-desktop-work). You handle sign-in. |
 | [Background operation](docs/self-hosting.md) | Keep the local service running after closing the window, or run `runorgsd` separately so work can continue after quitting the app. The host and provider must stay available. |
 | [Usage and capacity](docs/benchmarks.md) | Inspect attempts and provider-reported token counts. Attempt limits do not guarantee a spending cap. |
 

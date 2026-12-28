@@ -52,11 +52,12 @@ function DomainEditor({ initial, invalid }: { initial: string; invalid: boolean 
       </label>
       <p className="muted">
         Enter one exact hostname per line. List each subdomain separately. Leave blank to allow any public HTTPS
-        host. Each page still needs owner approval. Redirects are blocked.
+        host, subject to the network policy.
       </p>
       <p className="muted">
-        This company-wide rule covers page text retrieved for employee desktops. Guest network access and the
-        separate managed browser are unchanged.
+        This company rule applies to desktop research, including interactive Firefox visits. Text-only reads
+        require approval. Public visits and searches follow Computer approvals. Listing a host here does not
+        grant guest network access.
       </p>
       {!valid ? (
         <p role="alert">Use public hostnames only, without URLs, ports, wildcards or IP addresses.</p>

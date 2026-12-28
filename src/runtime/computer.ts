@@ -124,18 +124,10 @@ export type ComputerCommand =
   | { op: 'safety'; safety: HostSafety }
   | { op: 'feedback'; action: ResourceAction; id: string }
   | {
-      op:
-        | 'status'
-        | 'wake'
-        | 'stop'
-        | 'forceStop'
-        | 'restart'
-        | 'take'
-        | 'pause'
-        | 'continue'
-        | 'snapshot'
-        | 'provision'
+      op: 'status' | 'wake' | 'stop' | 'forceStop' | 'restart' | 'pause' | 'continue' | 'snapshot' | 'provision'
     }
+  | { op: 'take'; signInTask?: string }
+  | { op: 'reviewFrame'; taskId: string; reviewId: string }
   | { op: 'restore' | 'deleteSnapshot'; id: string }
   | { op: 'frame'; width?: number; quality?: number; lease?: string }
   | { op: 'return' | 'heartbeat'; lease: string }

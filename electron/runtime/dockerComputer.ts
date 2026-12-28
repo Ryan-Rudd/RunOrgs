@@ -1,3 +1,5 @@
+import { GuestBrowser, type GuestBrowserAction, type GuestBrowserView } from './guestBrowser'
+import { guestApp, revokeGuestApps, type GuestAppAction, type GuestAppResult } from './guestApps'
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { promisify } from 'node:util'
 import { existsSync } from 'node:fs'
@@ -111,6 +113,15 @@ export type GuestResult = {
   headless?: boolean
 }
 export interface ComputerProvider {
+  browserStep?(
+    action: GuestBrowserAction,
+    policies: NetworkPolicy[],
+    authorize: () => void,
+    signal: AbortSignal,
+    context: { session: 'public' | 'employee'; taskId: string },
+  ): Promise<GuestBrowserView>
+  appStep?(task: string, step: GuestAppAction, authorize: () => void, capture: boolean): Promise<GuestAppResult>
+  drainSteps?(): Promise<void>
   provision(): Promise<void>
   start(cpu: number, memory: number): Promise<void>
   stop(force?: boolean): Promise<void>
@@ -266,6 +277,26 @@ export async function inspectImage(tag: string, arch: Architecture) {
   return id
 }
 export class DockerComputer implements ComputerProvider {
+  private browser?: GuestBrowser
+  private appRunning?: Promise<GuestAppResult>
+  async drainSteps() {
+    revokeGuestApps(this.name)
+    await Promise.all([this.browser?.drain(), this.appRunning?.catch(() => {})])
+  }
+  browserStep(...args: Parameters<NonNullable<ComputerProvider['browserStep']>>) {
+    if (!this.host) throw Error('Computer offline.')
+    this.browser ??= new GuestBrowser(docker, this.host, this.name)
+    return this.browser.step(...args)
+  }
+  async appStep(task: string, step: GuestAppAction, authorize: () => void, capture: boolean) {
+    if (!this.host || this.appRunning) throw Error('Desktop unavailable.')
+    try {
+      this.appRunning = guestApp(docker, this.host, this.name, task, step, authorize, capture)
+      return await this.appRunning
+    } finally {
+      this.appRunning = undefined
+    }
+  }
   private running?: ComputerStatus['actual']
   private relay?: DesktopNetwork
   actual() {
@@ -426,6 +457,9 @@ export class DockerComputer implements ComputerProvider {
     return channel.request(q, authorize)
   }
   async stop(force = false) {
+    revokeGuestApps(this.name)
+    this.browser?.close()
+    this.browser = undefined
     this.relay?.close()
     this.relay = undefined
     this.running = undefined

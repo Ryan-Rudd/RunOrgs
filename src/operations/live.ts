@@ -6,6 +6,9 @@ import { usesHermes } from './execution'
 import { pauseAll } from './emergency'
 import { sameReview } from './policy'
 import { parseSoftwareReview, type SoftwareDecision } from './software'
+import { displayText } from '../runtime/presentation'
+import { validDesktopDomains } from './domains'
+import { interactivePolicy } from './computerPolicy'
 
 const stopping = new Map<string, boolean>()
 const submitting = new Set<string>()
@@ -62,6 +65,8 @@ export async function submitDecision(
   snapshot: Approval,
   action: 'approve' | 'decline',
   software?: SoftwareDecision,
+  rememberRead?: 'session' | 'always',
+  viewedFrame?: Approval,
 ) {
   const state = useApp.getState()
   const org = state.ws.orgs.find((o) => o.id === orgId)
@@ -85,6 +90,10 @@ export async function submitDecision(
   if (action === 'approve') {
     const reason = liveBlock(org, current)
     if (reason) throw Error(reason)
+    if (current.data.frameReview === true && (!viewedFrame || !sameReview(viewedFrame, current)))
+      throw Error('View this screenshot before sharing it.')
+    if (rememberRead && (current.data.rememberRead !== true || computerReview(current)))
+      throw Error('This permission applies only to this request.')
     if (current.data.kind === 'application') {
       const choice = parseSoftwareReview(current.data.body)?.choices.find((entry) => entry.id === software?.app)
       if (!choice || (software?.remember && choice.change === 'Use')) throw Error('Choose a reviewed application.')
@@ -100,6 +109,7 @@ export async function submitDecision(
       action,
       version,
       ...(software ? { software } : {}),
+      ...(rememberRead ? { rememberRead } : {}),
     })
     if (!result || typeof result !== 'object' || !('ok' in result) || result.ok !== true) throw Error()
   } catch (error) {
@@ -128,6 +138,70 @@ export const operationNames = {
   shareSpreadsheet: 'Share the reviewed spreadsheet',
   desktopDocument: 'Create a document in Writer',
   application: 'Employee software request',
+  desktopApp: 'Work in a desktop application',
+}
+
+// Chat and the full approval dialog must describe the same authority. In
+// particular, allowing public browsing never grants access to a signed-in page.
+export function computerReview(a: Approval) {
+  const d = a.data
+  if (!d) return
+  if (d.kind === 'desktopApp') {
+    return d.frameReview === true
+      ? {
+          title: 'Review a screenshot',
+          notice:
+            'Only the screenshot you review here can be sent to the model. You can continue with text alone.',
+          hosts: [],
+        }
+      : {
+          title: displayText(a.title, 'Use a desktop app'),
+          notice: 'Allow work in an app opened for this task. Sharing a screenshot requires separate approval.',
+          hosts: [],
+        }
+  }
+  if (d.kind !== 'desktopResearch' || !(d.signIn || d.interactive || d.resumeBrowser)) return
+  const hosts = typeof d.hosts === 'string' ? d.hosts.split(',').map((host) => host.trim()) : []
+  if (d.resumeBrowser && d.returnedPage)
+    return {
+      title: 'Read current page',
+      hosts,
+      notice:
+        'You took control of Firefox. Allow the configured model to read the current page and continue on the listed sites. Close sensitive screens first.',
+    }
+  if (d.resumeBrowser === true)
+    return {
+      title: 'Read after sign-in',
+      hosts,
+      notice:
+        'Allow the configured model to read text from the signed-in page. This can include private account information. Close sensitive screens first.',
+    }
+  if (d.signIn === true)
+    return {
+      title: 'Open Firefox for private sign-in',
+      hosts,
+      notice:
+        'Allow this site for up to 15 minutes. Check the address in Firefox and enter credentials only in private control. Return control to continue.',
+    }
+  return {
+    title: 'Browse in Firefox',
+    hosts,
+    notice:
+      'Allow clicks, scrolling and searches on these sites for this task. The configured model can read public page text.',
+  }
+}
+
+function validBrowserScope(a: Approval, hosts: string[]) {
+  const body = a.data?.body
+  if (typeof body !== 'string' || /[\s\\\p{Cf}]/u.test(body) || !body.startsWith('https://')) return false
+  try {
+    const url = new URL(body)
+    if (url.username || url.password || url.port || !validDesktopDomains([url.hostname])) return false
+    if (hosts.length) return validDesktopDomains(hosts) && hosts.includes(url.hostname)
+    return !a.data?.interactive || a.data?.signIn === true || a.data?.resumeBrowser === true
+  } catch {
+    return false
+  }
 }
 
 export function liveBlock(org: Org, a: Approval) {
@@ -146,9 +220,14 @@ export function liveBlock(org: Org, a: Approval) {
   )
     return 'This operation cannot be reviewed safely in this version.'
   if (
-    ['desktopResearch', 'spreadsheet', 'desktopDocument', 'shareSpreadsheet', 'application'].includes(
-      String(a.data.kind),
-    ) &&
+    [
+      'desktopResearch',
+      'spreadsheet',
+      'desktopDocument',
+      'shareSpreadsheet',
+      'application',
+      'desktopApp',
+    ].includes(String(a.data.kind)) &&
     (org.settings.employeeDesktop !== true ||
       employee.profile?.desktopMode === 'none' ||
       employee.permissions?.computer === false)
@@ -158,6 +237,14 @@ export function liveBlock(org: Org, a: Approval) {
     return 'The proposed recipient is missing.'
   if (a.data.kind === 'application' && !parseSoftwareReview(a.data.body))
     return 'This software request cannot be verified. Ask the employee to resubmit it.'
+  const scope = computerReview(a)
+  if (
+    scope &&
+    (!displayText(a.data.body, '') || (a.data.kind === 'desktopResearch' && !validBrowserScope(a, scope.hosts)))
+  )
+    return 'This computer request cannot be verified. Ask for a fresh request.'
+  if (a.data.frameReview && (a.data.kind !== 'desktopApp' || !a.taskId))
+    return 'This screenshot request cannot be verified.'
   const actions = {
     delegate: 'delegate',
     research: 'browse',
@@ -168,8 +255,12 @@ export function liveBlock(org: Org, a: Approval) {
     shareSpreadsheet: 'files',
     desktopDocument: 'files',
     application: 'files',
+    desktopApp: 'files',
   }
-  if (a.data.kind === 'desktopResearch') {
+  if (a.data.kind === 'desktopApp' || (a.data.kind === 'desktopResearch' && a.data.interactive === true)) {
+    const policy = interactivePolicy(org, employee, a.data.kind === 'desktopApp' ? 'scratch' : 'search')
+    if (policy.blocked) return policy.reason
+  } else if (a.data.kind === 'desktopResearch' && !a.data.signIn) {
     const files = previewAccess(org, employee, 'files')
     if (files.behavior === 'Blocked') return 'The offline reader needs file access. ' + files.reason
   }

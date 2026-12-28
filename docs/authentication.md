@@ -12,7 +12,7 @@ For an existing installation, select the repository containing `.git`, `uv.lock`
 
 ## Choose a model for one employee
 
-Open an employee’s chat and click **Choose model** or the model name beside the message box. Pick a provider, supply its credentials or endpoint if needed, and select a model from the provider’s list. Select **Verify and use model** on the first connection. After that, open the dropdown, pick a model and confirm with **Use model**. For OpenAI API models that support the effort slider, drag to change effort or use the reset arrow for the provider default. The chat bar shows the saved selection.
+Open an employee’s chat and click **Choose model** or the model name beside the message box. Connected models appear under their account names. Choose **Add connection** to set up another provider. Select **Verify and use model** on the first connection. After that, open the dropdown, pick a model and confirm with **Use model**. For supported ChatGPT and OpenAI API models, drag the slider to change reasoning effort or use the reset arrow for the provider default. Click the model name above the slider to browse alternatives. The chat bar shows the saved selection.
 
 This choice applies to that employee’s direct, delegated and scheduled work. Other employees keep their settings. **Use company default** clears the employee override. An offline override stays offline until you reconnect it or remove it. If you reuse an inherited API key, the service keeps a separate copy in memory until restart. Changing the parent key does not update that copy.
 

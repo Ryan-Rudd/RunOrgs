@@ -10,6 +10,15 @@ import type { ExecutionOrg, RuntimeCatalog } from '../types'
 vi.mock('../discovery', async (original) => ({
   ...(await original<typeof import('../discovery')>()),
   discover: async () => ({ ready: true, checkout: '/private-fixture' }),
+  verifySource: async () => undefined,
+  runRuntime: async () => ({
+    ok: true,
+    output: JSON.stringify({
+      state: 'connected',
+      apiKey: 'fixture-account-token',
+      baseUrl: 'https://chatgpt.com/backend-api/codex',
+    }),
+  }),
 }))
 vi.mock('node:os', async (original) => ({
   ...(await original<typeof import('node:os')>()),
@@ -81,6 +90,34 @@ afterEach(async () => {
   await service.close()
   await rm(root, { recursive: true, force: true })
   vi.unstubAllGlobals()
+})
+it('requires current Codex image metadata on the exact configured employee route', async () => {
+  const scope = { orgId: 'a', employeeId: 'chief' }
+  const selected = { ...scope, provider: 'openai-codex', model: 'fixture' }
+  const request = vi.fn(async (url: string) => {
+    expect(url).toBe('https://chatgpt.com/backend-api/codex/models?client_version=1.0.0')
+    return Response.json({
+      models: [
+        { slug: 'fixture', input_modalities: ['text', 'image'] },
+        { slug: 'fixture-vision', input_modalities: ['text'] },
+        { slug: 'malformed', input_modalities: ['image', null] },
+        { slug: 'unspecified' },
+      ],
+    })
+  })
+  vi.stubGlobal('fetch', request)
+  await service.request('configure', selected)
+  expect(await service.request('config', scope)).toMatchObject({
+    model: selected.model,
+    provider: selected.provider,
+    vision: true,
+  })
+  expect(await service.request('config', {})).toMatchObject({ provider: 'Ollama', vision: false })
+  for (const model of ['fixture-vision', 'malformed', 'unspecified']) {
+    await service.request('configure', { ...selected, model })
+    expect(await service.request('config', scope)).toMatchObject({ model, vision: false })
+  }
+  expect(request).toHaveBeenCalledTimes(4)
 })
 it('requires explicit, idle, previously verified local fallback with employee consent and a matching digest', async () => {
   await service.request('configure', { provider: 'OpenAI', model: 'mock', key: 'fake-placeholder' })

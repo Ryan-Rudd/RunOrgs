@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { modelEndpoint } from '../discovery'
-import { promptAcp, type ModelRoute } from './acpClient'
+import { promptAcp, validateDesktopFrame, type ModelRoute } from './acpClient'
 import { isolatedEnv, verifySource } from './discovery'
 import { hermesIdentity } from './identity'
 import { reasoningEfforts, type ReasoningEffort } from './types'
@@ -27,6 +27,11 @@ export type HermesInput = {
   prompt: string
   provider: string
   model: string
+  /** Attested by the selected connection, never inferred from a model name. */
+  vision?: boolean
+  /** Approved JPEG, one isolated turn. Never include this in prompt or history. */
+  desktopFrame?: string
+  disposableObservation?: boolean
   reasoningEffort?: ReasoningEffort
   endpoint?: string
   apiKey?: string
@@ -82,15 +87,16 @@ async function configure(input: HermesInput): Promise<ModelRoute> {
 export async function runHermes(input: HermesInput): Promise<HermesResult> {
   const { root, checkout, signal, orgId, employeeId, conversationId, sessionId } = input
   signal.throwIfAborted()
+  validateDesktopFrame(input)
   if (!input.model.trim() || !input.prompt.trim() || !input.instructions.trim())
     throw new Error('Missing Hermes model, message or employee instructions')
   if (
     input.reasoningEffort !== undefined &&
-    (input.provider.trim().toLowerCase() !== 'openai' ||
-      input.model !== 'gpt-6.3-astra' ||
+    ((input.provider !== 'openai-codex' &&
+      (input.provider.trim().toLowerCase() !== 'openai' || input.model !== 'gpt-6.3-astra')) ||
       !reasoningEfforts.includes(input.reasoningEffort))
   )
-    throw new Error('Choose a supported reasoning effort for GPT-6.3 Astra on the OpenAI API.')
+    throw new Error('Choose a supported reasoning effort for this model.')
   const identity = hermesIdentity(root, orgId, employeeId, conversationId)
   const { home, hermesHome, workspace } = identity
   const env = isolatedEnv(home, hermesHome)
@@ -102,10 +108,12 @@ export async function runHermes(input: HermesInput): Promise<HermesResult> {
   }
   const model = await configure(input)
   const route = JSON.stringify([input.provider, model.endpoint, input.model])
-  const resume = identity.resume(sessionId, route)
-  if (sessionId && !resume) input.onEvent?.('changed', 'Model route changed. Opening a new private session.')
+  const isolated = input.desktopFrame !== undefined || input.disposableObservation === true
+  const resume = isolated ? undefined : identity.resume(sessionId, route)
+  if (!isolated && sessionId && !resume)
+    input.onEvent?.('changed', 'Model route changed. Opening a new private session.')
   const response = await promptAcp(input, env, workspace, model, resume)
   signal.throwIfAborted()
-  identity.save(response.sessionId, route)
+  if (!isolated) identity.save(response.sessionId, route)
   return response
 }

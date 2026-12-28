@@ -1,5 +1,5 @@
 import { responseJson } from '../discovery'
-import { modelIdPattern } from './types'
+import { modelIdPattern, reasoningEfforts } from './types'
 import { lstatSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { hermesPython, isolatedEnv, runRuntime, verifySource } from './discovery'
@@ -169,6 +169,8 @@ export async function codexModels(
   checkout: string,
   signal: AbortSignal,
   request: typeof fetch = fetch,
+  levels = new Map<string, string[]>(),
+  imageModels = new Set<string>(),
 ) {
   const { apiKey, baseUrl } = await codexCredential(root, checkout, signal)
   let data: unknown
@@ -186,11 +188,33 @@ export async function codexModels(
   if (!data || typeof data !== 'object' || !('models' in data) || !Array.isArray(data.models))
     throw Error('ChatGPT returned an invalid model list. Try again.')
   const choices = new Map<string, number>()
+  imageModels.clear()
   for (const item of data.models) {
     if (typeof item?.slug !== 'string' || /^(hide|hidden)$/i.test(String(item.visibility).trim())) continue
     const id = item.slug.trim()
     if (id.length > 300 || !modelIdPattern.test(id) || id.includes(apiKey)) continue
-    if (!choices.has(id)) choices.set(id, typeof item.priority === 'number' ? item.priority : 10000)
+    const image =
+      Array.isArray(item.input_modalities) &&
+      item.input_modalities.every((value: unknown) => typeof value === 'string') &&
+      item.input_modalities.includes('image')
+    if (choices.has(id)) {
+      // Conflicting metadata must never upgrade an ambiguous route.
+      if (!image) imageModels.delete(id)
+      continue
+    }
+    if (image) imageModels.add(id)
+    const supported = Array.isArray(item.supported_reasoning_levels) ? item.supported_reasoning_levels : []
+    levels.set(
+      id,
+      reasoningEfforts.filter((level) =>
+        supported.some(
+          (entry: unknown) =>
+            entry === level ||
+            (typeof entry === 'object' && entry !== null && 'effort' in entry && entry.effort === level),
+        ),
+      ),
+    )
+    choices.set(id, typeof item.priority === 'number' ? item.priority : 10000)
   }
   return [...choices.keys()].sort((a, b) => choices.get(a)! - choices.get(b)!)
 }

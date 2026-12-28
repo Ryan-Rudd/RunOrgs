@@ -5,8 +5,41 @@ import type { HermesInput, HermesResult } from './hermes'
 
 export type ModelRoute = { endpoint: string; apiKey: string; provider: string; apiMode: string }
 
+export function validateDesktopFrame(input: Pick<HermesInput, 'provider' | 'vision' | 'desktopFrame'>) {
+  const frame = input.desktopFrame
+  if (frame === undefined) return
+  if (input.vision !== true || !['Ollama', 'openai-codex'].includes(input.provider))
+    throw Error('Employee app images require a verified vision model on Ollama or ChatGPT.')
+  const invalid = () => Error('The approved employee app screenshot is not a valid JPEG.')
+  if (typeof frame !== 'string' || frame.length > 4_000_000 || !frame.startsWith('/9j/')) throw invalid()
+  const data = Buffer.from(frame, 'base64')
+  if (data.toString('base64') !== frame || data.length < 32 || data.readUInt16BE(data.length - 2) !== 0xffd9)
+    throw invalid()
+  // Accept the broker's bounded 8-bit sequential/progressive JPEG frames.
+  // Do not invoke a native decoder on model input.
+  let sized = false
+  for (let at = 2; at + 4 < data.length && data[at] === 0xff;) {
+    const marker = data[at + 1]
+    const size = data.readUInt16BE(at + 2)
+    if (size < 2 || at + size + 2 >= data.length - 2) throw invalid()
+    if (marker === 0xc0 || marker === 0xc2) {
+      if (sized || size < 11 || data[at + 4] !== 8) throw invalid()
+      const height = data.readUInt16BE(at + 5)
+      const width = data.readUInt16BE(at + 7)
+      if (!width || !height || width > 1280 || height > 800) throw invalid()
+      sized = true
+    }
+    if (marker === 0xda && sized && size >= 8) return
+    at += size + 2
+  }
+  throw invalid()
+}
+
 export function workerConfiguration(
-  input: Pick<HermesInput, 'model' | 'instructions' | 'reasoningEffort'>,
+  input: Pick<
+    HermesInput,
+    'model' | 'instructions' | 'reasoningEffort' | 'desktopFrame' | 'disposableObservation'
+  >,
   route: ModelRoute,
 ) {
   return JSON.stringify({
@@ -14,6 +47,8 @@ export function workerConfiguration(
     model: input.model,
     instructions: input.instructions,
     reasoningEffort: input.reasoningEffort,
+    desktopFrame: input.desktopFrame,
+    disposableObservation: input.disposableObservation,
   })
 }
 
@@ -88,6 +123,9 @@ export function promptAcp(
 ) {
   const { signal, onEvent, checkout } = input
   signal.throwIfAborted()
+  validateDesktopFrame(input)
+  const isolated = input.desktopFrame !== undefined || input.disposableObservation === true
+  if (isolated && resume) throw Error('An employee app observation requires a fresh private worker.')
   const child = spawn(hermesPython(checkout), ['-I', '-B', '-u', '-c', acpLauncher, checkout], {
     shell: false,
     cwd,
@@ -121,7 +159,8 @@ export function promptAcp(
       ended = true
       clearTimeout(timeout)
       signal.removeEventListener('abort', cancel)
-      done = () => (error ? reject(error) : resolve({ text, sessionId, ...reportedUsage(usage) }))
+      done = () =>
+        error ? reject(error) : resolve({ text, sessionId: isolated ? '' : sessionId, ...reportedUsage(usage) })
       if (error && stage === 'session/prompt' && child.stdin.writable) {
         notify('session/cancel', { sessionId })
       }
@@ -136,7 +175,8 @@ export function promptAcp(
     const redact = redactStream(model.apiKey, (delta) => {
       if (text.length + delta.length > maxReply) throw new Error('Hermes response exceeded the turn limit')
       text += delta
-      input.onText(delta)
+      // A provider may echo pieces of the request across multiple deltas.
+      if (!isolated) input.onText(delta)
     })
     function handle(line: string) {
       if (stage === 'ready') {
@@ -210,6 +250,16 @@ export function promptAcp(
         if (result.stopReason !== 'end_turn') throw new Error('Hermes stopped before completing the turn')
         redact('', true)
         if (!text.trim()) throw new Error('Hermes returned an empty response')
+        if (isolated) {
+          const compact = text.replace(/\s/g, '')
+          if (
+            /data:image\//i.test(compact) ||
+            (input.desktopFrame && compact.includes(input.desktopFrame.slice(0, 48))) ||
+            /[A-Za-z0-9+/]{256}/.test(text)
+          )
+            throw Error('Hermes returned image data instead of an observation.')
+          input.onText(text)
+        }
         finish(undefined, result.usage)
       }
     }

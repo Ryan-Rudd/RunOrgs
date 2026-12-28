@@ -274,3 +274,63 @@ it('joins a simultaneous first wake without treating an active provision as a cr
   expect(devices[0].provision).toHaveBeenCalledTimes(1)
   expect(devices[0].start).toHaveBeenCalledTimes(1)
 })
+
+it('limits one-time sign-in to one host and employee and expires it without changing saved rules', async () => {
+  const setNetwork = vi.fn(async (_policies: unknown) => {})
+  Object.assign(devices[0], { setNetwork, networkStatus: () => ({ state: 'ready' }) })
+  vi.spyOn(controller, 'awaitingSignIn').mockReturnValue(true)
+  await wake()
+  const ctx = { orgId: 'org', employeeId: 'a', taskId: 'task', signal: new AbortController().signal }
+  await manager.signIn(ctx, 'https://example.org/login')
+  expect(setNetwork).toHaveBeenLastCalledWith([{ mode: 'approved', approved: ['example.org'], blocked: [] }])
+  expect((await status()).network?.company).toBeUndefined()
+  expect((await status('b')).network?.company).toBeUndefined()
+  vi.setSystemTime(Date.now() + 901000)
+  await status()
+  expect(setNetwork).toHaveBeenLastCalledWith([expect.objectContaining({ mode: 'offline' })])
+})
+
+it.each(['company', 'employee'] as const)(
+  'respects explicit %s network restrictions during handoff',
+  async (scope) => {
+    await request({ op: 'network', scope, policy: { mode: 'offline', approved: [], blocked: [] } })
+    await wake()
+    await expect(
+      manager.signIn(
+        { orgId: 'org', employeeId: 'a', taskId: 'task', signal: new AbortController().signal },
+        'https://example.org/login',
+      ),
+    ).rejects.toThrow(/policy blocks/)
+    expect(devices[0].request.mock.calls.some(([q]) => q.op === 'open')).toBe(false)
+  },
+)
+
+it('keeps each approved redirect online through workspace sync and revokes the session after the last step', async () => {
+  const setNetwork = vi.fn(async (_rules: unknown) => {})
+  const hosts = ['example.org', 'www.example.org']
+  const browserStep = vi.fn(async () => {
+    manager.sync([org])
+    return {
+      url: 'https://www.example.org/',
+      title: 'Article',
+      text: 'Page',
+      links: [],
+      headings: [],
+      canSearch: false,
+      canScroll: false,
+    }
+  })
+  Object.assign(devices[0], { setNetwork, browserStep, networkStatus: () => ({ state: 'ready' }) })
+  await wake()
+  setNetwork.mockClear()
+  const ctx = { orgId: 'org', employeeId: 'a', taskId: 't1', signal: new AbortController().signal }
+  await manager.browse(ctx, { op: 'navigate', url: 'https://example.org/' }, hosts, false, () => {})
+  await manager.browse(ctx, { op: 'observe' }, hosts, false, () => {})
+  expect(browserStep).toHaveBeenCalledTimes(2)
+  expect(setNetwork.mock.calls.length).toBeGreaterThan(2)
+  for (const [rules] of setNetwork.mock.calls)
+    expect(rules).toEqual([{ mode: 'approved', approved: hosts, blocked: [] }])
+  await manager.endBrowsing(ctx)
+  expect(setNetwork).toHaveBeenLastCalledWith([expect.objectContaining({ mode: 'offline' })])
+  expect((await status()).network?.company).toBeUndefined()
+})

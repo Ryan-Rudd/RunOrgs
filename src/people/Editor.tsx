@@ -1,4 +1,5 @@
 import { SoftwareNeeds } from '../workstations/SoftwareNeeds'
+import { EmployeeComputerPolicy } from '../computer/InteractivePolicy'
 import { DesktopFields } from './DesktopFields'
 import { useId } from 'react'
 import { ShieldCheck } from 'lucide-react'
@@ -416,6 +417,7 @@ export function Editor({
           />
           {connected ? 'Require owner approval for all tool proposals' : 'Require owner approval for all actions'}
         </label>
+        {connected && <EmployeeComputerPolicy org={org} person={person} set={set} />}
       </div>
     )
 

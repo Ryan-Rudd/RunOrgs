@@ -1,3 +1,5 @@
+import type { GuestBrowserAction } from './guestBrowser'
+import type { GuestAppAction } from './guestApps'
 import { randomUUID, createHash } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { basename } from 'node:path'
@@ -15,7 +17,13 @@ import { desktopEnabled, type DesktopContext, type DesktopOperations, type Softw
 import type { DesiredWorkstation, WorkstationPlan } from '../../src/workstations/planTypes'
 import { planWorkstation, workstationImages } from '../../src/workstations/plan'
 import { desiredWorkstationSchema, parseWorkstation } from '../../src/workstations/planSettings'
-import { networkPolicies, networkPolicySchema, type NetworkPolicy } from '../../src/workstations/network'
+import { browserUrl } from './browserReader'
+import {
+  permittedWebsite,
+  networkPolicies,
+  networkPolicySchema,
+  type NetworkPolicy,
+} from '../../src/workstations/network'
 import { fixedPolicy, type ResourcePolicy, type Workload } from '../../src/workstations/resources'
 import { ComputerJournal, migrateTrial, type HomeManifest } from './computerRecovery'
 import { temporaryWork, reconcileTemporary } from './computerTemporary'
@@ -152,6 +160,7 @@ type Machine = {
   memory: number
   lease?: string
   expires: number
+  signInAccess?: { hosts: string[]; taskId: string; until: number }
   last?: { image: string; at: number }
   generation: number
 }
@@ -268,7 +277,17 @@ export class Computers implements DesktopOperations {
     } catch {
       /* revoked */
     }
-    return networkPolicies(company, employee, permit)
+    // Only replace the implicit offline default. Explicit policies still intersect.
+    const temporary = m.signInAccess
+    const approved =
+      temporary && temporary.until > Date.now()
+        ? { mode: 'approved' as const, approved: temporary.hosts, blocked: [] }
+        : undefined
+    const rules = networkPolicies(company ?? approved, employee, permit)
+    // Sync and the browser must present identical rules throughout navigation.
+    // Switching policies closes existing HTTPS tunnels, even mid-redirect.
+    if (company && approved) rules.push(approved)
+    return rules
   }
   private async updateNetwork(m: Machine) {
     if (m.running && m.device.setNetwork) await m.device.setNetwork(this.policies(m))
@@ -445,6 +464,18 @@ export class Computers implements DesktopOperations {
     this.ledger.set('home:' + m.key, m.saved)
   }
   private expire(m: Machine) {
+    const access = m.signInAccess
+    if (
+      access &&
+      (access.until <= Date.now() ||
+        (m.lease && m.expires <= Date.now()) ||
+        (!m.hold && !this.coordinator().awaitingSignIn(m.org, m.employee)))
+    ) {
+      delete m.signInAccess
+      void this.updateNetwork(m)
+        .catch(() => this.stop(m, true))
+        .catch(() => {})
+    }
     if (m.lease && m.expires <= Date.now()) {
       m.lease = undefined
       m.saved.paused = true
@@ -715,6 +746,7 @@ export class Computers implements DesktopOperations {
   private async stop(m: Machine, force = false, sleeping = false) {
     if (!force && !this.closing && (m.hold || m.transfers || m.busy))
       throw Error('Wait for the current computer operation.')
+    delete m.signInAccess
     // The owner explicitly confirms shutdown. Automatic stops require sleepIdle’s separate safety check.
     m.queued = undefined
     m.generation++
@@ -1064,6 +1096,10 @@ export class Computers implements DesktopOperations {
     )
       throw Error('Repair interrupted maintenance first.')
     switch (q.op) {
+      case 'reviewFrame': {
+        if (m.lease || s.private || s.paused) throw Error('End private input before reviewing images.')
+        return result({ image: this.coordinator().reviewFrame(orgId, employeeId, q.taskId, q.reviewId) })
+      }
       case 'fleet': {
         const fleet = o.employees.filter((p) => !p.archived).map((p) => this.status(this.machine(orgId, p)))
         const host = await this.host(orgId, remote).catch(() => undefined)
@@ -1076,6 +1112,7 @@ export class Computers implements DesktopOperations {
         const affected = [...this.machines.values()].filter(
           (x) => x.org === orgId && (scope === 'company' || x.key === m.key),
         )
+        for (const x of affected) delete x.signInAccess
         await Promise.all(affected.map((x) => this.updateNetwork(x)))
         this.persist(m, 'Updated ' + scope + ' website access')
         return result()
@@ -1323,6 +1360,8 @@ export class Computers implements DesktopOperations {
         return result()
       case 'take': {
         this.ready(m)
+        if (q.signInTask && !this.coordinator().awaitingSignIn(orgId, employeeId, q.signInTask))
+          throw Error('This sign-in request is no longer active.')
         if (m.lease) throw Error('Another owner viewer has control.')
         s.paused = true
         this.rm.signal(m, 'owner')
@@ -1331,6 +1370,9 @@ export class Computers implements DesktopOperations {
         m.expires = Date.now() + 45000
         this.persist(m, 'Paused input for owner takeover')
         try {
+          await m.device.drainSteps?.()
+          if (q.signInTask && !this.coordinator().awaitingSignIn(orgId, employeeId, q.signInTask))
+            throw Error('The sign-in request changed.')
           const pong = await m.device.request({ op: 'ping' })
           if (m.generation !== generation || !pong.ready) throw Error(changed)
           this.ready(m)
@@ -1338,11 +1380,17 @@ export class Computers implements DesktopOperations {
           if (generation === m.generation) m.lease = undefined
           throw e
         }
+        if (this.coordinator().awaitingSignIn?.(orgId, employeeId)) {
+          s.private = true
+          m.last = undefined
+        }
         this.persist(m, 'Owner took control')
         return result({ lease: m.lease })
       }
       case 'private':
         this.owner(m, q.lease)
+        if (!q.enabled && this.coordinator().awaitingSignIn?.(orgId, employeeId))
+          throw Error('Return control to finish private sign-in.')
         s.private = z.boolean().parse(q.enabled)
         m.last = undefined
         m.generation++
@@ -1359,6 +1407,7 @@ export class Computers implements DesktopOperations {
         const generation = m.generation
         const pong = await m.device.request({ op: 'ping' })
         if (generation !== m.generation || !pong.ready) throw Error(changed)
+        delete m.signInAccess
         await this.updateNetwork(m)
         if (m.generation !== generation) throw Error(changed)
         if (q.op === 'return') this.owner(m, q.lease)
@@ -1367,7 +1416,7 @@ export class Computers implements DesktopOperations {
         m.touched = Date.now()
         m.generation++
         this.persist(m, 'Returned control. Rechecking the current task.')
-        this.coordinator().desktopReturned(orgId, employeeId)
+        this.coordinator().desktopReturned(orgId, employeeId, q.op === 'return')
         return result()
       }
       case 'input':
@@ -1485,9 +1534,10 @@ export class Computers implements DesktopOperations {
   }
   private async work<T>(
     ctx: DesktopContext,
-    operation: (run: (q: Record<string, unknown>) => Promise<GuestResult>) => Promise<T>,
+    operation: (run: (q: Record<string, unknown>) => Promise<GuestResult>, guard: () => void) => Promise<T>,
     browser = false,
     workload: Workload = browser ? 'browser' : 'sheet',
+    files = true,
   ): Promise<T> {
     const { orgId, employeeId, signal } = ctx
     const m = this.machine(orgId, this.coordinator().authorize(orgId, employeeId).e)
@@ -1502,7 +1552,7 @@ export class Computers implements DesktopOperations {
         (browser && e.permissions?.browse === false)
       )
         throw Error(changed)
-      this.checkFiles(m)
+      if (files) this.checkFiles(m)
     }
     guard()
     if (m.hold) throw Error('Another task has the desktop.')
@@ -1526,7 +1576,7 @@ export class Computers implements DesktopOperations {
         const reply = await m.device.request(q, guard)
         guard()
         return reply
-      })
+      }, guard)
       guard()
       return result
     } finally {
@@ -1537,6 +1587,118 @@ export class Computers implements DesktopOperations {
       release?.()
       m.hold = false
       m.saved.lastActive = m.touched = Date.now()
+    }
+  }
+  async interact(ctx: DesktopContext, action: GuestAppAction, capture: boolean, authorize: () => void) {
+    const m = this.machine(ctx.orgId, this.coordinator().authorize(ctx.orgId, ctx.employeeId).e)
+    return this.work(
+      ctx,
+      async (_, guard) => {
+        if (!m.device.appStep) throw Error('This desktop cannot control applications.')
+        return m.device.appStep(
+          ctx.taskId,
+          action,
+          () => {
+            guard()
+            authorize()
+          },
+          capture,
+        )
+      },
+      false,
+      'app',
+    )
+  }
+  async browse(
+    ctx: DesktopContext,
+    action: GuestBrowserAction,
+    hosts: string[],
+    employee: boolean,
+    authorize: () => void,
+  ) {
+    const m = this.machine(ctx.orgId, this.coordinator().authorize(ctx.orgId, ctx.employeeId).e)
+    return this.work(
+      ctx,
+      async (_, guard) => {
+        if (!m.device.browserStep || !m.device.setNetwork)
+          throw Error('Use a graphical computer with Firefox and website access.')
+        const permission = () => this.policies(m)
+        const check = () => {
+          guard()
+          authorize()
+          if (m.signInAccess?.taskId !== ctx.taskId || !permittedWebsite(permission(), hosts[0]))
+            throw Error('Website access is restricted by computer policy.')
+        }
+        m.signInAccess = { hosts, taskId: ctx.taskId, until: Date.now() + 15 * 60000 }
+        check()
+        await m.device.setNetwork(permission())
+        check()
+        if (m.device.networkStatus?.().state !== 'ready') throw Error('Use a network-enabled Firefox desktop.')
+        const view = await m.device.browserStep(action, permission(), check, ctx.signal, {
+          session: employee ? 'employee' : 'public',
+          taskId: ctx.taskId,
+        })
+        check()
+        return view
+      },
+      true,
+      'browser',
+      false,
+    )
+  }
+  async endBrowsing(ctx: DesktopContext) {
+    const m = [...this.machines.values()].find((m) => m.org === ctx.orgId && m.employee === ctx.employeeId)
+    if (m?.signInAccess?.taskId !== ctx.taskId) return
+    delete m.signInAccess
+    try {
+      await this.updateNetwork(m)
+    } catch (error) {
+      await this.stop(m, true)
+      throw error
+    }
+  }
+  async signIn(ctx: DesktopContext, address: string) {
+    const url = browserUrl(address, undefined, true)
+    const m = this.machine(ctx.orgId, this.coordinator().authorize(ctx.orgId, ctx.employeeId).e)
+    const check = () => {
+      if (!permittedWebsite(this.policies(m), url.hostname))
+        throw Error('The computer network policy blocks ' + url.hostname + '. Check computer network settings.')
+    }
+    // Use the existing guest file opener. No simulated keystrokes or secrets in the file.
+    const href = url.href.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
+    const html =
+      '<meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=' +
+      href +
+      '"><a href="' +
+      href +
+      '">Continue to ' +
+      url.hostname +
+      '</a>'
+    const path = 'Work/Sign-in-' + randomUUID() + '.html'
+    try {
+      await this.work(
+        ctx,
+        async (run) => {
+          if (!this.network(m).company) {
+            m.signInAccess = { hosts: [url.hostname], taskId: ctx.taskId, until: Date.now() + 15 * 60_000 }
+          }
+          check()
+          await this.updateNetwork(m)
+          check()
+          if (m.device.networkStatus?.().state !== 'ready')
+            throw Error('Firefox needs a network-enabled desktop. Check computer settings.')
+          await run({ op: 'write', path, content: Buffer.from(html).toString('base64') })
+          check()
+          await run({ op: 'open', path })
+        },
+        true,
+      )
+    } catch (error) {
+      if (m.signInAccess?.taskId === ctx.taskId) {
+        delete m.signInAccess
+        await this.updateNetwork(m)
+      }
+      throw error
     }
   }
   async page(ctx: DesktopContext, url: string, text: string) {

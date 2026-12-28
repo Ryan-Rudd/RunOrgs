@@ -3,6 +3,8 @@ import type { Org, Task } from '../model'
 import { assignLive, useLiveJobs } from '../runtime/client'
 import { open, showChat, toast } from '../store'
 import { TurnAction } from './LiveActivity'
+import { ComputerProgress } from './Work'
+import { displayText } from '../runtime/presentation'
 import { canRetry, canStop, stateLabel, taskState } from './liveTasks'
 
 export function LiveTaskControls({ org, task }: { org: Org; task: Task }) {
@@ -41,13 +43,14 @@ export function LiveTaskControls({ org, task }: { org: Org; task: Task }) {
   return (
     <section className="stack">
       <div>
+        <ComputerProgress org={org} task={task} />
         <h4>
           {job?.localOnly ? 'Local operation' : job?.runtime === 'local' ? 'RunOrgs Local' : 'Hermes'} ·{' '}
           {stateLabel(state)}
         </h4>
         {issue && (
           <p className="danger" role="alert">
-            {String(issue)}
+            {displayText(String(issue), 'The service could not complete this request.')}
           </p>
         )}
         <details>
@@ -75,7 +78,12 @@ export function LiveTaskControls({ org, task }: { org: Org; task: Task }) {
               {job && (
                 <>
                   <h4>Model output</h4>
-                  <pre>{job.result || job.partial || 'No output recorded.'}</pre>
+                  <pre>
+                    {displayText(
+                      job.result || 'No final output recorded.',
+                      'Structured action handled by the service.',
+                    )}
+                  </pre>
                 </>
               )}
               <h4>Execution log</h4>
@@ -84,7 +92,7 @@ export function LiveTaskControls({ org, task }: { org: Org; task: Task }) {
                 .reverse()
                 .map((e) => (
                   <p key={e.id}>
-                    {new Date(e.at).toLocaleTimeString()} · {e.type} · {e.title}
+                    {new Date(e.at).toLocaleTimeString()} · {e.type} · {displayText(e.title, 'Activity recorded')}
                   </p>
                 ))}
             </div>

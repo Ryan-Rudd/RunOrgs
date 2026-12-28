@@ -55,7 +55,11 @@ export function Composer(props: Props) {
 }
 
 function LiveComposer(props: Props) {
-  const job = useLiveJobs(props.org.id).find((j) => forThread(j, props.org, props.thread) && busy(j.status))
+  const jobs = useLiveJobs(props.org.id)
+  const login = jobs.find(
+    (j) => forThread(j, props.org, props.thread) && j.status === 'waiting' && j.desktop?.stage === 'signin',
+  )
+  const job = login ?? jobs.find((j) => forThread(j, props.org, props.thread) && busy(j.status))
   const issue = useRuntimeIssue()
   return <ComposeBox {...props} job={job} issue={issue} />
 }
@@ -93,12 +97,9 @@ function ComposeBox({
     lead.profile?.desktopMode !== 'none' &&
     members.length === 1 &&
     !thread.relationId
-  const [desktopFor, setDesktopFor] = useState<{ thread: string; enabled: boolean }>()
   const [pickingFor, setPickingFor] = useState('')
-  const desktop =
-    !!desktopAvailable &&
-    (lead.profile?.desktopMode === 'always' || (desktopFor?.thread === thread.id && desktopFor.enabled))
   const draft = thread.draft ?? ''
+  const privateLogin = job?.desktop?.stage === 'signin' && job.status === 'waiting'
   const attached = thread.attachments || []
   const orgId = org.id
   const threadId = thread.id
@@ -182,8 +183,7 @@ function ComposeBox({
       setLoading(true)
       setError('')
       try {
-        await sendLive(orgId, lead.id, threadId, draft.trim(), desktop)
-        setDesktopFor(undefined)
+        await sendLive(orgId, lead.id, threadId, draft.trim())
         update((w) => {
           const current = w.orgs.find((o) => o.id === orgId)
           const original = current?.conversations.find((c) => c.id === threadId)
@@ -450,12 +450,15 @@ function ComposeBox({
         )}
         <textarea
           ref={input}
+          disabled={privateLogin}
           rows={1}
           value={draft}
           className="ro-entry"
           aria-label="Message"
           placeholder={
-            'Message ' + (members.length > 1 ? thread.title || 'the team' : lead.name.split(' ')[0]) + '…'
+            privateLogin
+              ? 'Sign in on the private desktop'
+              : 'Message ' + (members.length > 1 ? thread.title || 'the team' : lead.name.split(' ')[0]) + '…'
           }
           onChange={(e) => {
             const value = e.target.value
@@ -490,7 +493,7 @@ function ComposeBox({
             {connected && lead && members.length === 1 && !thread.relationId && (
               <EmployeeModel key={org.id + ':' + lead.id} orgId={org.id} employeeId={lead.id} name={lead.name} />
             )}
-            {desktopAvailable && (
+            {desktopAvailable && !privateLogin && (
               <>
                 <button
                   type="button"
@@ -501,19 +504,6 @@ function ComposeBox({
                 >
                   <Paperclip />
                 </button>
-                <label
-                  className="row muted"
-                  title="Ask this employee to use their desktop for this task. Approval rules still apply."
-                >
-                  <input
-                    type="checkbox"
-                    aria-label="Use employee desktop"
-                    checked={desktop}
-                    disabled={loading || lead.profile?.desktopMode === 'always'}
-                    onChange={(e) => setDesktopFor({ thread: thread.id, enabled: e.target.checked })}
-                  />
-                  Use desktop
-                </label>
               </>
             )}
             {!connected && !external && (
@@ -557,7 +547,7 @@ function ComposeBox({
               open={picker === 'Mention'}
               onOpenChange={(value) => setPicker(value ? 'Mention' : undefined)}
             >
-              <Popover.Trigger title="Mention" aria-label="Mention">
+              <Popover.Trigger title="Mention" aria-label="Mention" disabled={privateLogin}>
                 <AtSign />
               </Popover.Trigger>
               <Popover.Portal>

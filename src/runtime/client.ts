@@ -1,11 +1,76 @@
 import { displayText, replyFor } from './presentation'
 import { create } from 'zustand'
-import { flush, update, useApp, secondary } from '../store'
+import { flush, update, useApp, secondary, viewComputer, toast } from '../store'
 import type { Org, Task } from '../model'
 import { usesHermes as live } from '../operations/execution'
 import type { LiveJob, Snapshot, Method, RuntimeId } from '../../electron/runtime/types'
 export { live }
 export type { LiveJob }
+
+// A click in chat may open a viewer or target an already mounted one.
+// Keep this single-use request out of the workspace and every other window.
+type Visit = { orgId: string; employeeId: string; taskId: string; signIn: boolean; expires: number }
+const visits = create<{ current?: Visit }>(() => ({}))
+let cancelVisit = () => {}
+export function useComputerVisit(orgId: string, employeeId?: string) {
+  return visits((s) => (s.current?.orgId === orgId && s.current.employeeId === employeeId ? s.current : undefined))
+}
+function eligible(visit: Visit) {
+  const { orgId, employeeId, taskId, signIn } = visit
+  const { ws, locked } = useApp.getState()
+  const org = ws.orgs.find((o) => o.id === orgId)
+  const employee = org?.employees.find((e) => e.id === employeeId)
+  const job = changes
+    .getState()
+    .jobs.find((j) => j.orgId === orgId && j.employeeId === employeeId && j.id === taskId)
+  return (
+    !locked &&
+    ws.active === orgId &&
+    org &&
+    live(org) &&
+    org.settings.employeeDesktop === true &&
+    employee &&
+    !employee.archived &&
+    employee.permissions?.computer !== false &&
+    employee.profile?.desktopMode !== 'none' &&
+    org.computers.some((c) => c.employeeId === employeeId) &&
+    job?.desktop &&
+    Date.now() < visit.expires &&
+    (!signIn || (!org.paused && !employee.paused && job.status === 'waiting' && job.desktop.stage === 'signin'))
+  )
+}
+export function visitComputer(orgId: string, task: Task, signIn = false) {
+  const current = { orgId, taskId: task.id, employeeId: task.employeeId, signIn, expires: Date.now() + 10_000 }
+  if (!eligible(current)) return toast('This session changed. Check the latest task before opening the computer.')
+  cancelVisit()
+  viewComputer(current.employeeId)
+  const off = useApp.subscribe(({ ws, locked }) => {
+    const org = ws.orgs.find((o) => o.id === orgId)
+    if (
+      locked ||
+      ws.active !== orgId ||
+      org?.page !== 'Chat' ||
+      !org.panel ||
+      !org.computers.some((c) => c.id === org.computerId && c.employeeId === current.employeeId)
+    )
+      cancelVisit()
+  })
+  const timeout = window.setTimeout(() => {
+    if (visits.getState().current === current) cancelVisit()
+  }, 10_000)
+  cancelVisit = () => {
+    off()
+    window.clearTimeout(timeout)
+    if (visits.getState().current === current) visits.setState({ current: undefined })
+    cancelVisit = () => {}
+  }
+  visits.setState({ current })
+}
+export function consumeComputerVisit(visit: Visit) {
+  if (visits.getState().current !== visit) return false
+  cancelVisit()
+  return !!eligible(visit)
+}
 
 const changes = create<{ jobs: LiveJob[]; issue: string; connected: boolean }>(() => ({
   jobs: [],
@@ -41,7 +106,8 @@ export async function runtimeCall<T = unknown>(method: Method, payload: unknown 
     if (
       ['enqueue', 'decision', 'control', 'emergency', 'configure', 'inheritProvider', 'disconnect'].includes(
         method,
-      )
+      ) ||
+      (method === 'computer' && (payload as { op?: string })?.op === 'return')
     )
       wake()
     return result as T
@@ -150,6 +216,8 @@ function project(o: Org, j: LiveJob, all: LiveJob[]) {
   if (
     previous?.data?.updated === j.updated &&
     previous.data.runtimeStatus === j.status &&
+    previous.data.computerStage === (j.desktop?.stage || '') &&
+    previous.data.computerSteps === (j.desktop?.steps || 0) &&
     (previous.data.needsReview === true) === needsReview
   )
     return
@@ -177,8 +245,12 @@ function project(o: Org, j: LiveJob, all: LiveJob[]) {
       report: j.work?.mode || '',
       updated: j.updated,
       runtimeStatus: j.status,
+      signIn: j.desktop?.stage === 'signin' && j.status === 'waiting',
       needsReview,
-      error: j.error || '',
+      computerStage: j.desktop?.stage || '',
+      computerSteps: j.desktop?.steps || 0,
+      computerProgress: j.desktop && j.summary ? displayText(j.summary, '').slice(0, 240) : '',
+      error: j.error ? displayText(j.error, 'The service could not complete this task.') : '',
       attempt: j.attempt,
     },
   }
@@ -215,7 +287,10 @@ function project(o: Org, j: LiveJob, all: LiveJob[]) {
   }
   const output = 'answer-' + j.id
   const answer = c.messages.find((m) => m.id === output)
-  const text = replyFor(j)
+  // The live computer strip owns transient progress. Keep one final answer
+  // instead of saving every action as an employee message.
+  const inline = j.desktop && ['signin', 'resumed', 'browsing', 'appControl'].includes(j.desktop.stage)
+  const text = inline && j.status !== 'completed' ? '' : replyFor(j)
   if (answer) {
     if (text) answer.text = text
     else if (!j.artifact) c.messages.splice(c.messages.indexOf(answer), 1)
@@ -251,7 +326,7 @@ export function reconcile(snapshot: Snapshot) {
           const event = {
             id: ev.id,
             at: ev.at,
-            title: ev.detail,
+            title: ev.type === 'Computer' ? displayText(ev.detail, 'Computer activity') : ev.detail,
             type: ev.type,
             employeeId: ev.employeeId,
             targetId: ev.taskId,
@@ -274,11 +349,13 @@ export function reconcile(snapshot: Snapshot) {
         const jobs = all.filter((j) => j.orgId === o.id && j.employeeId === e.id)
         e.status = jobs.some((j) => j.status === 'running')
           ? 'Working'
-          : jobs.some((j) => j.status === 'waiting')
-            ? 'Waiting for approval'
-            : jobs.at(-1)?.status === 'failed'
-              ? 'Needs attention'
-              : 'Idle'
+          : jobs.some((j) => j.status === 'waiting' && j.desktop?.stage === 'signin')
+            ? 'Needs attention'
+            : jobs.some((j) => j.status === 'waiting')
+              ? 'Waiting for approval'
+              : jobs.at(-1)?.status === 'failed'
+                ? 'Needs attention'
+                : 'Idle'
       }
     }
   })

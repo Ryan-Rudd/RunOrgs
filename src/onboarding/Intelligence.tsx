@@ -332,7 +332,16 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
   const local = choice === 'Ollama'
   const custom = choice === 'Custom OpenAI-compatible endpoint'
   const oauth = choice === oauthProvider
-  const hasEffort = choice === 'OpenAI' && model.trim() === 'gpt-6.3-astra'
+  const [expanded, setExpanded] = useState<boolean>()
+  const [codex, setCodex] = useState<{ ids: string[]; levels: Record<string, string[]> }>()
+  const [catalogError, setCatalogError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const levels = reasoningEfforts.filter((level) =>
+    oauth
+      ? Array.isArray(codex?.levels[model]) && codex?.levels[model].includes(level)
+      : choice === 'OpenAI' && model.trim() === 'gpt-6.3-astra',
+  )
+  const hasEffort = levels.length > 1
   const opening = busy || authorizing
   const mayReuse =
     active?.hasKey === true &&
@@ -382,10 +391,40 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
     }
   }, [])
 
-  const quick = employeeId && active?.ready && view === 'models'
+  const quick = employeeId && active && (active.ready || signedIn) && view === 'models'
+  useEffect(() => {
+    if (!quick || !signedIn || remote !== false) return
+    let stale = false
+    setCatalogError('')
+    setCodex(undefined)
+    runtimeCall<{ ids: string[]; levels: Record<string, string[]> }>('models', {
+      ...scope,
+      provider: oauthProvider,
+      includeLevels: true,
+    })
+      .then((result) => {
+        if (stale) return
+        const ids = result.ids.filter(
+          (id) => typeof id === 'string' && id.length <= 300 && modelIdPattern.test(id),
+        )
+        if (!ids.length) throw Error('No ChatGPT models available.')
+        setCodex({ ids, levels: result.levels })
+        if (!active.ready || (active.provider === oauthProvider && !ids.includes(active.model))) {
+          setChoice(oauthProvider)
+          setModel(active.provider === oauthProvider && ids.includes(active.model) ? active.model : ids[0])
+          setEffort(undefined)
+        }
+      })
+      .catch((e) => {
+        if (!stale) setCatalogError(connectionError(e))
+      })
+    return () => {
+      stale = true
+    }
+  }, [quick, signedIn, remote, retry])
   const autoList =
     remote === false &&
-    (oauth ? signedIn && !authorizing && view !== 'providers' : quick && !custom && (local || reuseKey))
+    (oauth ? !quick && signedIn && !authorizing && view !== 'providers' : quick && !custom && (local || reuseKey))
   useEffect(() => {
     if (autoList && !models && !loading) void listModels()
   }, [autoList, view, choice])
@@ -465,7 +504,7 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
       if (
         !modelIdPattern.test(selected) ||
         !(
-          models?.includes(selected) ||
+          (quick && oauth ? codex?.ids.includes(selected) : models?.includes(selected)) ||
           (active?.ready && active.provider === choice && active.model === selected && !models)
         )
       )
@@ -557,9 +596,10 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
       self-hosted server.
     </p>
   ) : null
-  const providers = employeeId && (view === 'providers' || (!active?.ready && view === 'models'))
+  const providers = employeeId && (view === 'providers' || (!active?.ready && !signedIn && view === 'models'))
   function goTo(next: typeof view, provider = active?.provider || '') {
     select(provider)
+    setExpanded(undefined)
     setFilter('')
     setView(next)
   }
@@ -583,19 +623,26 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
           <RotateCcw size={15} />
         </button>
       </div>
+      {quick && (
+        <button type="button" className="mp-model-link" disabled={opening} onClick={() => setExpanded(true)}>
+          {model}
+          <ChevronRight size={14} />
+        </button>
+      )}
       <input
         aria-label="Reasoning effort"
         type="range"
         min={0}
-        max={4}
+        max={levels.length - 1}
+        style={{ backgroundSize: `calc((100% - 24px) / ${levels.length - 1}) 100%, auto` }}
         step={1}
         disabled={opening}
         aria-valuetext={effort ? effortNames[effort] : 'Provider default'}
-        value={effort ? reasoningEfforts.indexOf(effort) : 2}
+        value={effort ? Math.max(0, levels.indexOf(effort)) : Math.floor(levels.length / 2)}
         onClick={(e) => {
-          if (!effort) setEffort(reasoningEfforts[Number(e.currentTarget.value)])
+          if (!effort) setEffort(levels[Number(e.currentTarget.value)])
         }}
-        onChange={(e) => setEffort(reasoningEfforts[Number(e.target.value)])}
+        onChange={(e) => setEffort(levels[Number(e.target.value)])}
       />
     </div>
   )
@@ -610,10 +657,12 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
         )}
       </div>
     )
+  if (employeeId && !active?.ready && view === 'models' && remote !== true && signedIn === undefined)
+    return <div className="mp-caption">Checking connections…</div>
   if (providers)
     return (
       <>
-        <div className="mp-caption">Choose a provider</div>
+        <div className="mp-caption">Connect an account</div>
         {serviceNotice}
         {defaultRow}
         {[...(remote === false ? [oauthProvider] : []), ...apiOptions].map((id) => (
@@ -630,7 +679,7 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
             {id === active?.provider && active.ready ? <Check size={15} /> : <ChevronRight size={15} />}
           </button>
         ))}
-        {active?.ready && (
+        {(active?.ready || signedIn) && (
           <button className="mp-item mp-footer" onClick={() => goTo('models')}>
             Back to models
           </button>
@@ -639,49 +688,101 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
       </>
     )
   if (quick) {
-    const ids = models ?? (loading ? [] : [active.model])
-    const matches = ids.filter((id) => id.toLowerCase().includes(filter.trim().toLowerCase()))
-    const changed = model.trim() !== active.model || effort !== active.reasoningEffort
+    const primary = active.ready && active.provider !== oauthProvider
+    const groups = [
+      ...(primary ? [{ provider: active.provider, ids: models ?? [active.model] }] : []),
+      ...(codex ? [{ provider: oauthProvider, ids: codex.ids }] : []),
+    ]
+    const compact = hasEffort && !(expanded ?? (primary && signedIn))
+    const changed =
+      !!model &&
+      (choice !== active.provider || model !== active.model || effort !== active.reasoningEffort || !active.ready)
+    const options = groups.flatMap((group) => group.ids.map((id) => ({ provider: group.provider, id })))
+    const matches = options.filter(({ id, provider }) =>
+      (id + ' ' + (provider === oauthProvider ? 'ChatGPT' : provider))
+        .toLowerCase()
+        .includes(filter.trim().toLowerCase()),
+    )
+    const checking = signedIn && !codex && !catalogError
     return (
       <>
-        <div className="mp-caption">Select model · {displayProvider(choice)}</div>
-        {defaultRow}
-        {ids.length > 7 && (
-          <input
-            type="search"
-            aria-label="Search models"
-            placeholder="Search models"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
+        {compact ? (
+          effortSlider
+        ) : (
+          <>
+            <div className="mp-caption">Select model</div>
+            {defaultRow}
+            {options.length > 7 && (
+              <input
+                type="search"
+                aria-label="Search models"
+                placeholder="Search models"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              />
+            )}
+            <div className="mp-list">
+              {!loading && !checking && !matches.length && !catalogError && (
+                <div className="mp-caption">No matching models</div>
+              )}
+              {groups.map(({ provider }) => {
+                const rows = matches.filter((row) => row.provider === provider)
+                if (!rows.length) return null
+                return (
+                  <div key={provider}>
+                    <div className="mp-caption">
+                      {provider === oauthProvider ? 'ChatGPT' : displayProvider(provider)}
+                    </div>
+                    {rows.map(({ id }) => (
+                      <button
+                        type="button"
+                        className="mp-item"
+                        key={id}
+                        disabled={opening}
+                        aria-pressed={choice === provider && model === id}
+                        onClick={() => {
+                          if (choice !== provider || model !== id)
+                            setEffort(
+                              provider === active.provider && id === active.model
+                                ? active.reasoningEffort
+                                : undefined,
+                            )
+                          setChoice(provider)
+                          setModel(id)
+                          setError('')
+                          setFilter('')
+                          setExpanded(false)
+                        }}
+                      >
+                        <span>{id}</span>
+                        {choice === provider && model === id && <Check size={16} />}
+                      </button>
+                    ))}
+                  </div>
+                )
+              })}
+            </div>
+            {(loading || checking) && <div className="mp-caption">Loading models…</div>}
+            {primary && !oauth && !loading && !models?.length && (
+              <button className="mp-item" disabled={opening} onClick={() => void listModels()}>
+                Load models
+              </button>
+            )}
+            {catalogError && (
+              <>
+                <p role="alert">{catalogError}</p>
+                <button className="mp-item" onClick={() => setRetry((n) => n + 1)}>
+                  Refresh models
+                </button>
+              </>
+            )}
+            {active.provider === oauthProvider && signedIn === false && (
+              <button className="mp-item" onClick={() => goTo('setup', oauthProvider)}>
+                Reconnect ChatGPT
+              </button>
+            )}
+          </>
         )}
-        <div className="mp-list">
-          {!loading && !matches.length && <div className="mp-caption">No matching models</div>}
-          {matches.slice(0, 80).map((id) => (
-            <button
-              key={id}
-              type="button"
-              className="mp-item"
-              disabled={opening}
-              aria-pressed={model === id}
-              onClick={() => {
-                setModel(id)
-                setEffort(id === active.model ? active.reasoningEffort : undefined)
-                setError('')
-              }}
-            >
-              <span>{id}</span>
-              {model === id && <Check size={16} />}
-            </button>
-          ))}
-        </div>
-        {loading && <div className="mp-caption">Loading models…</div>}
-        {!loading && (!models || models.length === 0) && (
-          <button className="mp-item" disabled={opening} onClick={() => void listModels()}>
-            Load models
-          </button>
-        )}
-        {effortSlider}
         {changed && (
           <>
             <div className="mp-caption">
@@ -694,14 +795,22 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
           </>
         )}
         {error && <p role="alert">{error}</p>}
-        <button className="mp-item mp-footer" disabled={opening} onClick={() => goTo('setup', choice)}>
-          Connection settings
-          <ChevronRight size={14} />
-        </button>
-        <button className="mp-item" disabled={opening} onClick={() => goTo('providers')}>
-          Change provider
-          <ChevronRight size={14} />
-        </button>
+        {!compact && (
+          <>
+            {active.provider && (
+              <button
+                className="mp-item mp-footer"
+                disabled={opening}
+                onClick={() => goTo('setup', active.provider)}
+              >
+                Connection settings <ChevronRight size={14} />
+              </button>
+            )}
+            <button className="mp-item" disabled={opening} onClick={() => goTo('providers')}>
+              Add connection <ChevronRight size={14} />
+            </button>
+          </>
+        )}
       </>
     )
   }
@@ -922,6 +1031,7 @@ function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { c
                     }}
                     onReady={(value) => {
                       setSignedIn(value)
+                      if (employeeId && value) goTo('models')
                       if (!employeeId) void refresh()
                     }}
                   />

@@ -84,6 +84,8 @@ const tokenCount = (n: unknown): n is number =>
 export async function runLocal(input: RuntimeTaskInput): Promise<HermesResult> {
   const { signal, model, instructions, prompt, runtimeQuality = 'balanced' } = input
   signal.throwIfAborted()
+  if (input.desktopFrame !== undefined)
+    throw Error('Employee app images require Hermes with a verified vision model.')
   const base = origin(input)
   if (!base || !input.localDigest || input.apiKey !== undefined)
     throw Error('Local inference requires a verified Ollama model without credentials.')

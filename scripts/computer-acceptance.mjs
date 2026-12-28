@@ -276,12 +276,65 @@ async function run() {
   assert.equal(probe.ready, true, probe.detail)
   evidence.hermes = { version: probe.version, revision: probe.revision }
   assert.equal((await runtime('configure', { provider: 'Ollama', model, endpoint })).ready, true)
+  const resumePage = process.argv.includes('--resume-example')
+  const privateFlow = resumePage || process.argv.includes('--private-handoff')
+  if (privateFlow) {
+    org.employees[1].profile.desktopPreset = 'micro'
+    org.chatId = org.conversations[1].id
+    org.lastEmployeeId = 'james'
+    org.employees[1].profile.responsibilities =
+      'Help the owner open a page for private sign-in. After the owner returns control, acknowledge their return in plain text.'
+  }
   await page.evaluate((data) => window.desktop.save(data), workspace)
   await page.reload()
   const message = page.getByRole('textbox', { name: 'Message', exact: true })
+  if (privateFlow) {
+    initialized = true
+    assert.equal((await status('james')).network.company, undefined)
+    await message.fill(
+      resumePage
+        ? 'Open https://example.org/ on your computer for my private sign-in test. After I return control, read the open page and tell me its heading.'
+        : 'Open https://example.org/ on your computer for my private sign-in test. After I return control, acknowledge in plain text. Do not read the page.',
+    )
+    await button('Send message').click()
+    const proposal = await review('desktopResearch')
+    assert.equal(proposal.data.body, 'https://example.org/')
+    assert.equal(proposal.data.signIn, true)
+    await button('Allow once').click()
+    const current = async () => (await progress()).jobs.find((j) => j.id === proposal.taskId)
+    await waitFor('private handoff', async () => (await current()).desktop?.stage === 'signin')
+    await button('Take control privately').click()
+    await waitFor('private control', async () => (await status('james')).private, 15000)
+    const desktop = await identifyDesktop((await status('james')).container)
+    await waitFor(
+      'Firefox Example Domain title',
+      async () => /Example Domain/i.test(await activeWindow(desktop).catch(() => '')),
+      40000,
+    )
+    assert.equal((await status('james')).network.status.state, 'ready')
+    event('Verified Firefox opened the approved page without manual network setup')
+
+    await button('Return control').click()
+    const confirm = button('Confirm')
+    await confirm.click({ timeout: 5000 })
+    if (resumePage) {
+      const consent = await review('desktopResearch')
+      assert.equal(consent.taskId, proposal.taskId)
+      assert.equal(consent.data.resumeBrowser, true)
+      assert.equal((await status('james')).network.status.state, 'offline')
+      await button('Allow signed-in text').click()
+    }
+    await waitFor('resumed task', async () => (await current()).status === 'completed')
+    assert.equal((await current()).desktop.stage, resumePage ? 'browsing' : 'resumed')
+    if (resumePage) assert.match((await current()).result, /Example Domain/i)
+    assert.equal((await status('james')).network.status.state, 'offline')
+    assert.equal((await status('james')).network.company, undefined)
+    event('Private handoff resumed the original Hermes job and restored offline mode')
+    return
+  }
   await message.fill(requestText)
   const optIn = page.getByRole('checkbox', { name: 'Use employee desktop' })
-  await optIn.check()
+  assert.equal(await optIn.count(), 0)
   assert.ok(!(await status('ceo')).running)
   initialized = true
   await button('Send message').click()

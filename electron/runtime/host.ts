@@ -61,6 +61,8 @@ function project(w: Workspace) {
                 'intelligenceWeights',
                 'employeeDesktop',
                 'desktopDomains',
+                'computerPublic',
+                'computerScratch',
                 'knowledgeLimit',
                 'maxChildren',
                 'approveDelegation',

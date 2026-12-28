@@ -29,13 +29,21 @@ export type SearchState = { query: string; index: number }
 function ComputerFile({ orgId, message }: { orgId: string; message: Message }) {
   const ref = useJobOutput(orgId, message.sender, message.id)
   const [selected, setSelected] = useState('')
-  if (!ref?.id || !['review', 'returned', 'shared', 'opened', 'document', 'saved'].includes(ref.stage)) return null
+  if (
+    !ref?.id ||
+    !['review', 'returned', 'shared', 'opened', 'document', 'saved', 'appControl', 'application'].includes(
+      ref.stage,
+    )
+  )
+    return null
+  if (ref.stage === 'appControl' && !/^Documents\/Task-[a-f0-9-]+\.od[st]$/i.test(ref.id)) return null
   const drive = ref.stage === 'shared' || ref.stage === 'opened'
   const key = JSON.stringify([orgId, message.sender, ref.stage, ref.id])
   return (
     <>
       <button className="btn" onClick={() => setSelected(key)}>
-        {drive ? 'Open shared file' : 'Open computer file'} · {ref.name || ref.id.split('/').at(-1)}
+        {drive ? 'Open shared file' : 'Open computer file'} ·{' '}
+        {ref.stage === 'application' ? ref.id.split('/').at(-1) : ref.name || ref.id.split('/').at(-1)}
       </button>
       {selected === key && (
         <DriveViewer

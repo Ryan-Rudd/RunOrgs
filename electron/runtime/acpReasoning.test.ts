@@ -32,7 +32,7 @@ it.each([
   ['OpenAI', model, 'minimal'],
   ['OpenAI', 'gpt-5.4', 'high'],
   ['OpenAI', model + '-other', 'low'],
-  ['openai-codex', model, 'max'],
+  ['openai-codex', model, 'ultra'],
   ['Custom', model, 'medium'],
   ['Ollama', model, 'xhigh'],
 ])('rejects unsupported %s / %s / %s before opening any worker', async (provider, model, reasoningEffort) => {
@@ -51,9 +51,11 @@ it.each([
 // No socket, server or provider credentials. Exercise the pinned worker factory
 // and its Responses kwargs, then capture the SDK-serialized body in memory.
 const checkout = process.env.RUNORGS_TEST_HERMES
-it.skipIf(!checkout)(
-  'serializes every supported effort on the pinned Hermes OpenAI Responses transport without networking',
-  async () => {
+it
+  .skipIf(!checkout)
+  .each([route, { ...route, provider: 'openai-codex', endpoint: 'https://chatgpt.com/backend-api/codex' }])(
+  'serializes supported efforts on the pinned Hermes $provider transport without networking',
+  async (route) => {
     const home = await mkdtemp(join(tmpdir(), 'runorgs-effort-'))
     try {
       const env = isolatedEnv(home, join(home, '.hermes'))

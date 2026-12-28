@@ -11,10 +11,14 @@ os.umask(0o077)
 logging.disable(logging.CRITICAL)
 sys.path.insert(0, sys.argv[1])
 cfg = json.loads(sys.stdin.buffer.readline())
+frame = cfg.pop("desktopFrame", None)
+disposable = cfg.pop("disposableObservation", False) or frame is not None
 effort = cfg.get("reasoningEffort")
 if effort is not None and (
-    cfg["provider"] != "openai" or cfg["apiMode"] != "codex_responses" or
-    cfg["endpoint"] != "https://api.openai.com/v1" or cfg["model"] != "gpt-6.3-astra" or
+    cfg["apiMode"] != "codex_responses" or not (
+        (cfg["provider"] == "openai" and cfg["endpoint"] == "https://api.openai.com/v1" and cfg["model"] == "gpt-6.3-astra") or
+        (cfg["provider"] == "openai-codex" and cfg["endpoint"].rstrip("/") == "https://chatgpt.com/backend-api/codex")
+    ) or
     effort not in ("low", "medium", "high", "xhigh", "max")
 ):
     raise RuntimeError("Unsupported reasoning configuration")
@@ -66,6 +70,50 @@ def failure_reason(detail):
 
 class ConversationAgent(AIAgent):
     failure = None
+    attached = False
+
+    def _observation_request(self, request):
+        # The ordinary ACP image pathway puts the image in history and can
+        # materialize files for text models. Attach to a fresh wire payload
+        # after Hermes middleware, never to its message objects or logs.
+        if frame is None:
+            return request
+        responses = self.api_mode == "codex_responses" and self.provider == "openai-codex"
+        chat = self.api_mode == "chat_completions" and self.provider == "custom"
+        if self.attached or not (responses or chat) or request.get("model") != cfg["model"]:
+            raise RuntimeError("Unsupported image route or repeat attempt")
+        field = "input" if responses else "messages"
+        items = request.get(field)
+        if not isinstance(items, list) or not items or items[-1].get("role") != "user":
+            raise RuntimeError("Missing observation request")
+        content = items[-1]["content"]
+        kind = "input_text" if responses else "text"
+        if isinstance(content, str):
+            content = [{"type": kind, "text": content}]
+        if not isinstance(content, list) or not content or any(p.get("type") != kind for p in content):
+            raise RuntimeError("Unexpected observation content")
+        url = "data:image/jpeg;base64," + frame
+        part = ({"type": "input_image", "image_url": url} if responses else
+                {"type": "image_url", "image_url": {"url": url}})
+        user = {**items[-1], "content": [*content, part]}
+        body = {**request, field: [*items[:-1], user]}
+        if responses:
+            body["store"] = False
+        self.attached = True
+        return body
+
+    def _interruptible_api_call(self, api_kwargs):
+        return super()._interruptible_api_call(self._observation_request(api_kwargs))
+
+    def _interruptible_streaming_api_call(self, api_kwargs, *, on_first_delta=None):
+        # The pinned Codex stream delegates to _interruptible_api_call.
+        if self.api_mode != "codex_responses":
+            api_kwargs = self._observation_request(api_kwargs)
+        return super()._interruptible_streaming_api_call(api_kwargs, on_first_delta=on_first_delta)
+
+    def _save_session_log(self, *args, **kwargs):
+        if not disposable:
+            return super()._save_session_log(*args, **kwargs)
 
     def _dump_api_request_debug(self, *args, **kwargs):
         # Provider failures may include raw prompts and credentials.
@@ -79,6 +127,8 @@ class ConversationAgent(AIAgent):
             result = super().run_conversation(*args, **kwargs)
             if result.get("error") or result.get("failed") or result.get("partial"):
                 raise RuntimeError(result.get("error") or result.get("final_response"))
+            if frame is not None and not self.attached:
+                raise RuntimeError("Observation was not sent")
             return scrub(result)
         except Exception as exc:
             # Stock ACP formats exceptions as assistant text, including raw
@@ -110,6 +160,8 @@ class WorkerSessions(SessionManager):
         return agent
 
     def _persist(self, state):
+        if disposable:
+            return
         db = self._get_db()
         # Upstream treats a failed history read as []. Never rewrite a
         # populated transcript with that fallback during session/load.

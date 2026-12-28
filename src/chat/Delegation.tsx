@@ -17,6 +17,7 @@ import { log, type Org, type Task } from '../model'
 import { close, edit, message, open, toast, useOrg, viewComputer } from '../store'
 import { Dialog, Avatar } from '../ui'
 import { live } from '../runtime/client'
+import { displayText } from '../runtime/presentation'
 import { LiveTaskControls } from './LiveTaskControls'
 import { stateLabel, taskState } from './liveTasks'
 import { progressLabel, syncStatus } from '../simulation'
@@ -42,7 +43,7 @@ export function Attachment({ org, id }: { org: Org; id: string }) {
 }
 
 export function taskProgress(org: Org, task: Task) {
-  if (live(org)) return stateLabel(taskState(task))
+  if (live(org)) return task.data?.signIn === true ? 'Waiting for sign-in' : stateLabel(taskState(task))
   const employee = org.employees.find((e) => e.id === task.employeeId)
   if (task.status !== 'Complete') {
     if (org.paused || employee?.paused) return 'Paused'
@@ -206,7 +207,7 @@ export function TaskDetail({ id }: { id: string }) {
             <h4>Recent activity</h4>
             {recent.map((evt) => (
               <p key={evt.id}>
-                {evt.title}
+                {connected ? displayText(evt.title, 'Activity recorded') : evt.title}
                 <small>{new Date(evt.at).toLocaleString()}</small>
               </p>
             ))}

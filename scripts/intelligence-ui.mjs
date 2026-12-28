@@ -323,6 +323,7 @@ try {
     expect(details?.specification).toBeTruthy()
     if (!website) expect(details.references).toContain(records.find((r) => r.kind === 'preference').id)
     expect(details.reviews?.length).toBeGreaterThan(0)
+    if (!(await btn('Task details').isVisible())) await p.locator('.work-foot summary').last().click()
     await btn('Task details').click()
     await p.getByText('Assignment details', { exact: true }).click()
     await expect(p.getByText('View specification', { exact: true })).toBeVisible()
