@@ -25,7 +25,7 @@ import {
 import type { Connection, ExecutionOrg, LiveJob, Review, Schedule } from './types'
 import type { BrowserProvider } from './browser'
 import { selectRuntime, validateRuntime, recentLocal, type RuntimeTaskInput } from './adapters'
-import { submissionIssues } from './submission'
+import { submissionIssues, delegatedLimits, delegatedIssues } from './submission'
 import { BudgetLedger, BudgetBlocked } from './budget'
 
 export const id = z.string().regex(/^[a-zA-Z0-9_.-]{1,128}$/)
@@ -960,7 +960,8 @@ export class Coordinator {
       const r = this.route()
       checkModel(o, j, r)
       validateRuntime(o, e, j, r)
-      this.lineage(o, j)
+      const lineage = this.lineage(o, j)
+      const limits = delegatedLimits(lineage.find((a) => a.source === 'owner')?.text || '')
       const knowledge = this.intelligence.material(o, e, j)
       if (j.knowledge && j.knowledge !== knowledge.fingerprint)
         throw Error('Knowledge changed between attempts. Submit a fresh request.')
@@ -1020,7 +1021,7 @@ export class Coordinator {
               conversationId:
                 isolated || j.desktop ? (j.knowledge ? 'knowledge:' : 'desktop:') + j.attemptId : j.conversationId,
               sessionId: session && !j.desktop ? String(session.handle) : undefined,
-              instructions: redact(plan.system),
+              instructions: redact(plan.system) + limits.prompt,
               prompt:
                 redact(j.text) +
                 context +
@@ -1029,7 +1030,8 @@ export class Coordinator {
                 plan.extra +
                 (j.work?.required?.length
                   ? '\nInclude each exact phrase in your answer: ' + redact(j.work.required.join(', '))
-                  : ''),
+                  : '') +
+                limits.prompt,
               signal,
               onText: (chunk) => {
                 if (!signal.aborted && !plan.assignment?.structuredReport)
@@ -1094,7 +1096,7 @@ export class Coordinator {
         }
       }
       if (!action && j.result) {
-        const issues = submissionIssues(j)
+        const issues = [...submissionIssues(j), ...delegatedIssues(limits, j.result)]
         if (issues.length) {
           j.needsReview = true
           j.result = 'Needs review · ' + issues.join(' ') + '\n\n' + j.result

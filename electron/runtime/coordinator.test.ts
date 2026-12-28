@@ -961,3 +961,32 @@ describe('owner constraints', () => {
     expect(job(input.id).needsReview).not.toBe(true)
   })
 })
+
+it('passes only bounded owner constraints down a genuine multi-level chain', async () => {
+  org.employees[2].managerId = 'analyst'
+  owner.sync([org])
+  run
+    .mockResolvedValueOnce(
+      response(JSON.stringify({ action: 'delegate', employee: '1', instructions: 'Ask your report' })),
+    )
+    .mockResolvedValueOnce(
+      response(JSON.stringify({ action: 'delegate', employee: '1', instructions: 'Prepare evidence' })),
+    )
+    .mockResolvedValueOnce(response('There are more than five words here.'))
+  owner.enqueue({
+    ...request(),
+    text: 'Internal example marker XYZ321. Delegate a review. Under 6 words. No URLs. Provided sources only.',
+  })
+  await advance()
+  await advance()
+  await advance()
+  expect(run).toHaveBeenCalledTimes(3)
+  for (const [turn] of run.mock.calls.slice(1)) {
+    expect(turn.prompt).toContain('at most 5 words')
+    expect(turn.prompt).not.toContain('XYZ321')
+    expect(turn.instructions).toContain('Omit links.')
+  }
+  const output = snapshot().jobs.find((j) => j.employeeId === 'editor')!
+  expect(output.needsReview).toBe(true)
+  expect(output.result).toContain('Owner limit exceeded')
+})
