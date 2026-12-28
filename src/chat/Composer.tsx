@@ -404,7 +404,7 @@ function ComposeBox({
         </div>
       )}
       <div
-        className="ro-composer"
+        className={'ro-composer' + (!record ? ' ro-compose-inline' : '')}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault()
@@ -427,7 +427,7 @@ function ComposeBox({
             </button>
           </div>
         )}
-        {(attached.length > 0 || loading) && (
+        {(attached.length > 0 || (loading && !connected)) && (
           <div className="ro-chips">
             {attached.map((id) => {
               const name =
@@ -513,9 +513,6 @@ function ComposeBox({
           <Voice cancel={() => setRecord(false)} attach={voiceNote} />
         ) : (
           <div className="ro-controls">
-            {connected && lead && members.length === 1 && !thread.relationId && (
-              <EmployeeModel key={org.id + ':' + lead.id} orgId={org.id} employeeId={lead.id} name={lead.name} />
-            )}
             {desktopAvailable && !privateLogin && (
               <>
                 <button
@@ -596,6 +593,9 @@ function ComposeBox({
                 </Popover.Content>
               </Popover.Portal>
             </Popover.Root>
+            {connected && lead && members.length === 1 && !thread.relationId && (
+              <EmployeeModel key={org.id + ':' + lead.id} orgId={org.id} employeeId={lead.id} name={lead.name} />
+            )}
             {desktopAvailable ? (
               <WorkStyle key={lead.id} org={org} person={lead} />
             ) : connected ? (

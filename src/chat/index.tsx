@@ -127,17 +127,16 @@ function ActiveChat({ org, thread }: { org: Org; thread: Conversation }) {
           aria-label={'View ' + lead.name + ' profile'}
           onClick={() => open('employee', lead.id)}
         >
-          <Avatar person={lead} size={36} />
+          <Avatar person={lead} size={30} />
         </button>
         <div className="grow">
           <ThreadDropdown org={org} thread={thread} />
-          <div className="ro-chat-subtitle">
-            <span className="truncate">
-              {members.length > 1 ? members.map((e) => e.name).join(', ') : lead.role}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span data-state={state}>{state}</span>
-          </div>
+          {(members.length > 1 || state !== 'Idle') && (
+            <div className="ro-chat-subtitle">
+              {members.length > 1 && <span className="truncate">{members.map((e) => e.name).join(', ')}</span>}
+              {state !== 'Idle' && <span data-state={state}>{state}</span>}
+            </div>
+          )}
         </div>
         <div className="ro-head-controls">
           <IconButton
@@ -150,9 +149,6 @@ function ActiveChat({ org, thread }: { org: Org; thread: Conversation }) {
           >
             <Monitor size={19} />
           </IconButton>
-          <IconButton label="Search conversation" onClick={() => (find ? changeSearch() : search())}>
-            <Search size={19} />
-          </IconButton>
           <Menu
             trigger={
               <button aria-label="Conversation options" title="Conversation options" className="ro-icon">
@@ -160,6 +156,7 @@ function ActiveChat({ org, thread }: { org: Org; thread: Conversation }) {
               </button>
             }
             items={[
+              { label: 'Search conversation', icon: Search, onSelect: () => (find ? changeSearch() : search()) },
               { label: 'Employee profile', icon: UserRound, onSelect: () => open('employee', lead.id) },
               { label: 'Conversation history', icon: History, onSelect: () => open('history') },
               {

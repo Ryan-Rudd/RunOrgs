@@ -264,11 +264,14 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
             </button>
           )}
           {!range.length && (
-            <div className="empty">
-              <p>
-                Start a conversation with {org.employees.find((e) => e.id === thread.members[0])?.name}
-                {thread.members.length > 1 ? ' and the team' : ''}.
-              </p>
+            <div className="ro-welcome">
+              {org.employees
+                .filter((e) => thread.members.includes(e.id))
+                .slice(0, 3)
+                .map((person) => (
+                  <Avatar key={person.id} person={person} size={46} />
+                ))}
+              <h2>{thread.members.length > 1 ? 'What should the team work on?' : 'What can I help with?'}</h2>
             </div>
           )}
           {range.map((m, i) => {
@@ -311,7 +314,9 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
               !org.employees.some((e) => thread.members.includes(e.id) && e.archived)
             return (
               <Fragment key={m.id}>
-                {firstOfDay && <div className="ro-date">{displayDay(m)}</div>}
+                {firstOfDay && (prev || sceneDate || time.toDateString() !== new Date().toDateString()) && (
+                  <div className="ro-date">{displayDay(m)}</div>
+                )}
                 <article
                   className={classes}
                   data-message={m.id}
@@ -339,12 +344,15 @@ function MessageList({ org, thread, reply, compose, target, latest }: TimelinePr
                       <ChevronRight />
                     </button>
                   )}
-                  {!owner && !m.action && sender && (
-                    <strong className="work-speaker">
-                      <Avatar person={sender} size={30} />
-                      {sender.name}
-                    </strong>
-                  )}
+                  {!owner &&
+                    !m.action &&
+                    sender &&
+                    (thread.members.length > 1 || sender.id !== thread.members[0]) && (
+                      <strong className="work-speaker">
+                        <Avatar person={sender} size={30} />
+                        {sender.name}
+                      </strong>
+                    )}
                   {attachedReply && (
                     <button className="ro-quote" onClick={() => jump(attachedReply.id)}>
                       <Reply />

@@ -78,7 +78,7 @@
   font-variant-numeric: tabular-nums;
 }
 .work-head[aria-expanded='true'] > svg,
-.work-foot details[open] summary svg:last-child {
+.work-foot details[open] > summary svg:last-child {
   transform: rotate(90deg);
 }
 .work-head svg,
@@ -364,4 +364,21 @@
   flex: none;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+.ro-chat .work {
+  margin: 7px 0 0;
+  gap: 8px;
+}
+.ro-chat .work-foot > details > summary {
+  width: fit-content;
+  color: var(--subtle);
+}
+.ro-chat .work-foot > details > summary:hover {
+  color: var(--text);
+}
+.ro-chat .work-foot details details li {
+  display: flex;
+  gap: 8px;
+  padding: 4px;
 }

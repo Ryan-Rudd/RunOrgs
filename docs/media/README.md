@@ -10,6 +10,10 @@ With the [local Ollama example](../execution-report.md#run-it-locally) running o
 
 The script uses two temporary profiles. The first points at a missing checkout to show the [installation prompt](setup/install.png). The second captures the [business form](setup/business.png), [additional options](setup/options.png), [founder plan](setup/plan.png), [employee model picker](setup/model.png) and [chat bar](setup/chat.png). It checks the local catalog and leaves the message unsent.
 
+## Chat screenshots
+
+The current model picker, unsent draft, work style and [new conversation](chat-start.png) show James in a temporary Fieldwork Press workspace. The [reply](chat-reply.png) and [expanded Activity](chat-activity.png) come from the same packaged Hermes run as the private sign-in and handback screenshots. To repeat that workflow, follow the [computer guide](../computers.md#sign-in-and-return-control) with `--resume-example --close-panel --capture-example`. The four `simple-*.png` layout examples use a browser preview and fictional messages.
+
 ## Capture the Business workspace
 
 After building the desktop, run `node scripts/desktop-business.mjs` to create Cove Desk in a temporary profile. The walkthrough covers the [interview](business/interview.png), [founder plan](business/founder.png), [projects](business/projects.png), [apps](business/apps.png), [automation](business/automation.png), [board](business/board.png) and [records](business/ask.png). The [finance overview](business/finance.png) opens a read-only example for [profit analysis](business/diagnosis.png) and [scenarios](business/scenarios.png).

@@ -1001,7 +1001,7 @@
 
 .ro-controls button.ro-employee-model {
   width: auto;
-  max-width: clamp(98px, 15vw, 185px);
+  max-width: clamp(110px, 36cqi, 185px);
   min-width: 64px;
   flex-shrink: 1;
   font-size: 13px;
@@ -1156,4 +1156,107 @@
 }
 .model-pop .mp-model-link svg {
   flex: none;
+}
+
+/* Keep the conversation readable alongside an open employee computer. */
+.ro-chat .ro-conversation-head {
+  height: 58px;
+  gap: 10px;
+  border-bottom: 0;
+}
+.ro-chat .ro-history-toggle {
+  font-size: 1.12rem;
+}
+.ro-chat .ro-messages {
+  max-width: 720px;
+}
+.ro-chat .ro-message.ro-out {
+  padding: 9px 15px;
+  border-radius: 19px;
+}
+.ro-chat .ro-message + .ro-message {
+  margin-top: 23px;
+}
+.ro-chat .ro-date {
+  justify-content: center;
+}
+.ro-chat .ro-date::before,
+.ro-chat .ro-date::after {
+  display: none;
+}
+.ro-messages:has(.ro-welcome) {
+  min-height: 100%;
+  justify-content: center;
+}
+.ro-welcome {
+  text-align: center;
+}
+.ro-welcome > * + :not(h2) {
+  margin-left: -8px;
+}
+.ro-welcome h2 {
+  margin: 16px 0 0;
+  font-size: clamp(20px, 4cqi, 27px);
+  letter-spacing: -0.035em;
+  font-weight: 550;
+}
+.ro-chat .ro-composer-wrap {
+  max-width: 740px;
+}
+.ro-chat .ro-compose-inline {
+  min-height: 0;
+  padding: 9px;
+  gap: 5px;
+  border-radius: 23px;
+}
+.ro-chat .ro-compose-inline .ro-entry:not([type]) {
+  min-width: 0;
+  padding: 5px 8px;
+  line-height: 22px;
+  max-height: 20vh;
+}
+.ro-controls button.ro-autonomy {
+  font-size: 12px;
+}
+.ro-controls .ro-autonomy svg.lucide:last-child {
+  display: none;
+}
+.ro-controls .ro-employee-model {
+  margin-left: auto;
+}
+.ro-controls:has(.ro-employee-model) > .grow {
+  display: none;
+}
+@container conversation (min-width: 640px) {
+  .ro-chat .ro-compose-inline {
+    flex-flow: row wrap;
+    align-items: flex-end;
+    border-radius: 26px;
+    gap: 3px;
+  }
+  .ro-compose-inline > :is(.ro-reply, .ro-chips) {
+    flex-basis: 100%;
+    order: -2;
+  }
+  .ro-compose-inline > .ro-entry {
+    flex: 1 1 120px;
+  }
+  .ro-compose-inline .ro-controls {
+    display: contents;
+  }
+  .ro-compose-inline .ro-controls > .grow {
+    display: none;
+  }
+  .ro-compose-inline
+    .ro-controls
+    > button:is(
+      [aria-label='Mention'],
+      [aria-label='Attach or reference'],
+      [aria-label='Reference a computer file']
+    ) {
+    order: -1;
+  }
+  .ro-compose-inline .ro-controls button.ro-employee-model {
+    max-width: 155px;
+  }
 }

@@ -154,8 +154,11 @@ it('watches the current task and shows only its confirmed steps without exposing
     }),
   )
   expect(screen.getByText('Scrolling through the results')).toBeDefined()
-  expect(screen.getByText(/2 steps/)).toBeDefined()
+  const activity = screen.getByText('Activity')
+  expect(activity.closest('details')?.open).toBe(false)
+  fireEvent.click(activity)
   fireEvent.click(screen.getByText(/3 computer actions/))
+  expect(screen.getByText(/2 steps/)).toBeDefined()
   expect(screen.getByText('Clicked search')).toBeDefined()
   expect(screen.getByRole('log').textContent).not.toMatch(/SECRET|INTERNAL_PAYLOAD|[{}]/)
   fireEvent.click(screen.getByRole('button', { name: 'Watch computer' }))

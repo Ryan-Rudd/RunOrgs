@@ -3,7 +3,6 @@ import { useState } from 'react'
 import {
   Check,
   ChevronRight,
-  Clock3,
   Globe,
   Mail,
   Monitor,
@@ -205,7 +204,6 @@ export function Work({ org, root }: { org: Org; root: Task }) {
   const finished = tasks.every(complete)
   const interrupted = children.some((t) => canRetry(taskState(t)) || taskState(t) === 'needs_review')
   const visible = expanded?.finished === finished ? expanded.value : !finished
-  const lead = org.employees.find((e) => e.id === root.employeeId)
   const team = new Set(children.map((t) => t.employeeId)).size
   const done = children.filter(complete).length
   const results = finished
@@ -239,8 +237,6 @@ export function Work({ org, root }: { org: Org; root: Task }) {
         !root.data?.computerStage &&
         (state === 'queued' || !reviews.some((a) => a.status === 'Approved')) && (
           <div className="work-line work-now" role="status">
-            {lead && <Avatar person={lead} size={30} />}
-            <strong>{lead?.name}</strong>
             <span>{state === 'running' && !reviews.length ? 'Thinking' : label(org, root)}</span>
             {!root.data?.queueReason && <i />}
           </div>
@@ -306,7 +302,7 @@ export function Work({ org, root }: { org: Org; root: Task }) {
         </section>
       )}
       {tasks.map((t) => (
-        <TaskOutcome key={t.id} org={org} task={t} child={t !== root} expanded={!finished || visible} />
+        <TaskOutcome key={t.id} org={org} task={t} child={t !== root} />
       ))}
       {reviews
         .filter((a) => a.status === 'Pending')
@@ -314,19 +310,26 @@ export function Work({ org, root }: { org: Org; root: Task }) {
           <Request key={a.id} org={org} approval={a} />
         ))}
       <div className="work-foot">
-        {finished && <SaveRoutine org={org} task={root} />}
-        {sources > 0 && (
-          <span className="work-subtle">
-            {sources} {sources === 1 ? 'source' : 'sources'}
-          </span>
-        )}
-        {events.length > 0 && (
-          <details>
-            <summary>
-              <Clock3 size={13} /> {finished ? 'Completed' : 'Activity'}
-              {finished && elapsed > 0 && root.at ? ' in ' + elapsed + 's' : ''} · {events.length}{' '}
-              {events.length === 1 ? 'event' : 'events'} <ChevronRight size={13} />
-            </summary>
+        <details>
+          <summary>
+            Activity <ChevronRight size={13} />
+          </summary>
+          <div className="work-actions">
+            {finished && elapsed > 0 && root.at && <span>Completed in {elapsed}s</span>}
+            {sources > 0 && (
+              <span>
+                {sources} {sources === 1 ? 'source' : 'sources'}
+              </span>
+            )}
+            <button className="work-subtle" onClick={() => open('task', root.id)}>
+              Task details <ChevronRight size={13} />
+            </button>
+            {finished && <SaveRoutine org={org} task={root} />}
+          </div>
+          {tasks.map((task) => (
+            <ComputerHistory key={task.id} org={org} task={task} delegated={task !== root} />
+          ))}
+          {events.length > 0 && (
             <ol>
               {events.map((e) => (
                 <li key={e.id}>
@@ -339,18 +342,50 @@ export function Work({ org, root }: { org: Org; root: Task }) {
                 </li>
               ))}
             </ol>
-            <button className="work-subtle" onClick={() => open('task', root.id)}>
-              Task details <ChevronRight size={13} />
-            </button>
-          </details>
-        )}
-        {!events.length && (
-          <button className="work-subtle" onClick={() => open('task', root.id)}>
-            Task details <ChevronRight size={13} />
-          </button>
-        )}
+          )}
+        </details>
       </div>
     </div>
+  )
+}
+
+function ComputerHistory({ org, task, delegated }: { org: Org; task: Task; delegated: boolean }) {
+  const actions = org.events
+    .filter((e) => e.type === 'Computer' && e.targetId === task.id && e.employeeId === task.employeeId)
+    .reverse()
+  if (!actions.length) return null
+  const person = org.employees.find((e) => e.id === task.employeeId && !e.archived)
+  const steps = Number(task.data?.computerSteps)
+  return (
+    <details>
+      <summary>
+        <MousePointer2 size={14} /> {delegated && person && person.name + ' · '}
+        {actions.length} computer {actions.length === 1 ? 'action' : 'actions'} <ChevronRight size={13} />
+      </summary>
+      <small>
+        {steps > 0 && (
+          <span>
+            {steps} {steps === 1 ? 'step' : 'steps'} ·{' '}
+          </span>
+        )}
+        First action in {Math.max(0, Math.round((actions[0].at - (task.at ?? actions[0].at)) / 1000))}s ·{' '}
+        {org.approvals.filter((a) => a.taskId === task.id).length} review requests
+      </small>
+      <ol>
+        {actions.map((e) => (
+          <li key={e.id}>
+            <time>
+              {new Date(e.at).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              })}
+            </time>
+            <span>{displayText(e.title, 'Computer activity')}</span>
+          </li>
+        ))}
+      </ol>
+    </details>
   )
 }
 
@@ -371,13 +406,9 @@ export function ComputerProgress({
   const stage = task.data?.computerStage
   const phase = taskState(task)
   const signIn = task.data?.signIn === true && phase === 'waiting'
-  const actions = org.events
-    .filter((e) => e.type === 'Computer' && e.targetId === task.id && e.employeeId === task.employeeId)
-    .reverse()
   const active = !!stage && (busy(phase) || phase === 'waiting')
-  if (!active && (!actions.length || !details) && !signIn && !output) return null
+  if (!active && !details && !signIn && !output) return null
   const person = org.employees.find((e) => e.id === task.employeeId && !e.archived)
-  const steps = Number(task.data?.computerSteps)
   const canWatch =
     person &&
     person.permissions?.computer !== false &&
@@ -400,15 +431,9 @@ export function ComputerProgress({
     <section className="work-computer" aria-label={'Computer activity for ' + (person?.name || 'former employee')}>
       {(active || signIn) && (
         <div className="work-line work-now" role="status">
-          {person && <Avatar person={person} size={30} />}
+          {delegated && person && <Avatar person={person} size={30} />}
           <div className="work-current">
-            <strong>{person?.name || 'Former employee'}</strong>
-            {steps > 0 && (
-              <small>
-                {' '}
-                · {steps} {steps === 1 ? 'step' : 'steps'}
-              </small>
-            )}
+            {delegated && <strong>{person?.name || 'Former employee'}</strong>}
             <div>
               {busy(phase) && !task.data?.queueReason && <i />}
               {progress}
@@ -438,11 +463,7 @@ export function ComputerProgress({
           automatically.
         </small>
       )}
-      {signIn && (
-        <small>
-          Sign in on the employee desktop, then return control to continue. Keep passwords and codes out of chat.
-        </small>
-      )}
+      {signIn && <small>Sign in privately, then close the computer panel to continue.</small>}
       {output && canWatch && person.permissions?.files !== false && (
         <div className="work-actions">
           {[sheet, output].filter(Boolean).map((path) => (
@@ -455,43 +476,18 @@ export function ComputerProgress({
           )}
         </div>
       )}
-      {details && actions.length > 0 && (
-        <details>
-          <summary>
-            <MousePointer2 size={14} /> {delegated && person && person.name + ' · '}
-            {actions.length} computer {actions.length === 1 ? 'action' : 'actions'} <ChevronRight size={13} />
-          </summary>
-          <small>
-            First action in {Math.max(0, Math.round((actions[0].at - (task.at ?? actions[0].at)) / 1000))}s ·{' '}
-            {org.approvals.filter((a) => a.taskId === task.id).length} review requests
-          </small>
-          <ol>
-            {actions.map((e) => (
-              <li key={e.id}>
-                <time>
-                  {new Date(e.at).toLocaleTimeString([], {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    second: '2-digit',
-                  })}
-                </time>
-                <span>{displayText(e.title, 'Computer activity')}</span>
-              </li>
-            ))}
-          </ol>
-        </details>
-      )}
+      {details && <ComputerHistory org={org} task={task} delegated={delegated} />}
     </section>
   )
 }
 
-function TaskOutcome({ org, task, child, expanded }: { org: Org; task: Task; child: boolean; expanded: boolean }) {
+function TaskOutcome({ org, task, child }: { org: Org; task: Task; child: boolean }) {
   const name = org.employees.find((e) => e.id === task.employeeId)?.name
   const phase = taskState(task)
   const issue = String(task.data?.error || '')
   return (
     <>
-      <ComputerProgress org={org} task={task} delegated={child} details={!child || expanded} />
+      <ComputerProgress org={org} task={task} delegated={child} details={false} />
       {child &&
         task.files?.map((id) => {
           const f = org.files.find((f) => f.id === id)

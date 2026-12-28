@@ -55,6 +55,35 @@ RunOrgs checks for Hermes in the background. If it needs setup, choose **Downloa
 
 </details>
 
+### Chat with an employee
+
+Pick someone under **People** and type an assignment. The message box grows as you write. In a one-to-one chat, the employee’s name and avatar stay in the header. Group replies still identify each speaker.
+
+[![A direct conversation with James Foster and the compact message box](docs/media/simple-chat.png)](docs/media/simple-chat.png)
+
+- **Watch the work** with the monitor button in the header. Sign-in requests, approvals and files appear in the conversation.
+- **Check a result** by opening **Activity** under the reply. Expand the computer actions or open **Task details** to see what happened.
+- **Find a message** under **… → Search conversation**.
+
+| Reply from a Hermes employee | The same reply with Activity open |
+| --- | --- |
+| [![James reports the title of the Example Domain page](docs/media/chat-reply.png)](docs/media/chat-reply.png) | [![Activity shows the task timeline and computer actions](docs/media/chat-activity.png)](docs/media/chat-activity.png) |
+
+<details>
+<summary>See a new chat, a narrow window and a longer draft</summary>
+
+| Full workspace | New conversation |
+| --- | --- |
+| [![Fieldwork Press with James selected](docs/media/chat-start.png)](docs/media/chat-start.png) | [![Empty chat with James](docs/media/simple-empty.png)](docs/media/simple-empty.png) |
+
+| Narrow chat | Expanded message box |
+| --- | --- |
+| [![Message controls below the draft in a narrow window](docs/media/simple-narrow.png)](docs/media/simple-narrow.png) | [![A multiline draft with the send button still visible](docs/media/simple-long.png)](docs/media/simple-long.png) |
+
+The city meeting conversation uses sample messages. The Example Domain screenshots show a live desktop run with a local model.
+
+</details>
+
 ### Pick a model in chat
 
 Open an employee’s chat and click **Choose model** beside the message box. The picker groups available models by connection. If nothing is connected yet, choose an account to get started. You never need to type a model ID. Click **Verify and use model** to save it for that employee.
@@ -65,7 +94,7 @@ Open an employee’s chat and click **Choose model** beside the message box. The
 
 | Select a model for one employee | Check the model before sending |
 | --- | --- |
-| [![Employee model picker with a local Ollama catalog](docs/media/setup/model.png)](docs/media/setup/model.png) | [![Eleanor’s chat bar showing the selected Qwen model and an unsent request](docs/media/setup/chat.png)](docs/media/setup/chat.png) |
+| [![Employee model picker with a local Ollama catalog](docs/media/setup/model.png)](docs/media/setup/model.png) | [![James’s chat bar showing the selected Qwen model and an unsent request](docs/media/setup/chat.png)](docs/media/setup/chat.png) |
 
 To set a default for the team, open [**Organization settings → Provider and model → Change**](docs/implementation/runtime/company-model.png). [Learn how model selection and key storage work](docs/authentication.md#choose-a-model-for-one-employee).
 
@@ -97,7 +126,7 @@ Open the result directly from chat. RunOrgs checks the saved document by reopeni
 | [![Work style menu in James’s chat](docs/media/independent-style.png)](docs/media/independent-style.png) | [![Verified Writer document opened from chat](docs/media/independent-document.png)](docs/media/independent-document.png) |
 
 - **For the team**, set the company default under **Computer approvals**. To use two computers, name the employees and their separate assignments in a message to their manager. Each employee gets a separate task. If one has to wait, chat explains why.
-- **For repeat work**, choose **Save as routine** after an eligible success. Check the procedure in **Business → Automation**, test it and approve the schedule. Set a time zone, a run limit and a budget in model turns. Pause the routine to prevent future launches.
+- **For repeat work**, choose **Activity → Save as routine** after an eligible success. Check the procedure in **Business → Automation**, test it and approve the schedule. Set a time zone, a run limit and a budget in model turns. Pause the routine to prevent future launches.
 - **For access**, choose **Supervised** to review public browsing and new drafts. **Independent** leaves required reviews and blocked operations in place. Existing workspaces keep their settings until you change them.
 
 [![Two employees reporting independently verified results from separate computers](docs/media/independent-team.png)](docs/media/independent-team.png)
