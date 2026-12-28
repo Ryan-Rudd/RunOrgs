@@ -257,3 +257,20 @@ it('never treats a requested network as authorization and applies revocation to 
   manager.sync([org])
   expect(setNetwork).toHaveBeenLastCalledWith([expect.objectContaining({ mode: 'offline' })])
 })
+
+it('joins a simultaneous first wake without treating an active provision as a crash', async () => {
+  let finish!: () => void
+  devices[0].provision.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finish = resolve
+    }),
+  )
+  await request({ op: 'wake' })
+  await tick()
+  expect((await request({ op: 'wake' })).status.state).toBe('Provisioning')
+  finish()
+  await tick()
+  expect((await status()).running).toBe(true)
+  expect(devices[0].provision).toHaveBeenCalledTimes(1)
+  expect(devices[0].start).toHaveBeenCalledTimes(1)
+})

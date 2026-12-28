@@ -500,7 +500,11 @@ export class Coordinator {
           : '')
       )
     }
-    if (j.desktop?.stage === 'research') return untrusted(this.approvedSource(j))
+    if (j.desktop?.stage === 'research')
+      return (
+        untrusted(this.approvedSource(j)) +
+        'For citations or source columns use the full address from the url field exactly. Use the source text for findings and quotations. Keep the address and findings distinct.'
+      )
     if (j.desktop?.interrupted)
       return '\nThe owner took control during planning. The old proposal was discarded. Reassess the assignment before requesting any action. Do not assume what the owner changed. RunOrgs will recheck the application inventory and ask the owner to confirm further changes.'
     return ''

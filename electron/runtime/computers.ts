@@ -1053,6 +1053,11 @@ export class Computers implements DesktopOperations {
     const s = m.saved
     const result = (extra: Partial<ComputerResult> = {}): ComputerResult => ({ ...extra, status: this.status(m) })
     this.expire(m)
+    // A concurrent wake joins a live provision. An orphaned journal still requires recovery.
+    if (q.op === 'wake' && m.busy && m.reserved && m.state === 'Provisioning') {
+      this.valid(m)
+      return result()
+    }
     if (
       !['status', 'fleet', 'stop', 'forceStop', 'repair', 'network'].includes(q.op) &&
       new ComputerJournal(this.ledger, m.key).pending()
