@@ -432,3 +432,45 @@ it('reads the current approval index atomically inside a job and skips malformed
   ledger.db.prepare("UPDATE intelligence_memory SET data='{}' WHERE id=?").run(row.id)
   expect(get().context).toBe('')
 })
+
+it('matches related concepts and inflections only inside the current approved audience', () => {
+  const { get, save, approve, revoke, anna, ben, ledger } = setup()
+  const a = approve(
+    save({
+      ...layout,
+      category: 'customers',
+      title: 'Lost renewals',
+      text: 'Churn was concentrated among invoice payers.',
+      scope: 'employee',
+      target: anna.id,
+    }),
+  )
+  expect(get('Examine cancellations').references).toEqual([a.id])
+  expect(get('Examine cancellations', ben).references).toEqual([])
+  const b = approve(
+    save({
+      ...layout,
+      category: 'operations',
+      title: 'Field repair',
+      text: 'Technicians inspected pumps with a portable gauge.',
+    }),
+  )
+  if (ledger.db.prepare("SELECT sqlite_compileoption_used('ENABLE_FTS5') enabled").get()?.enabled) {
+    expect(get('Inspecting').references).toEqual([b.id])
+    expect(get('Inspecting " OR * NEAR (').references).toEqual([b.id])
+  }
+  revoke(b)
+  expect(get('Inspecting').references).toEqual([])
+  revoke(a)
+  expect(get('Examine cancellations').references).toEqual([])
+})
+it('updates older memory indexes without retaining revoked text or losing history', () => {
+  const { org, ledger, save, approve, anna } = setup()
+  const row = approve(save({ ...layout, text: 'Audit cancellation before adjusting retention.' }))
+  ledger.db.exec('DELETE FROM intelligence_memory_index; UPDATE intelligence_memory_schema SET version=1')
+  const reopened = new IntelligenceMemory(ledger.db)
+  expect(reopened.retrieve(org, anna, 'Churn').references).toEqual([row.id])
+  expect(reopened.request(org, { action: 'history', id: row.id }).history).toHaveLength(2)
+  reopened.request(org, { action: 'delete', id: row.id, expectedVersion: row.version })
+  expect(reopened.retrieve(org, anna, 'Churn').references).toEqual([])
+})

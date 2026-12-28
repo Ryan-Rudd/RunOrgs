@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { IntelligenceResult, MemoryInput, MemoryRecord } from '../../src/intelligence-types'
 import type { Employee } from '../../src/model'
 import type { ExecutionOrg, LiveJob } from '../runtime/types'
+import { MemorySearch } from './search'
 import { browserUrl } from '../runtime/browserReader'
 import {
   activeEmployee,
@@ -61,14 +62,28 @@ function live(org: ExecutionOrg) {
 }
 
 export class IntelligenceMemory {
+  private readonly search: MemorySearch
   constructor(private readonly db: DatabaseSync) {
-    this.atomic(() => {
+    this.search = this.atomic(() => {
       const exists = db
         .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='intelligence_memory_schema'")
         .get()
       if (!exists) db.exec(migration)
-      if (db.prepare('SELECT version FROM intelligence_memory_schema WHERE singleton=1').get()?.version !== 1)
+      const version = db.prepare('SELECT version FROM intelligence_memory_schema WHERE singleton=1').get()?.version
+      if (version !== 1 && version !== 2)
         throw Error('Unsupported intelligence memory schema. Update the execution service.')
+      if (version === 1) {
+        db.exec('DELETE FROM intelligence_memory_index')
+        const add = db.prepare('INSERT INTO intelligence_memory_index VALUES(?,?,?)')
+        for (const item of db
+          .prepare("SELECT org,id,version,data FROM intelligence_memory WHERE state='approved'")
+          .all()) {
+          const row = decode(item)
+          if (row) for (const term of indexTerms(row)) add.run(item.org, term, row.id)
+        }
+        db.exec('UPDATE intelligence_memory_schema SET version=2 WHERE singleton=1')
+      }
+      return new MemorySearch(db)
     })
   }
   private atomic<T>(work: () => T): T {
@@ -141,6 +156,7 @@ export class IntelligenceMemory {
       .prepare('INSERT INTO intelligence_memory_history VALUES(?,?,?,?,?)')
       .run(org, row.id, row.version, operation, body)
     this.db.prepare('DELETE FROM intelligence_memory_index WHERE org=? AND id=?').run(org, row.id)
+    this.search.set(org, row.id, row.status === 'approved' ? row : undefined)
     if (row.status === 'approved') {
       const index = this.db.prepare('INSERT INTO intelligence_memory_index VALUES(?,?,?)')
       for (const term of indexTerms(row)) index.run(org, term, row.id)
@@ -191,6 +207,7 @@ export class IntelligenceMemory {
               'save',
             )
           } else if (q.action === 'delete') {
+            this.search.set(org.id, id)
             this.db.prepare('DELETE FROM intelligence_memory WHERE org=? AND id=?').run(org.id, id)
           } else if (q.action === 'rollback') {
             const prior = this.load(org.id, id, q.version)
@@ -236,6 +253,16 @@ export class IntelligenceMemory {
         )
         .all(org.id, ...keys, now, current.id, current.department ?? null, conversationId ?? null)
     const matches = search(query)
+    const fullText = this.search.find(org.id, query)
+    if (fullText.size) {
+      const known = new Set(matches.map((r) => r.id))
+      const found = this.db
+        .prepare(
+          "SELECT id,version,data FROM intelligence_memory WHERE org=? AND state='approved' AND (expires IS NULL OR expires>?) AND id IN (SELECT value FROM json_each(?))",
+        )
+        .all(org.id, now, JSON.stringify([...fullText.keys()]))
+      for (const item of found) if (!known.has(item.id)) matches.push(item)
+    }
     // A question may name a single source or number. Check competing accounts
     // of its subject even when they use none of the exact query terms.
     const ids = new Set(matches.map((match) => match.id))
@@ -262,7 +289,7 @@ export class IntelligenceMemory {
       }
       return [row]
     })
-    return rank(org, current, visible, new Set(query))
+    return rank(org, current, visible, new Set(query), fullText, now)
   }
 
   private canLearn(org: ExecutionOrg, employee: Employee, job: LiveJob) {
@@ -326,7 +353,7 @@ export class IntelligenceMemory {
         text,
       ) && /\b(?:decided|choose|proceed|continue|go ahead|still|but (?:i|we))\b/i.test(text)
     const preference =
-      /\b(?:i|we) (?:prefer|dislike|don't like|don’t like|do not like|would rather|always want|never want)\b|\b(?:stop (?:using|adding|including|doing)|from now on|please avoid|never use|always use)\b/i.test(
+      /\b(?:i|we) (?:prefer|dislike|hate|don't like|don’t like|do not like|would rather|always want|never want)\b|\b(?:stop (?:using|adding|including|doing)|from now on|please avoid|never use|always use)\b/i.test(
         text,
       )
     const correction = /^(?:please )?(?:correct|change) (.{1,450}?) to (.{1,450}?) because (.{1,500})$/i.exec(text)

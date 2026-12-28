@@ -1,3 +1,4 @@
+import { conceptKeys, indexedBody } from './search'
 import type { MemoryInput, MemoryRecord, MemoryScope } from '../../src/intelligence-types'
 import type { Employee } from '../../src/model'
 import { excerptLimit } from '../../src/resources/knowledgeGrant'
@@ -39,7 +40,7 @@ function tokens(text: string) {
 }
 export function terms(text: string, limit = 64) {
   const sample = text.slice(0, 12000)
-  return [...topics(sample).map((d) => '@' + d), ...tokens(sample)].slice(0, limit)
+  return [...topics(sample).map((d) => '@' + d), ...conceptKeys(sample), ...tokens(sample)].slice(0, limit)
 }
 export function indexTerms(r: MemoryInput) {
   const main = [
@@ -48,8 +49,7 @@ export function indexTerms(r: MemoryInput) {
     ...(r.skill?.applicability ?? []),
     r.experiment?.metric,
     r.experiment?.objective,
-    r.text,
-    r.evidence?.summary,
+    indexedBody(r),
   ].join(' ')
   const result = new Set(terms(main, 160))
   result.add(topic(r))
@@ -125,8 +125,8 @@ export function permitted(row: MemoryRecord, employee: Employee, conversationId?
   return true
 }
 
-function score(row: MemoryRecord, query: Set<string>, role: Set<string>) {
-  let points = 0
+function score(row: MemoryRecord, query: Set<string>, role: Set<string>, fullText: number, now: number) {
+  let points = fullText
   const hints = indexTerms(row)
   const title = tokens(row.title)
   for (const word of query) {
@@ -134,6 +134,10 @@ function score(row: MemoryRecord, query: Set<string>, role: Set<string>) {
   }
   if (!points) return 0
   if ([...role].some((w) => hints.has(w))) points++
+  if (row.kind === 'fact' && row.author === 'owner') points += 2
+  if (row.evidence?.strength === 'strong') points += 2
+  if (row.verifiedAt && now - row.verifiedAt <= 90 * 86400000) points += 1
+  if (row.experimentOutcome && row.experimentOutcome !== 'planned') points += 2
   if (row.kind === 'decision' || row.kind === 'correction') points += 4
   if (row.kind === 'preference' || row.kind === 'skill') points += 2
   if (row.scope !== 'company') points += row.scope === 'conversation' ? 3 : 1
@@ -177,6 +181,10 @@ function reference(r: MemoryRecord) {
     },
     experiment: plan && {
       metric: plan.metric,
+      channel: plan.channel,
+      offer: clip(plan.offer),
+      budget: plan.budget,
+      periodDays: plan.durationDays,
       method: clip(plan.method),
       segment: plan.segment,
       baseline: plan.baseline,
@@ -190,6 +198,7 @@ function reference(r: MemoryRecord) {
     },
     correction: r.correction && {
       corrected: clip(r.correction.corrected),
+      inputs: clip(r.correction.inputs),
       reason: clip(r.correction.reason),
       validation: clip(r.correction.validation),
     },
@@ -202,11 +211,13 @@ export function rank(
   employee: Employee,
   rows: MemoryRecord[],
   query: Set<string>,
+  fullText = new Map<string, number>(),
+  now = Date.now(),
 ): MemoryContext {
   markConflicts(org, rows)
   const role = new Set(terms(employee.role + ' ' + (employee.department ?? '')))
   const ranked = rows
-    .map((r) => ({ r, score: score(r, query, role) }))
+    .map((r) => ({ r, score: score(r, query, role, fullText.get(r.id) ?? 0, now) }))
     .filter((x) => x.score > 0 || x.r.conflicts.length > 0)
     .sort((a, b) => b.score - a.score || b.r.updated - a.r.updated)
   const limit = excerptLimit(org.settings)
