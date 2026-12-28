@@ -30,6 +30,24 @@ const note = (...excerpts: string[]) =>
   '\nEnd of context.'
 
 describe('Website discovery', () => {
+  it('rejects invented seasonal positioning and service promises while retaining a stated seasonal offer', () => {
+    const draft = JSON.stringify({
+      ...story,
+      headline: 'How are you preparing for winter?',
+      introduction: 'We help assess and repair your structure before it fails.',
+    })
+    const review = reviewCopy(approved, draft)
+    expect(JSON.stringify(review.copy)).not.toMatch(/winter|before it fails/i)
+    expect(review.revisions).toHaveLength(2)
+    const stated = reviewCopy({ ...approved, services: ['Winter maintenance'] }, draft)
+    expect(stated.copy.headline).toContain('winter')
+    expect(stated.copy.introduction).not.toContain('repair')
+    const borrowed = reviewCopy(
+      { ...approved, references: [{ url: 'https://example.com/', summary: 'Winter services' }] },
+      draft,
+    )
+    expect(borrowed.copy.headline).not.toContain('winter')
+  })
   it('keeps authority and conflicting records visible', () => {
     const inferred = deriveBrief(request, company, '')
     expect(inferred.services).toEqual(['Roofing'])

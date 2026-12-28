@@ -12,6 +12,20 @@ const endpoint = process.env.RUNORGS_TEST_OLLAMA
 assert(checkout && endpoint, 'Set RUNORGS_TEST_HERMES and RUNORGS_TEST_OLLAMA to opt in.')
 assert.match(endpoint, /^http:\/\/127\.0\.0\.1:\d{1,5}\/?$/)
 const model = process.env.RUNORGS_TEST_MODEL || 'qwen3:4b-instruct'
+const commercial = process.argv.includes('--commercial')
+const commercialSources = [
+  {
+    url: 'https://bakerroofing.com/commercial-roofing-company/',
+    summary:
+      'Baker Roofing separates commercial maintenance requests from estimates and groups services by building use and roof system. Consider asking about the property before asking for contact information.',
+  },
+  {
+    url: 'https://www.centimark.com/',
+    summary:
+      'CentiMark separates urgent help from project intake and describes disruption to operations. Ask about access constraints and timing. Do not assume an emergency service or other offer.',
+  },
+  sources.B[2],
+]
 const qa = resolve('qa/intelligence')
 await mkdir(qa, { recursive: true })
 const root = await mkdtemp(join(qa, 'proof-'))
@@ -24,6 +38,7 @@ await build({
       "export { BrowserManager } from './electron/runtime/browser'",
       "export { runHermes } from './electron/runtime/hermes'",
       "export { discover } from './electron/runtime/discovery'",
+      "export { localDigest } from './electron/runtime/adapters'",
     ].join('\n'),
     resolveDir: process.cwd(),
     loader: 'ts',
@@ -34,7 +49,12 @@ await build({
   target: 'node24',
   outfile,
 })
-const { Coordinator, BrowserManager, runHermes, discover } = createRequire(import.meta.url)(outfile)
+const { Coordinator, BrowserManager, runHermes, discover, localDigest } = createRequire(import.meta.url)(outfile)
+if (commercial)
+  assert(
+    await localDigest({ provider: 'Ollama', model, endpoint }, new AbortController().signal),
+    'Expected local model weights.',
+  )
 const probe = await discover(root, resolve(checkout))
 assert.equal(probe.ready, true, probe.detail)
 const route = () => ({ checkout: probe.checkout, model, endpoint, provider: 'Ollama', ready: true })
@@ -89,7 +109,12 @@ const tasks = revised
     }
 const thread = randomUUID(),
   orgs = new Map()
-const options = process.argv.slice(2).filter((x) => x !== '--revision')
+if (commercial) {
+  tasks.B = 'Build a professional website for my commercial roofing company.'
+  tasks.F = 'Change the button text from Submit to Review request.'
+}
+const options = process.argv.slice(2).filter((x) => x !== '--revision' && x !== '--commercial')
+if (commercial && options.length === 0) options.push('B')
 if (options.length) for (const key of options) assert(Object.hasOwn(tasks, key), 'Unknown case ' + key)
 let siteReady = false
 try {
@@ -156,8 +181,18 @@ try {
     const ask = (payload) => c.intelligence.request({ organizationId: org.id, ...payload })
     const approve = (record) => ask({ action: 'approve', id: record.id, expectedVersion: record.version })
     if (fresh) {
-      const inputs = revised ? (['A', 'B'].includes(group) ? sources[group] : []) : (sources[group] ?? [])
+      const inputs =
+        commercial && site
+          ? commercialSources
+          : revised
+            ? ['A', 'B'].includes(group)
+              ? sources[group]
+              : []
+            : (sources[group] ?? [])
       for (const { url, summary } of inputs) {
+        // The commercial exercise uses dated research notes. Replaying the
+        // proof does not re-fetch those pages or refresh their evidence.
+        const verifiedAt = commercial && site ? Date.parse('2026-12-28T06:57:00Z') : Date.now()
         const { record } = ask({
           action: 'save',
           input: {
@@ -167,8 +202,8 @@ try {
             category: 'industry',
             source: new URL(url).hostname,
             text: summary,
-            verifiedAt: Date.now(),
-            evidence: { summary, url, strength: 'moderate', retrievedAt: Date.now() },
+            verifiedAt,
+            evidence: { summary, url, strength: 'moderate', retrievedAt: verifiedAt },
           },
         })
         approve(record)
@@ -222,7 +257,7 @@ try {
     const report = {
       learning,
       key,
-      suite: revised ? 'judgment-v2' : 'intelligence-v1',
+      suite: commercial ? 'commercial-roofing' : revised ? 'judgment-v2' : 'intelligence-v1',
       model,
       revision: probe.revision,
       text,
@@ -241,6 +276,13 @@ try {
         digest: generated.digest,
         prior: generated.previousDigest,
         preferences: generated.source.brief.preferences,
+        ...(commercial && {
+          checks: generated.checks,
+          limitations: generated.limitations,
+          creative: generated.creativeReview,
+          assetInstructions: generated.assetPrompts,
+          revisions: generated.revisions,
+        }),
       },
     }
     await writeFile(join(root, key + '.json'), JSON.stringify(report, null, 2))

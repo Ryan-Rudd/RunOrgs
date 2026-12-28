@@ -284,10 +284,29 @@ export function reviewCopy(brief: SiteBrief, raw: string) {
   const draft = siteAction.safeParse(parsed)
   if (!draft.success)
     throw Error('The website copy is incomplete. Provide a headline, introduction and visitor questions.')
+  // The owner's service description can establish a seasonal focus. Neither
+  // the current date nor an example from another business establishes one.
+  const seasonal =
+    /\b(?:winter|summer|autumn|springtime|spring season|fall season|rainy season|hurricane season)\b/gi
+  const stated = [
+    brief.name,
+    ...brief.services,
+    brief.audience,
+    brief.market,
+    brief.objective,
+    brief.needs,
+    brief.positioning,
+    brief.advantage,
+    brief.constraints,
+  ]
+    .join(' ')
+    .toLowerCase()
   const allowed = (s: string, limit: number) =>
     plain(limit).safeParse(s).success &&
     !badInstruction.test(s) &&
     !unsupported.test(s) &&
+    !/\b(?:we|our (?:experts?|staff|company|team|crews?|services?))\b/i.test(s) &&
+    (s.toLowerCase().match(seasonal) || []).every((term) => stated.includes(term)) &&
     !unverifiedOffer.test(s)
   const copy = draft.data
   // A business brief cannot diagnose an individual visitor's situation.
