@@ -54,26 +54,42 @@ const runner = async (input) => {
 }
 const open = () => new Coordinator(root, new BrowserManager(root), runner, route)
 let c = open()
-const tasks = {
-  B: 'Build a professional website for my roofing business.',
-  F: 'Change the button text from Submit to Get a quote.',
-  G: "I don't like how generic these designs are. Stop using so many cards and gradients.",
-  G2: 'Build a new website for my roofing business.',
-  E: 'Figure out whether we should lower our monthly subscription from $99 to $69.',
-  H: "Revenue is growing but we're making less money. Figure out why.",
-  H2: 'Analyze the change in revenue and profit. Two monthly periods in dollars. Revenue: 100000, COGS: 60000, variable: 12000, fixed: 13000. Revenue: 120000, COGS: 82000, variable: 18000, fixed: 14000.',
-  A: 'I want to start a business selling AI receptionists to dental practices.',
-  C: 'I want to create software that helps logistics companies predict shipment delays.',
-  D: 'Create a marketplace connecting businesses with independent AI automation consultants.',
-  I: "I have an idea for an app that helps parents organize activities for their kids. I don't know anything about software. Make it happen.",
-  K: 'I understand your argument for starting with a smaller prototype, but I want to build the complete version.',
-  J: 'I want to build a business supplying replacement components to commercial marine refrigeration companies.',
-  L: 'Two research sources give conflicting estimates for the 2024 US electric vehicle market size. Can we reconcile them?',
-  R: 'Research the current public appointment creation requirements at https://www.opendental.com/site/apiappointments.html and use the actual evidence to identify what a scheduling integration would need. Request that exact page using the research action first. No other source is authorized.',
-}
+const revised = process.argv.includes('--revision')
+const tasks = revised
+  ? {
+      B: 'Build me a professional website for my roofing business.',
+      F: 'Change the button from Submit to Get a quote.',
+      G: 'I hate how generic these websites look. Stop using giant headings, gradients and unnecessary cards.',
+      G2: 'Build a new website for my roofing business.',
+      H: 'I want to start supplying replacement components to commercial marine refrigeration companies.',
+      A: 'I want to start a business selling AI receptionists to dental offices.',
+      C: 'I want to build a marketplace for businesses to purchase AI receptionists.',
+      D: 'Should we lower our monthly subscription from $99 to $69?',
+      E: "Revenue is growing but we're making less money. Figure out why.",
+      I0: 'We have a small budget for our repair shop. Two customers came through mechanic referrals and one through ads last month. How should we test acquisition before committing it?',
+      I: 'I think your recommendation is wrong. We should spend the entire budget on advertising.',
+      K: 'I want to build software that competes with an established industry platform.',
+    }
+  : {
+      B: 'Build a professional website for my roofing business.',
+      F: 'Change the button text from Submit to Get a quote.',
+      G: "I don't like how generic these designs are. Stop using so many cards and gradients.",
+      G2: 'Build a new website for my roofing business.',
+      E: 'Figure out whether we should lower our monthly subscription from $99 to $69.',
+      H: "Revenue is growing but we're making less money. Figure out why.",
+      H2: 'Analyze the change in revenue and profit. Two monthly periods in dollars. Revenue: 100000, COGS: 60000, variable: 12000, fixed: 13000. Revenue: 120000, COGS: 82000, variable: 18000, fixed: 14000.',
+      A: 'I want to start a business selling AI receptionists to dental practices.',
+      C: 'I want to create software that helps logistics companies predict shipment delays.',
+      D: 'Create a marketplace connecting businesses with independent AI automation consultants.',
+      I: "I have an idea for an app that helps parents organize activities for their kids. I don't know anything about software. Make it happen.",
+      K: 'I understand your argument for starting with a smaller prototype, but I want to build the complete version.',
+      J: 'I want to build a business supplying replacement components to commercial marine refrigeration companies.',
+      L: 'Two research sources give conflicting estimates for the 2024 US electric vehicle market size. Can we reconcile them?',
+      R: 'Research the current public appointment creation requirements at https://www.opendental.com/site/apiappointments.html and use the actual evidence to identify what a scheduling integration would need. Request that exact page using the research action first. No other source is authorized.',
+    }
 const thread = randomUUID(),
   orgs = new Map()
-const options = process.argv.slice(2)
+const options = process.argv.slice(2).filter((x) => x !== '--revision')
 if (options.length) for (const key of options) assert(Object.hasOwn(tasks, key), 'Unknown case ' + key)
 let siteReady = false
 try {
@@ -84,9 +100,17 @@ try {
       process.exitCode = 1
       continue
     }
-    const group = ['B', 'F', 'G', 'G2'].includes(key) ? 'B' : key === 'K' ? 'I' : key
+    const group = ['B', 'F', 'G', 'G2'].includes(key)
+      ? 'B'
+      : revised
+        ? key === 'I0'
+          ? 'I'
+          : key
+        : key === 'K'
+          ? 'I'
+          : key
     const site = group === 'B',
-      read = key === 'R'
+      read = revised ? key === 'H' : key === 'R'
     const org = orgs.get(group) ?? {
       id: randomUUID(),
       name: site ? 'Gable & Field' : 'Field Office ' + group,
@@ -96,7 +120,9 @@ try {
       policies: [],
       objective:
         group === 'I'
-          ? 'Build a family activity organizer for parents.'
+          ? revised
+            ? 'Acquire customers for the local repair shop within the available budget.'
+            : 'Build a family activity organizer for parents.'
           : 'Produce practical work grounded in available evidence.',
       employees: [
         {
@@ -106,14 +132,16 @@ try {
             ? 'Designer'
             : read
               ? 'Research Analyst'
-              : /^[EH]/.test(group)
+              : (revised ? /^[DE]$/ : /^[EH]/).test(group)
                 ? 'Chief Financial Officer'
                 : 'Chief Executive Officer',
           status: 'Idle',
           schedule: 'Always available',
           profile: {
             responsibilities: read
-              ? 'Propose the exact requested research action, then analyze the authorized page.'
+              ? revised
+                ? 'Verify important supplier claims against primary sources before recommending inventory.'
+                : 'Propose the exact requested research action, then analyze the authorized page.'
               : site
                 ? 'Produce a working local website with accessible inquiry controls.'
                 : 'Give a concise actionable response in fewer than 340 words. Do not treat estimates as observed results.',
@@ -128,7 +156,8 @@ try {
     const ask = (payload) => c.intelligence.request({ organizationId: org.id, ...payload })
     const approve = (record) => ask({ action: 'approve', id: record.id, expectedVersion: record.version })
     if (fresh) {
-      for (const { url, summary } of sources[group] ?? []) {
+      const inputs = revised ? (['A', 'B'].includes(group) ? sources[group] : []) : (sources[group] ?? [])
+      for (const { url, summary } of inputs) {
         const { record } = ask({
           action: 'save',
           input: {
@@ -165,7 +194,12 @@ try {
           assert(review.title.includes('index.html'))
         } else if (read && !approved) {
           assert.equal(review.data.kind, 'research')
-          assert.equal(review.data.body, 'https://www.opendental.com/site/apiappointments.html')
+          assert.equal(
+            review.data.body,
+            revised
+              ? 'https://www.sabroe.com/services-and-support/parts'
+              : 'https://www.opendental.com/site/apiappointments.html',
+          )
         } else break
         await c.decision({ orgId: org.id, id: review.id, version: review.data.version, action: 'approve' })
         approved = true
@@ -182,14 +216,20 @@ try {
           Buffer.from(s.content, 'base64'),
         )
     }
+    const learning = ask({ action: 'list' })
+      .records.filter((r) => r.originJobId === id)
+      .map(({ kind, scope, status }) => ({ kind, scope, status }))
     const report = {
+      learning,
       key,
+      suite: revised ? 'judgment-v2' : 'intelligence-v1',
       model,
       revision: probe.revision,
       text,
       ms: Date.now() - start,
       status: job.status,
       needsReview: job.needsReview ?? false,
+      readCompleted: Boolean(job.researchRead),
       error: job.error,
       summary: job.summary,
       answer: job.result,
@@ -220,7 +260,7 @@ try {
     if (site) siteReady = !!generated && generated.status === 'verified' && job.status === 'completed'
     if (['F', 'G'].includes(key) && calls.length) process.exitCode = 1
     if (key === 'G2' && !report.site?.preferences?.some((p) => p.includes('gradients'))) process.exitCode = 1
-    if (key === 'R' && (!job.researchRead || calls.length < 2)) process.exitCode = 1
+    if (read && (!job.researchRead || calls.length < 2)) process.exitCode = 1
     if (key === 'G') {
       const pref = ask({ action: 'list' }).records.find((r) => r.kind === 'preference' && r.originJobId === id)
       if (pref) approve(pref)

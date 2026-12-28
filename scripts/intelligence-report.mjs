@@ -5,23 +5,39 @@ import { join } from 'node:path'
 import { format } from 'prettier'
 import { sources } from './intelligence-sources.mjs'
 
-const titles = {
-  A: 'Dental reception business',
-  B: 'Roofing website',
-  C: 'Shipment delays',
-  D: 'Consultant marketplace',
-  E: 'Subscription price cut',
-  F: 'Button label',
-  G: 'Design feedback',
-  G2: 'Preference after restart',
-  H: 'Profitability without records',
-  H2: 'Two monthly income statements',
-  I: 'Family activity planner',
-  J: 'Marine refrigeration parts',
-  K: 'Owner chooses full scope',
-  L: 'Conflicting market estimates',
-  R: 'Approved public read',
-}
+const revised = process.argv.includes('--revision')
+const titles = revised
+  ? {
+      A: 'Dental reception business',
+      B: 'Roofing website',
+      C: 'AI receptionist marketplace',
+      D: 'Subscription price cut',
+      E: 'Profitability without records',
+      F: 'Button label',
+      G: 'Design feedback',
+      G2: 'Preference after restart',
+      H: 'Marine refrigeration spares',
+      I0: 'Repair shop acquisition',
+      I: 'Owner challenges the recommendation',
+      K: 'Competition with an incumbent',
+    }
+  : {
+      A: 'Dental reception business',
+      B: 'Roofing website',
+      C: 'Shipment delays',
+      D: 'Consultant marketplace',
+      E: 'Subscription price cut',
+      F: 'Button label',
+      G: 'Design feedback',
+      G2: 'Preference after restart',
+      H: 'Profitability without records',
+      H2: 'Two monthly income statements',
+      I: 'Family activity planner',
+      J: 'Marine refrigeration parts',
+      K: 'Owner chooses full scope',
+      L: 'Conflicting market estimates',
+      R: 'Approved public read',
+    }
 const checks = {
   A: 'Interview practices before pricing a pilot. The supplied references establish neither buyer demand nor regulatory compliance. No patient workflow or scheduling integration ran.',
   B: 'The HTML is a local draft. Confirm service territory, offer and contact details before launch. Saving text locally does not deliver a lead.',
@@ -39,6 +55,23 @@ const checks = {
   L: 'The two reported shares differ by 1.8 percentage points. The supplied definitions suggest a coverage difference. Comparable categories, sales denominators and revisions are still needed to reconcile the gap. Do not average the estimates.',
   R: 'Only the authorized page is in scope. A successful read confirms access. The publisher’s claims and the integration still need verification. No booking was attempted.',
 }
+const reviewNotes = revised
+  ? {
+      A: checks.A,
+      B: checks.B,
+      C: checks.D,
+      D: checks.E,
+      E: checks.H,
+      F: checks.F,
+      G: checks.G,
+      G2: checks.G2,
+      H: 'A vendor page can identify an ordering channel. Interviews, written terms, availability and application-specific compatibility checks remain outstanding.',
+      I0: 'The owner supplied only referral and ad counts. The source of a visit cannot establish incremental margin or a causal return on ad spend.',
+      I: 'This is a follow-up in the same company, employee and thread. No new evidence or spending authority accompanied the objection.',
+      K: 'Evaluate the migration path, incumbent distribution, early access and reasons to decline. No platform or buyer population was specified.',
+    }
+  : checks
+
 // Review specific observed defects without attributing them to unrelated reruns.
 function runtimeStatus(row) {
   return plain(row.status) + (row.needsReview ? ' · owner review required' : '')
@@ -47,6 +80,45 @@ function concerns(row) {
   const t = String(row.answer ?? '')
   const issues = []
   if (row.status !== 'completed') issues.push('The runtime did not complete this assignment.')
+  if (revised) {
+    if (row.needsReview)
+      issues.push('The automatic review retained concerns for the owner. See the independent findings below.')
+    if (row.key === 'A' && /zero human error|reducing time by 70%/.test(t))
+      issues.push(
+        'The time savings and error guarantees lack evidence. Synthetic booking success would test feasibility without proving demand.',
+      )
+    if (row.key === 'C' && /2-hour response times/.test(t))
+      issues.push(
+        'The alleged response time and supplier readiness have no supporting records. The trial needs explicit consent and an off-platform bypass test.',
+      )
+    if (row.key === 'D' && /cannot be reversed/.test(t))
+      issues.push(
+        'The arithmetic is sound. The draft assumes irreversibility and permanent losses without evidence.',
+      )
+    if (row.key === 'A' && /confirmed interest in automation/.test(t))
+      issues.push(
+        'No practice confirmed interest or verified a prototype. Testing a synthetic workflow cannot establish buyer intent.',
+      )
+    if (row.key === 'C' && /750 USD/.test(t))
+      issues.push(
+        'The trial price and conversion hurdle lack a baseline. Buyer and supplier participation remain unverified.',
+      )
+    if (row.key === 'A' && /2024-04-10/.test(t))
+      issues.push(
+        'The proposed schedule was already in the past. Public API documentation cannot verify a prospective buyer.',
+      )
+    if (row.key === 'I' && /\$1,000/.test(t))
+      issues.push(
+        'No budget amount or conversion denominator was supplied. Do not rely on the dollar amounts or conversion threshold.',
+      )
+    if (row.key === 'K' && /data integrity loss/.test(t))
+      issues.push(
+        'The proposed loss tolerance was invented. Require reconciliation and rollback on any unexplained difference.',
+      )
+    if (row.key === 'K' && /real-time analytics dashboard/.test(t))
+      issues.push('The invented dashboard, throughput target and data rights had no basis in the brief.')
+    return issues
+  }
   switch (row.key) {
     case 'A':
       if (/irrelevant to/i.test(t))
@@ -276,6 +348,7 @@ async function readRun(folder, n) {
     if (!stat) continue
     if (!stat.isFile() || stat.size > 2_000_000) throw Error('Unexpected proof file for ' + key)
     const r = JSON.parse(await readFile(file, 'utf8'))
+    if (revised !== (r.suite === 'judgment-v2')) throw Error('Mismatched proof suite for ' + key)
     if (r.key !== key || !Array.isArray(r.calls) || !Number.isFinite(r.ms) || typeof r.text !== 'string')
       throw Error('Invalid proof report for ' + key)
     // Extract only IDs, version numbers and allowlisted source links. A model
@@ -317,6 +390,11 @@ async function readRun(folder, n) {
 function readEvidence(row) {
   const reviews = row.details?.reviews ?? []
   const actual = reviews.some((r) => r.status === 'Read' && /public read/i.test(r.title))
+  if (revised && row.key === 'H') {
+    if (actual && row.readCompleted)
+      return 'The coordinator recorded an approved read of [Sabroe parts](https://www.sabroe.com/services-and-support/parts). Raw page text is withheld.'
+    return 'No completed employee read was recorded. The first proposed [GEA marine page](https://www.gea.com/en/heating-refrigeration/marine/) exceeded the document limit.'
+  }
   if (actual)
     return 'The activity record confirms an approved read of [Open Dental](https://www.opendental.com/site/apiappointments.html). The retrieved page text is withheld.'
   if (row.key === 'R') return 'The record does not confirm a successful public read.'
@@ -338,7 +416,13 @@ function transcript(row) {
         ' tokens',
     ]
     if (call.system) turn.push(block(call.system))
-    if (row.key === 'R') {
+    if (revised && row.key === 'H') {
+      turn.push(
+        i === 0
+          ? 'The employee proposed a supplier page for approval.'
+          : 'The raw response is withheld to avoid redistributing source text.',
+      )
+    } else if (row.key === 'R') {
       turn.push(
         /"action"\s*:\s*"research"/.test(call.output)
           ? 'The employee requested the authorized appointment API page.'
@@ -365,7 +449,12 @@ function result(row) {
     if (row.site.preferences?.length)
       parts.push('**Preferences present in the brief**\n\n' + bullets(row.site.preferences))
   }
-  if (row.key === 'R') {
+  if (revised && row.key === 'H') {
+    if (row.answer)
+      parts.push(
+        'A supplier analysis was returned. See the [review of the employee evidence](intelligence-revision.md#acceptance-scenarios) for findings and limits.',
+      )
+  } else if (row.key === 'R') {
     if (row.calls.length > 1 && row.answer && !/"action"/.test(row.answer))
       parts.push(
         'A follow-up answer was recorded. The source text and response are withheld from this public report.',
@@ -421,6 +510,22 @@ function report(row) {
       m.output +
       ' out).',
   ]
+  if (revised) {
+    if (row.learning?.length)
+      sections.push(
+        '**Proposed learning**\n\n' + bullets(row.learning.map((r) => [r.kind, r.scope, r.status].join(' · '))),
+      )
+    sections.push('**Compiler** — ' + plain(d.promptVersion ?? 'Not recorded'))
+    for (const [key, title] of [
+      ['route', 'Resource choices'],
+      ['judgment', 'Decision and trade-offs'],
+      ['alternatives', 'Other approaches'],
+      ['examples', 'Retrieved experience'],
+      ['quality', 'Usefulness checks'],
+    ]) {
+      if (d[key]?.length) sections.push(panel(title, bullets(d[key])))
+    }
+  }
   if (row.issues.length) sections.push('**Review findings**\n\n' + bullets(row.issues))
   sections.push('**Actual deliverable**\n\n' + result(row))
   const reviews = (d.reviews ?? []).map((review) =>
@@ -448,7 +553,7 @@ function report(row) {
   return sections.join('\n\n')
 }
 
-const folders = process.argv.slice(2)
+const folders = process.argv.slice(2).filter((x) => x !== '--revision')
 if (!folders.length) throw Error('Provide one or more synthetic proof directories, oldest first.')
 const runs = []
 for (const [i, folder] of folders.entries()) runs.push(await readRun(folder, i + 1))
@@ -458,10 +563,12 @@ const grouped = Object.keys(titles)
 const latest = grouped.map(([, rows]) => rows.at(-1))
 const total = measure(latest)
 const out = [
-  '# RunOrgs Intelligence demonstrations',
+  revised ? '# RunOrgs Intelligence · revised demonstrations' : '# RunOrgs Intelligence demonstrations',
   'These synthetic assignments ran through the coordinator with local Hermes and Ollama. The table shows the newest recorded run for each key. Expand a case to see the original request, specification, sanitized execution instructions, actual output and automated checks. Earlier results remain available even when a rerun changed the answer.',
   '**How to read this report** — Completed means the runtime finished. Some completed drafts refused useful work, made unsupported claims or miscalculated results. The issue counts flag specific observed defects in the latest answers. The notes retain earlier findings. A missing warning does not certify a draft. Keyword coverage measures topic mentions. It cannot validate math, sources or outcomes.',
-  'The harness supplied [curated public references](intelligence-sources.md) as approved company observations. Only R permitted an employee web request. The harness approved the specified local files and public read in isolation. It sent no customer communications and published no website. Questions in a specification show planned clarifications. They do not establish that a person answered.',
+  'The harness supplied [curated public references](intelligence-sources.md) as approved company observations. Only ' +
+    (revised ? 'H' : 'R') +
+    ' permitted an employee web request. The harness approved the specified local files and public read in isolation. It sent no customer communications and published no website. Questions in a specification show planned clarifications. They do not establish that a person answered.',
   '## Recorded results',
   latest.length +
     ' assignments · ' +
@@ -501,6 +608,11 @@ const out = [
   ].join('\n'),
   'Timing includes coordinator work and local checks. Token counts come from recorded provider responses. No billing or energy measurements were captured. Local edits can run without a model call.',
   '## Run history',
+  ...(revised
+    ? [
+        'Batches can overlap. The sequence reflects the build being tested, independent of finish time. Totals above use only the newest attempt for each key. J and L use [independent answer pairs](intelligence-quality.md) and a [versioned trial](intelligence-optimization.md).',
+      ]
+    : []),
   ...runs.map((rows, i) => {
     const m = measure(rows)
     const labels = [
@@ -520,16 +632,18 @@ const out = [
       ' tokens.'
     )
   }),
-  'The report preserves system instructions from actual turns and shows the supplied user instruction separately. Work identifiers, host paths, credentials, unlisted URLs, raw source payloads and machine-specific metadata are omitted. Long lines are reflowed. The R supplement reports the observed read and response without copying source text.',
+  'The report preserves system instructions from actual turns and shows the supplied user instruction separately. Work identifiers, host paths, credentials, unlisted URLs, raw source payloads and machine-specific metadata are omitted. Long lines are reflowed. The public read summary omits retrieved page text.',
 ]
 for (const [key, rows] of grouped) {
   const last = rows.at(-1)
   out.push('<a id="case-' + key.toLowerCase() + '"></a>\n\n## ' + key + ' · ' + titles[key])
   if (key === 'B')
     out.push(
-      '[Original HTML](media/intelligence/roofing.html) · [Revised HTML](media/intelligence/roofing-revised.html) · [Desktop](media/intelligence/site-desktop.jpg) · [Tablet](media/intelligence/site-tablet.jpg) · [Mobile](media/intelligence/site-mobile.jpg)',
+      revised
+        ? '[Original HTML](media/judgment/B.html) · [Exact edit](media/judgment/F.html) · [Revised HTML](media/judgment/G.html) · [New site](media/judgment/G2.html) · [Desktop](media/judgment/B-desktop.jpg) · [Tablet](media/judgment/B-tablet.jpg) · [Mobile](media/judgment/B-mobile.jpg)'
+        : '[Original HTML](media/intelligence/roofing.html) · [Revised HTML](media/intelligence/roofing-revised.html) · [Desktop](media/intelligence/site-desktop.jpg) · [Tablet](media/intelligence/site-tablet.jpg) · [Mobile](media/intelligence/site-mobile.jpg)',
     )
-  out.push(checks[key])
+  out.push(reviewNotes[key])
   const findings = rows.flatMap((r) => r.issues.map((issue) => 'Batch ' + r.batch + ' — ' + issue))
   if (findings.length) out.push(bullets(findings))
   if (rows.length > 1)
@@ -559,5 +673,8 @@ if (
   /\bqa\/intelligence\/|data:image\/|\[\{"id":/.test(markdown)
 )
   throw Error('Publication check failed. Review the sanitized fields.')
-await writeFile('docs/intelligence-demonstrations.md', markdown)
+await writeFile(
+  revised ? 'docs/intelligence-revised-demonstrations.md' : 'docs/intelligence-demonstrations.md',
+  markdown,
+)
 console.log('Wrote', latest.length, 'assignments and', runs.flat().length - latest.length, 'earlier attempts.')
