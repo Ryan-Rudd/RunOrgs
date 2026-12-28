@@ -1,5 +1,5 @@
 // Input only. Every proposed action, delegate, file and draft must come from the running worker.
-export function proofCompany(orgId) {
+export function proofCompany(orgId, capture = false) {
   const approvedUrl = 'https://example.org/'
   const recipient = 'documentation@example.invalid'
   const employee = (id, name, role, responsibilities, capability) => ({
@@ -42,6 +42,23 @@ export function proofCompany(orgId) {
         'communication',
       ),
     ],
+  }
+  if (capture) {
+    // Use the app's built-in portraits and put protocol guidance in the role
+    // description so the visible owner request reads like ordinary work.
+    org.name = 'Fieldwork Press'
+    org.employees.forEach((person, i) => {
+      person.photo = '/avatars/' + [1, 6, 5][i] + '.webp'
+    })
+    org.employees[0].profile.responsibilities +=
+      ' Delegate these two tasks in order. Respond with just ONE RunOrgs delegate JSON object, including its nested then object. Use the report numbers as strings.'
+    const requestText = [
+      'Ask Robin to check ' + approvedUrl + ' for guidance on using the domain in our handbook.',
+      'Then have Sam draft a short email to ' +
+        recipient +
+        ' quoting one full sentence from that page. Leave the draft for my review.',
+    ].join('\n\n')
+    return { org, requestText, approvedUrl, recipient }
   }
   const requestText = [
     'Delegate these two tasks in order. Respond with just ONE RunOrgs delegate JSON object, including its nested then object. Use the report numbers as strings.',

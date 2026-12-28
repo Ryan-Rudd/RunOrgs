@@ -2,9 +2,36 @@
 
 [Project home](../../README.md) · [Desktop guide](../README.md) · [Rendering script](../../scripts/docs-media.mjs)
 
-The [cover](cover.webp) and [social card](social.png) use the project’s [R symbol](../../public/symbol.svg), Inter type and an original miniature office illustration. The office is editorial artwork. Every product view below it comes from the running demo.
+The [cover](cover.webp) and [social card](social.png) use the project’s [R symbol](../../public/symbol.svg), Inter type and an original miniature office illustration. Fieldwork Press shows a live Electron session with a local model. StrideACI shows the offline demo.
 
-## Reproduce the assets
+## Capture a live Hermes run
+
+Follow the [local setup](../execution-report.md#run-it-locally) with Chrome, the pinned Hermes checkout and a dedicated loopback Ollama instance. From the repository root, adjust the checkout path and port to match your installation.
+
+```sh
+npm run build
+export RUNORGS_TEST_HERMES="$HOME/.hermes/hermes-agent"
+export RUNORGS_TEST_OLLAMA=http://127.0.0.1:18756
+export RUNORGS_TEST_MODEL=qwen3:4b-instruct
+npm run proof:desktop -- --approve-example-org --screenshots
+```
+
+The [desktop test](../../scripts/desktop-proof.mjs) creates an isolated fictional publisher. It allows one public read of `https://example.org/`, checks the quote against the saved text and leaves the draft pending for an invalid recipient domain. It restarts the desktop and checks the records again. Only use a local model. Its wording may vary.
+
+After a passing run, review the lossless WebP files in `qa/desktop-proof-*/`. Copy only the reviewed images here, replacing the numeric prefix with `hermes-`. Keep the raw captures, logs and profiles private. Check for control tokens, profile paths and personal details before committing.
+
+| Capture | Published view |
+| --- | --- |
+| `01-delegation.webp` | [CEO handoff and dependent task](hermes-delegation.webp) |
+| `02-review.webp` | [Public URL approval](hermes-review.webp) |
+| `03-live.webp` | [Owner control of the live reader](hermes-live.webp) |
+| `04-unsent.webp` | [Draft awaiting review](hermes-unsent.webp) |
+| `05-activity.webp` | [Activity history](hermes-activity.webp) |
+| `06-execution.webp` | [Service and worker limits](hermes-execution.webp) |
+
+The [earlier reader capture](hermes-reader.png) accompanies the original [measured acceptance run](../execution-report.md#observed-desktop-run).
+
+## Reproduce the cover and demo screenshots
 
 From the repository root, install dependencies with Node.js 24 and have Chrome available.
 
@@ -30,8 +57,4 @@ The office was generated with OpenAI ImageGen. Use the checked-in image to repro
 
 > Photograph a miniature modernist office model in a dark studio, elevated isometric view. Three brushed-metal desks with warm monitors, a ribbed glass conference room, one tree and three vivid chartreuse lamps. A slim lime line connects the desks along the graphite plinth. Show the entire model centered in a square, with a matte near-black background and crisp silver highlights. Leave out people, lettering, logos and interface elements.
 
-Keep raw captures, personal profiles and unused variants out of commits. Check any new third-party asset terms before distribution.
-
-## Live execution screenshot
-
-[hermes-reader.png](hermes-reader.png) is a desktop capture from the [opt-in three-employee proof](../execution-report.md#repeat-the-acceptance-test). To refresh it, inspect the new run's `03-live.png` in the ignored QA directory. Use only that isolated fictional organization and public reader page. Exclude control tokens, profile paths, private messages and actual customer material. The existing demo workbook images illustrate the separate offline simulator.
+Check any new third-party asset terms before distribution.

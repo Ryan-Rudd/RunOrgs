@@ -8,7 +8,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { newOrg } from '../src/model.ts'
 import { proofCompany } from './proof-company.mjs'
 import { DatabaseSync } from 'node:sqlite'
+import sharp from 'sharp'
 
+const capture = process.argv.includes('--screenshots')
 const endpoint = process.env.RUNORGS_TEST_OLLAMA
 const checkout = process.env.RUNORGS_TEST_HERMES
 const model = process.env.RUNORGS_TEST_MODEL || 'qwen3:4b-instruct'
@@ -61,8 +63,17 @@ async function launch() {
   expect(info.packaged).toBe(false)
   expect(await realpath(dirname(info.path))).toBe(root)
 }
-async function evidence(name) {
-  await page.screenshot({ path: join(out, name + '.png') })
+async function evidence(name, target = page) {
+  if (capture && name !== 'error') {
+    await page.mouse.move(1, 1)
+    await page.locator('.ro-notice').waitFor({ state: 'hidden' })
+    await page.evaluate(() => document.fonts.ready)
+    const picture = await target.screenshot({ animations: 'disabled', caret: 'hide' })
+    await sharp(picture)
+      .webp({ lossless: true, effort: 5 })
+      .toFile(join(out, name + '.webp'))
+  }
+  await page.screenshot({ path: join(out, name + '.png'), animations: 'disabled' })
 }
 const seen = new Map()
 async function until(label, read) {
@@ -104,7 +115,7 @@ try {
   expect(await runtime('configure', { provider: 'Ollama', model, endpoint })).toMatchObject({ ready: true, model })
   // Install an empty company through the normal workspace boundary. No prior tasks, replies, computers or approvals.
   const company = newOrg()
-  const { org, requestText, approvedUrl, recipient } = proofCompany(company.id)
+  const { org, requestText, approvedUrl, recipient } = proofCompany(company.id, capture)
   Object.assign(company, org, { demo: false, page: 'Chat', lastEmployeeId: 'ceo', chatId: randomUUID() })
   company.settings.execution = 'hermes'
   for (const e of company.employees) e.status = 'Idle'
@@ -150,7 +161,7 @@ try {
     .first()
     .click()
   await expect(page.getByRole('dialog')).toContainText(approvedUrl)
-  await evidence('02-review')
+  await evidence('02-review', page.getByRole('dialog'))
   await button('Approve').click()
   await expect(page.getByRole('dialog')).toBeHidden()
   const file = await until('research artifact', (s) => s.jobs.find((j) => j.employeeId === 'analyst')?.artifact)
@@ -184,7 +195,19 @@ try {
     .first()
     .click()
   await expect(page.getByRole('dialog')).toContainText(recipient)
-  await evidence('04-unsent')
+  await evidence('04-unsent', page.getByRole('dialog'))
+  if (capture) {
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await button('Activity').click()
+    await expect(page.getByRole('main')).toContainText('Public page saved to Files.')
+    await evidence('05-activity')
+    await button('Settings').click()
+    await button('Execution').click()
+    await expect(page.getByText('Local service connected')).toBeVisible()
+    await expect(page.getByText('No scheduled responsibilities.')).toBeVisible()
+    await evidence('06-execution', page.locator('.ro-settings'))
+  }
   const original = sessions()
   expect(new Set(original.map((x) => x.handle)).size).toBe(3)
   const check = async () => {

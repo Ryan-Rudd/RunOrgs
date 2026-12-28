@@ -4,28 +4,24 @@
 
 <p align="center">
   <a href="#try-it-locally">Quick start</a> &nbsp;·&nbsp;
+  <a href="#from-a-request-to-a-draft">Live walkthrough</a> &nbsp;·&nbsp;
   <a href="docs/README.md">Desktop guide</a> &nbsp;·&nbsp;
+  <a href="docs/self-hosting.md">Self-hosting</a> &nbsp;·&nbsp;
   <a href="docs/comparison.md">Compare tools</a> &nbsp;·&nbsp;
-  <a href="docs/cloud.md">Roadmap</a> &nbsp;·&nbsp;
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-**RunOrgs is an open-source desktop for supervising AI employees across companies.** Give a CEO an assignment, see the work they delegate and review a draft against the source that informed it.
+**RunOrgs is an open-source desktop for supervising AI employees across companies.** Give your CEO an assignment, see who picks up each task, take control of a browser and check a draft against its source.
 
-**Execution preview.** Choose Hermes to run real employees on demand or try the offline demo with scripted work. The [verified desktop workflow](docs/execution-report.md) used three Hermes employees, local inference, one approved public page and a pending draft. Email delivery, purchases and cloud provisioning are disabled.
+RunOrgs manages the organization. [Hermes](docs/hermes.md) runs each employee’s work on demand. Employees keep their identities and conversation history between tasks. In our [local benchmark](docs/benchmarks.md), 100 idle employees needed **zero running Hermes processes**.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/workspace-dark.webp">
-  <img src="docs/media/workspace-light.webp" width="100%" alt="StrideACI demo with the company tabs, Eleanor’s three delegations and James’s prospect workbook open alongside the conversation.">
-</picture>
+[![Eleanor delegates research to Robin and a dependent draft to Sam. Robin is waiting for the owner’s approval and Sam is blocked until the research is ready.](docs/media/hermes-delegation.webp)](docs/media/hermes-delegation.webp)
 
-<p align="center">
-  Open full size &nbsp;·&nbsp; <a href="docs/media/workspace-dark.webp">Dark</a> &nbsp;·&nbsp; <a href="docs/media/workspace-light.webp">Light</a>
-</p>
+**Execution preview** · The Fieldwork Press screenshots follow a real local run with three Hermes employees at a fictional publisher. This build supports one owner. Email delivery, purchases and cloud provisioning are disabled. [See what’s been verified](docs/execution-report.md#feature-status).
 
 ## Try it locally
 
-Use **Node.js 24**, npm and a desktop session. The demo needs no account or API key.
+Install **Node.js 24**, npm and Git on a machine with a graphical desktop.
 
 ```sh
 git clone https://github.com/Ryan-Rudd/RunOrgs.git
@@ -34,47 +30,84 @@ npm ci
 npm run dev
 ```
 
-For the live path, choose **Get started → Run locally**. Use the [tested Hermes installation](docs/authentication.md), select a provider and create a **Founding team**. With Ollama, use a local model with sufficient context such as `qwen3:4b-instruct` at 65,536 tokens. [See the exact launch and verification steps](docs/execution-report.md#run-it-locally).
+- **Run a live team.** Choose **Get started → Run locally**. Use an existing compatible Hermes installation or install the pinned version with Git and `uv`. Select a model, verify it and create a **Founding team**. Our [step-by-step setup](docs/execution-report.md#run-it-locally) uses Hermes 0.17.0, Ollama with `qwen3:4b-instruct` at 65,536 tokens of context, and Chrome for browser work.
+- **Try the offline demo.** Choose **Explore a demo workspace → Enter demo workspace**. Four sample companies open with scripted tasks. No model, account or API key is required. [Try the spreadsheet and draft review](#explore-the-offline-demo).
 
-For the offline tour, choose **Explore a demo workspace → Enter demo workspace**. Four fictional companies open in tabs. The illustrations and workbook below show this mode.
+## From a request to a draft
 
-## Observe a real employee
+Here’s what we asked Eleanor, the CEO of Fieldwork Press, in the [desktop test](scripts/desktop-proof.mjs).
 
-After the owner approves a public URL, the service fetches the document without credentials and opens a restricted reader in a real Chrome profile. The owner can take the controls. The employee receives page text, without a signed-in session or general browser access.
+> Ask Robin to check https://example.org/ for guidance on using the domain in our handbook.
+>
+> Then have Sam draft a short email to documentation@example.invalid quoting one full sentence from that page. Leave the draft for my review.
 
-[![RunOrgs showing the owner controlling Robin’s live Chromium reader during the desktop test](docs/media/hermes-reader.png)](docs/media/hermes-reader.png)
+**1. Review the destination.** Eleanor assigned both tasks in order. Robin requested access to the exact URL. Sam’s task waited for Robin’s research. Approving the read allowed one anonymous request for a public page.
 
-[How it works](docs/architecture.md) · [Browser controls](docs/browser-environments.md) · [Policy and approvals](docs/governance.md) · [Self-hosting](docs/self-hosting.md) · [Benchmarks](docs/benchmarks.md)
+**2. Inspect the source.** Under **Computers**, we opened Robin’s private Chrome reader and chose **Take control**. The employee received the page text. We could inspect the live view, return control and reopen the saved source in **Files**.
 
-## Follow one decision
+[![Owner controlling Robin’s live Chrome reader with the example.org text visible and Return control available](docs/media/hermes-live.webp)](docs/media/hermes-live.webp)
 
-The StrideACI demo opens midway through a request to find 25 prospects and draft outreach. Eleanor has split the work across three teammates.
+**3. Check the quote.** Sam proposed the sentence from the saved page. The test compared it with the source and left the draft pending. Approving a draft saves it in **Files**. It cannot send mail.
 
-1. **Inspect the handoff.** Expand the delegations in Eleanor’s conversation. James is building a prospect list, Sofia has drafted 11 emails, and Marcus has reviewed the criteria.
-2. **Take control.** In James’s computer, choose **Take control**, double-click cell **A3** and edit it. Press Enter, then **Return control**. The workbook in Files reflects your change.
-3. **Approve just one.** Open **Approvals → Send 11 personalized outreach emails**. Deselect all, select Julian’s draft, read it and choose **Approve 1**. Ten drafts stay pending. The decision appears in the activity history.
+<p align="center">
+  <a href="docs/media/hermes-review.webp"><img width="48%" src="docs/media/hermes-review.webp" alt="Robin requests approval to read only https://example.org/"></a>
+  <a href="docs/media/hermes-unsent.webp"><img width="48%" src="docs/media/hermes-unsent.webp" alt="Sam’s separate review shows the recipient, exact quote and disabled delivery"></a>
+</p>
 
-[See the screens for each step](docs/README.md#take-over-a-sheet-and-review-one-draft) or try a new task in chat with **“Prepare a weekly report”**.
+<details>
+<summary><strong>See the activity history and what survived a restart</strong></summary>
+
+The activity log shows Robin’s approved read, the file it produced and Sam’s request for review. After we quit and reopened the desktop, the three employee sessions, tasks, replies, source file and both approval states were intact. No workers were running.
+
+[![Activity history for the research handoff, from the public read decision to the pending draft](docs/media/hermes-activity.webp)](docs/media/hermes-activity.webp)
+
+[Repeat the test](docs/execution-report.md#repeat-the-acceptance-test) · [Reproduce the screenshots](docs/media/README.md#capture-a-live-hermes-run)
+
+</details>
+
+## Run work in the background
+
+In **Settings → Execution**, set the number of simultaneous workers, cap daily attempts, schedule responsibilities or pause an organization. Here, all three identities are available, the worker is idle and the draft is waiting for a human decision.
+
+[![Execution settings with three identities, zero of one workers busy, three attempts used, background operation and scheduling controls](docs/media/hermes-execution.webp)](docs/media/hermes-execution.webp)
+
+| What you control | How it works |
+| --- | --- |
+| [Jobs and recovery](docs/architecture.md) | The coordinator keeps a SQLite queue, tracks dependencies and recovers interrupted jobs. Hermes handles model turns over Agent Client Protocol 1. |
+| [Knowledge and permissions](docs/governance.md) | Approve versioned notes for an employee, department or company. Revoke access, review expiring requests or use emergency controls to stop work. |
+| [Browser access](docs/browser-environments.md) | Inspect a private Chrome session and take over input. Employee research is limited to approved public text. Signed-in interaction stays with the owner. |
+| [Background operation](docs/self-hosting.md) | Keep the local service running after closing the window, or run `runorgsd` separately so work can continue after quitting the app. The host and provider must stay available. |
+| [Usage and capacity](docs/benchmarks.md) | Inspect attempts and provider-reported token counts. Attempt limits do not guarantee a spending cap. |
+
+The standalone service supports authenticated local connections and mutual TLS. We tested the remote connection on loopback. [Hosted providers and Codex sign-in](docs/compatibility.md) still need live account verification. [AWS support](docs/aws.md) covers local profile discovery and deployment planning. We haven’t verified an AWS account or provisioned a cloud browser.
+
+## Explore the offline demo
+
+StrideACI opens midway through a search for 25 prospects. This scripted workspace lets you practice editing a workbook and approving one item from a batch.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/workspace-dark.webp">
+  <img src="docs/media/workspace-light.webp" width="100%" alt="StrideACI demo showing company tabs, Eleanor’s three delegations and James’s prospect workbook alongside the conversation.">
+</picture>
+
+1. Expand Eleanor’s delegations. James is building a prospect list, Sofia has drafted 11 emails and Marcus has reviewed the criteria.
+2. Choose **Take control** on James’s computer, double-click **A3**, edit it and press Enter. **Return control** and check the change in **Files**.
+3. Open **Approvals → Send 11 personalized outreach emails**. Deselect all, select Julian’s draft and choose **Approve 1**. Ten drafts stay pending.
+
+[See the demo step by step](docs/README.md#take-over-a-sheet-and-review-one-draft) · [Light screenshot](docs/media/workspace-light.webp) · [Dark screenshot](docs/media/workspace-dark.webp)
 
 ## When to use RunOrgs
 
-Use RunOrgs when a person needs to follow an assignment across a reporting structure, inspect the source and decide whether work may proceed. Each employee keeps a private identity while idle. The coordinator creates a worker when a task becomes eligible.
-
-For managing connected agents, look at [Paperclip](https://github.com/paperclipai/paperclip). For building the execution logic, compare [CrewAI](https://docs.crewai.com/en/introduction) and [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview). [Read the practical differences](docs/comparison.md).
+Choose RunOrgs when you want to follow an assignment from a CEO conversation to the employee’s browser and the final decision in one desktop. For coordinating existing agents, look at [Paperclip](https://github.com/paperclipai/paperclip). For building workflows in code, compare [CrewAI](https://docs.crewai.com/en/introduction) and [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview). [Compare the same task across all four tools](docs/comparison.md).
 
 ## Build and contribute
 
-The desktop uses Electron, React, TypeScript and SQLite. The [browser preview](docs/README.md#run-locally) keeps a separate IndexedDB profile and supports demonstration work only. Live prompts go to the selected provider. Backups contain readable data.
+The desktop uses Electron, React, TypeScript and SQLite. The browser preview uses a separate IndexedDB profile and runs the demo only. Live prompts and authorized context go to the selected model provider. Backups contain readable data.
 
-| I want to… | Start here |
-| --- | --- |
-| Build, test or package the app | [Desktop guide](docs/README.md) |
-| Understand storage and permissions | [Architecture](docs/architecture.md) and [troubleshooting](docs/troubleshooting.md) |
-| Fix a bug or propose a workflow | [Contribution guide](CONTRIBUTING.md) |
-| Report a vulnerability | [Private reporting](SECURITY.md) |
+[Build and test](docs/README.md) · [Configure providers](docs/authentication.md) · [Troubleshoot](docs/troubleshooting.md) · [Contribute](CONTRIBUTING.md) · [Report a vulnerability privately](SECURITY.md)
 
 ## Open source and hosting
 
-RunOrgs is available under the [Apache License 2.0](LICENSE). You can use, modify, sell and host it under those terms. See [distribution guidance](docs/licensing.md) and [third-party notices](THIRD_PARTY_NOTICES.txt).
+RunOrgs is available under the [Apache License 2.0](LICENSE). You can use, modify, sell and host it under those terms. See the [distribution guide](docs/licensing.md) and [third-party notices](THIRD_PARTY_NOTICES.txt).
 
-We’re exploring an optional paid **RunOrgs Cloud** for teams that want managed computers and work that continues when the desktop closes. There’s no hosted service to sign up for today. [Read the roadmap](docs/cloud.md).
+You can [self-host the coordinator](docs/self-hosting.md) today. An optional paid **RunOrgs Cloud** for managed workers, computers and backups is on the [roadmap](docs/cloud.md). There’s no hosted service to sign up for yet.

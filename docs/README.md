@@ -29,6 +29,8 @@ The macOS configuration uses an ad hoc signature for local evaluation. On Apple 
 
 Follow [local setup](execution-report.md#run-it-locally). Review the [compatibility matrix](compatibility.md) and [provider setup](authentication.md) before sharing company information. Use **Settings → Execution** for schedules, activity limits and background operation.
 
+The [Fieldwork Press walkthrough](../README.md#from-a-request-to-a-draft) follows three employees from a CEO assignment to an unsent draft. It shows how to inspect the URL, take control of the reader and check the result against the saved source.
+
 [Architecture](architecture.md) · [Browsers](browser-environments.md) · [Governance](governance.md) · [Self-hosting](self-hosting.md) · [AWS](aws.md) · [Recovery](troubleshooting.md)
 
 ## Start with the demo
