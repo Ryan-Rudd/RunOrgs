@@ -62,6 +62,12 @@ export async function loadModules(requested, freeze = false) {
     write: false,
     metafile: true,
   })
+  const evaluationInputs = Object.keys(build.metafile.inputs).filter((name) =>
+    /^(?:eval\/benchmarks\/|scripts\/[^/]*bench|electron\/intelligence\/quality\/(?:pairs|holdout|benchmark)\.)/.test(
+      name,
+    ),
+  )
+  assert.deepEqual(evaluationInputs, [], 'Evaluation fixtures must stay outside the generation bundle')
   const output = build.outputFiles[0].contents
   const bundle = sha(output)
   if (freeze) {
@@ -236,12 +242,33 @@ async function run(requested, all, live) {
     records.filter((r) => r.plan?.experience?.length).length,
   )
   if (!live) return
-  const installed = (await (await fetch(host + 'tags', { redirect: 'error' })).json()).models
-  assert.equal(installed.find((m) => m.name === model)?.digest, digest, 'Missing pinned local model')
+  await runPrepared(records)
+}
+async function checkLocal() {
+  const response = await fetch(host + 'tags', { redirect: 'error', signal: AbortSignal.timeout(10_000) })
+  assert(response.ok, 'Cannot inspect local model inventory')
+  const installed = (await response.json()).models.find((m) => m.name === model)
+  assert(
+    installed && !installed.remote_host && !installed.remote_model && installed.size > 0,
+    'Local model required',
+  )
+  assert.equal(installed.digest, digest, 'Missing pinned local model')
+}
+export async function runPrepared(records) {
+  await checkLocal()
   for (const record of records) {
     const { id, arm, seed, options, system, prompt } = record
+    assert.match(id, /^[A-Z][0-9]+$/)
+    assert.match(arm, /^[A-I]$/)
+    assert.ok(Number.isSafeInteger(seed))
+    assert.equal(record.version, hash({ fingerprint: record.fingerprint, system, prompt }))
     const path = file(id, arm, seed)
-    if (existsSync(path)) continue
+    if (existsSync(path)) {
+      const previous = read(path)
+      assert.equal(previous.version, record.version, 'Changed request ' + id + arm)
+      assert(!previous.error, 'Existing failed request requires a new run ID')
+      continue
+    }
     const messages = [
       { role: 'system', content: system },
       { role: 'user', content: prompt },
@@ -260,6 +287,7 @@ async function run(requested, all, live) {
       const out = await response.json()
       assert.equal(out.model, model)
       assert.equal(out.done, true)
+      assert(!out.message?.tool_calls?.length)
       assert.equal(typeof out.message.content, 'string')
       Object.assign(record, {
         reply: out.message.content,
@@ -278,6 +306,7 @@ async function run(requested, all, live) {
     console.log(arm, id, seed, record.input, record.output, Math.round(record.wallMs), record.error || record.stop)
     if (record.error) throw Error('Stopping after failed request to preserve first attempts')
   }
+  await checkLocal()
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
   run(process.argv[2] || arms, process.argv.includes('--all'), process.argv.includes('--live')).catch((e) => {
