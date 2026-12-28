@@ -613,7 +613,7 @@ export function Settings({ tab }: { tab?: string }) {
             <Row label="Updates" note="Automatic updates are not configured." />
             <Row
               label="License"
-              note="No project license declared. Third-party components retain their own licenses."
+              note="Apache License 2.0. Third-party components retain their own licenses."
             />
             <Row
               label="Open-source acknowledgements"

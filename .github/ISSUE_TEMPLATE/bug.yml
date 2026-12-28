@@ -1,0 +1,46 @@
+name: Bug report
+description: Help us reproduce a problem in RunOrgs.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report will be public. Use demo data. Keep credentials, private messages,
+        workspace exports, databases and unedited logs out of the report.
+        For a security issue, follow the [security policy](https://github.com/Ryan-Rudd/RunOrgs/blob/main/SECURITY.md) instead.
+  - type: dropdown
+    id: runtime
+    attributes:
+      label: Where did the problem occur?
+      options:
+        - Packaged desktop app
+        - Desktop development build
+        - Browser preview
+        - Installation, build or tests
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Version and operating system
+      description: Include a RunOrgs version or commit, OS and architecture. Add the browser or Node.js version if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Start from a fresh demo workspace when possible.
+      placeholder: |
+        1. Open the demo.
+        2. Take control of James Foster's computer.
+        3. Edit a cell and reopen the workbook.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened and what did you expect?
+      description: Mention how often this happens. Include only the relevant, redacted error message.
+    validations:
+      required: true

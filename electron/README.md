@@ -1,5 +1,22 @@
 # Native runtime
 
+[Project home](../README.md) · [Desktop guide](../docs/README.md) · [Security](../SECURITY.md)
+
+## Where an edit goes
+
+An edit to a spreadsheet cell starts in one window. The main process commits the patch to SQLite, then publishes the change to the other windows. The browser preview has its own storage path.
+
+```mermaid
+flowchart TD
+  UI["Conversation or computer window"] --> Store["Workspace store"]
+  Store -->|Desktop| IPC["Isolated preload · typed requests"]
+  IPC --> Main["Main process · validate sender and patch"]
+  Main -->|Transaction| DB[("Local SQLite")]
+  DB -->|After commit| Sibling["Other open windows"]
+  Store -->|Browser preview| Preview[("IndexedDB")]
+  Preview -->|BroadcastChannel| Tabs["Other preview tabs"]
+```
+
 ## Process boundaries
 
 The renderer owns views and business interactions. It calls the typed `window.desktop` surface defined in [bridge.ts](bridge.ts). The preload runs in an isolated, sandboxed context. It forwards named operations and strips event objects before calling renderer listeners. The main process checks the sender's frame and URL, validates edits, writes SQLite transactions and owns all credential handling. The bridge has no shell, general HTTP request, filesystem path, arbitrary IPC or plaintext credential reader.

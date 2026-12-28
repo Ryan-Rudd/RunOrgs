@@ -1,0 +1,29 @@
+name: Feature request
+description: Describe a workflow that RunOrgs could support or improve.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This request will be public. Use fictional examples and remove credentials,
+        company data and personal information from text and images.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Who is doing the work? Where does the current workflow fall short?
+      placeholder: I review several companies each morning and switch tabs to find each pending decision.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a good result look like?
+      description: Give a specific example someone could use to verify the change.
+    validations:
+      required: true
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: What should stay under the owner's control?
+      description: For changes involving company data or external actions, describe what needs permission or approval.

@@ -3,9 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Local desktop workspace for operating AI organizations",
+  "description": "Desktop simulation for supervising AI teams across multiple companies",
   "main": "dist-electron/main.cjs",
   "author": "RunOrgs",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ryan-Rudd/RunOrgs.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Ryan-Rudd/RunOrgs/issues"
+  },
+  "homepage": "https://github.com/Ryan-Rudd/RunOrgs#readme",
   "scripts": {
     "dev": "npm run desktop && concurrently -k \"vite\" \"wait-on http://127.0.0.1:5186 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5186 electron .\"",
     "preview": "vite",
@@ -19,7 +28,9 @@
     "test": "vitest run",
     "e2e": "npm run build && playwright test",
     "smoke": "node scripts/desktop-smoke.mjs",
-    "visual": "node scripts/visual.mjs"
+    "visual": "node scripts/visual.mjs",
+    "docs:media": "node scripts/docs-media.mjs",
+    "notices": "node scripts/third-party-notices.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.1",
@@ -100,7 +111,11 @@
       "target": [
         "nsis"
       ]
-    }
+    },
+    "extraResources": [
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.txt"
+    ]
   },
   "overrides": {
     "exceljs": {
