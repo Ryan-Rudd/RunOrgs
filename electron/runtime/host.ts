@@ -7,97 +7,123 @@ import { usesHermes } from '../../src/operations/execution'
 import { modelEndpoint } from '../discovery'
 import { selectKnowledge } from './knowledge'
 import { methods } from './types'
+import { runtimeDepartment, runtimeKeys } from './adapters/preferences'
 import { call } from './transport'
 
 function project(w: Workspace) {
   return w.orgs
     .filter(usesHermes)
-    .map(({ id, name, settings, employees, timezone, policies, autonomy, paused, objective, knowledge }) => ({
-      knowledge: selectKnowledge({ id, settings, knowledge }),
-      id,
-      name,
-      timezone,
-      policies,
-      autonomy,
-      paused,
-      objective,
-      settings: Object.fromEntries(
-        Object.entries(settings).filter(([k]) =>
-          [
-            'execution',
-            'intelligenceEnabled',
-            'intelligenceLearning',
-            'intelligenceDepth',
-            'intelligenceReview',
-            'intelligenceRevisions',
-            'intelligenceBudget',
-            'intelligenceResearch',
-            'intelligenceModel',
-            'intelligenceExpertise',
-            'intelligenceExamples',
-            'intelligenceAlternatives',
-            'intelligenceSpecificity',
-            'intelligenceProfile',
-            'intelligenceDisabledModules',
-            'intelligenceWeights',
-            'employeeDesktop',
-            'desktopDomains',
-            'knowledgeLimit',
-            'maxChildren',
-            'approveDelegation',
-            'approveFiles',
-            'suspendCommunication',
-            'monthlyBudget',
-            'workerLimit',
-          ].includes(k),
-        ),
-      ),
-      employees: employees.map(
-        ({
-          id,
-          name,
-          department,
-          role,
-          managerId,
-          schedule,
-          autonomy,
-          paused,
-          archived,
-          permissions,
-          profile,
-        }) => ({
-          id,
-          name,
-          department,
-          role,
-          managerId,
-          schedule,
-          autonomy,
-          paused,
-          archived,
-          permissions,
-          status: 'Idle',
-          profile: Object.fromEntries(
-            Object.entries(profile || {}).filter(([k]) =>
+    .map(
+      ({
+        id,
+        name,
+        settings,
+        departments,
+        employees,
+        timezone,
+        policies,
+        autonomy,
+        paused,
+        objective,
+        knowledge,
+      }) => ({
+        knowledge: selectKnowledge({ id, settings, knowledge }),
+        id,
+        name,
+        timezone,
+        policies,
+        autonomy,
+        paused,
+        objective,
+        settings: Object.fromEntries(
+          Object.entries({ ...settings, runtimeGlobal: w.prefs.runtime }).filter(
+            ([k, v]) =>
+              v !== undefined &&
               [
-                'purpose',
-                'intelligencePacks',
-                'desktopMode',
-                'desktopPreset',
-                'computer',
-                'responsibilities',
-                'communication',
-                'escalation',
-                'timezone',
-                'days',
-                'start',
-                'end',
+                'execution',
+                'runtime',
+                'runtimeGlobal',
+                'intelligenceEnabled',
+                'intelligenceLearning',
+                'intelligenceDepth',
+                'intelligenceReview',
+                'intelligenceRevisions',
+                'intelligenceBudget',
+                'intelligenceResearch',
+                'intelligenceModel',
+                'intelligenceExpertise',
+                'intelligenceExamples',
+                'intelligenceAlternatives',
+                'intelligenceSpecificity',
+                'intelligenceProfile',
+                'intelligenceDisabledModules',
+                'intelligenceWeights',
+                'employeeDesktop',
+                'desktopDomains',
+                'knowledgeLimit',
+                'maxChildren',
+                'approveDelegation',
+                'approveFiles',
+                'suspendCommunication',
+                'monthlyBudget',
+                'workerLimit',
               ].includes(k),
-            ),
           ),
-        }),
-      ),
-    }))
+        ),
+        employees: employees.map(
+          ({
+            id,
+            name,
+            department,
+            role,
+            managerId,
+            schedule,
+            autonomy,
+            paused,
+            archived,
+            permissions,
+            profile,
+          }) => ({
+            id,
+            name,
+            department,
+            role,
+            managerId,
+            schedule,
+            autonomy,
+            paused,
+            archived,
+            permissions,
+            status: 'Idle',
+            profile: Object.fromEntries(
+              Object.entries({
+                ...profile,
+                runtimeDepartment: runtimeDepartment(departments, { department })?.data?.runtime,
+              }).filter(
+                ([k, v]) =>
+                  v !== undefined &&
+                  [
+                    ...runtimeKeys,
+                    'runtimeDepartment',
+                    'purpose',
+                    'intelligencePacks',
+                    'desktopMode',
+                    'desktopPreset',
+                    'computer',
+                    'responsibilities',
+                    'communication',
+                    'escalation',
+                    'timezone',
+                    'days',
+                    'start',
+                    'end',
+                  ].includes(k),
+              ),
+            ),
+          }),
+        ),
+      }),
+    )
 }
 
 export class RuntimeHost {
@@ -218,6 +244,7 @@ export class RuntimeHost {
         'computer',
         'drive',
         'config',
+        'adapters',
         'emergency',
         'health',
       ].includes(method)
@@ -256,6 +283,33 @@ export class RuntimeHost {
       if (choice.response !== 1) return ''
       return this.rpc('select', { checkout })
     }
+    if (method === 'localFallback') {
+      if (this.remote) throw Error('Switching to a local fallback requires the local service.')
+      const data = z
+        .object({
+          model: z
+            .string()
+            .max(300)
+            .regex(/^[\w.\-/:@+]+$/),
+          endpoint: z.string().max(2048),
+        })
+        .parse(payload)
+      const endpoint = new URL(modelEndpoint('Ollama', data.endpoint))
+      if (!['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname)) throw Error('Invalid fallback server.')
+      const choice = await dialog.showMessageBox(win, {
+        type: 'question',
+        message: 'Switch all live companies to local Ollama?',
+        detail:
+          endpoint.origin +
+          '\nModel ' +
+          data.model +
+          '\nThis replaces the shared provider. Nothing will be submitted or retried. Reconnect your previous provider in Infrastructure when needed.',
+        buttons: ['Cancel', 'Switch provider'],
+        cancelId: 0,
+        defaultId: 0,
+      })
+      if (choice.response !== 1 || this.read()?.prefs.locked) throw Error('Provider change cancelled.')
+    }
     if (method === 'configure') {
       const data = z
         .object({ provider: z.string(), endpoint: z.string().optional(), model: z.string().max(300) })
@@ -291,6 +345,7 @@ export class RuntimeHost {
       [
         'snapshot',
         'intelligence',
+        'budget',
         'decision',
         'control',
         'enqueue',
@@ -300,6 +355,7 @@ export class RuntimeHost {
         'schedule',
         'schedules',
         'configure',
+        'localFallback',
         'emergency',
         'health',
       ].includes(method)

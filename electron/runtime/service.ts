@@ -9,8 +9,8 @@ import { browserCommand } from './browserContract'
 import { oauth, cancelActiveLogin } from './auth'
 import { selectKnowledge } from './knowledge'
 import { awsRequest } from './aws'
-import { runHermes } from './hermes'
-import type { Connection } from './types'
+import { runEmployee, describeRuntimes, localDigest, validateRuntimePreferences } from './adapters'
+import type { Connection, RuntimeCatalog } from './types'
 
 const projection = org
   .pick({
@@ -72,7 +72,7 @@ export class Service {
     this.coordinator = new Coordinator(
       root,
       this.browser,
-      runHermes,
+      runEmployee,
       () => ({
         ...this.route,
         checkout: this.checkout,
@@ -91,7 +91,7 @@ export class Service {
     const { provider, model, endpoint } = this.route
     if (provider === 'Ollama' || provider === 'openai-codex') {
       try {
-        await this.configure({ provider, model, endpoint })
+        await this.configure({ provider, model, endpoint }, this.route.localDigest)
       } catch {
         /* Leave offline until verified by owner. */
       }
@@ -111,9 +111,21 @@ export class Service {
     this.key = undefined
     this.route = { ...empty }
     this.coordinator.ledger.set('connection', this.route)
+    this.coordinator.ledger.set('fallbackConnection', null)
     for (const control of this.coordinator.active.values()) control.abort()
   }
-  private async configure(input: unknown) {
+  private fallback() {
+    return this.coordinator.ledger.get<RuntimeCatalog['fallback']>('fallbackConnection', undefined) || undefined
+  }
+  private assertIdle() {
+    const c = this.coordinator
+    if (
+      c.active.size ||
+      c.db.prepare("SELECT 1 FROM job WHERE state IN ('queued','blocked','running','waiting') LIMIT 1").get()
+    )
+      throw Error('Complete or stop outstanding work before changing the shared provider.')
+  }
+  private async configure(input: unknown, expectedDigest?: string, fallback?: () => void) {
     if (this.installation) throw Error('Wait for installation to finish.')
     const { provider, model, endpoint, key } = config.parse(input)
     const generation = ++this.generation
@@ -134,15 +146,30 @@ export class Service {
       if (!catalog.includes(model)) throw Error('Model not found in this provider catalog. Use its exact ID.')
     }
     const vision = provider === 'Ollama' ? await ollamaVision(model, endpoint) : undefined
+    // Preserve ordinary Hermes connections even if this server cannot attest to
+    // an installed local model. The direct runtime requires a bound digest.
+    const digest =
+      provider === 'Ollama'
+        ? await localDigest({ provider, model, endpoint }, this.lifetime.signal).catch(() => undefined)
+        : undefined
+    if (expectedDigest && expectedDigest !== digest)
+      throw Error('The installed model changed. Verify the model again in Infrastructure.')
     if (generation !== this.generation || this.closing) throw Error('Connection changed. Try again.')
+    fallback?.()
     this.key = key
-    this.route = { provider, model, endpoint, vision, ready: true, verifiedAt: Date.now() }
+    this.route = { provider, model, endpoint, vision, ready: true, verifiedAt: Date.now(), localDigest: digest }
+    if (digest)
+      this.coordinator.ledger.set('fallbackConnection', {
+        model,
+        endpoint: endpoint || 'http://127.0.0.1:11434',
+        digest,
+      })
     this.coordinator.ledger.set('connection', this.route)
     return this.route
   }
   async request(method: string, data: unknown, remote = false): Promise<unknown> {
     if (this.closing) throw Error('Execution service is shutting down.')
-    if (remote && ['install', 'select', 'oauth', 'aws'].includes(method))
+    if (remote && ['install', 'select', 'oauth', 'aws', 'localFallback'].includes(method))
       throw Error('This operation requires a local service.')
     const c = this.coordinator,
       l = c.ledger
@@ -154,6 +181,7 @@ export class Service {
           if (keys.has(id.parse(o.id)) || o.settings.execution !== 'hermes')
             throw Error('Invalid execution company.')
           o.knowledge = selectKnowledge(o)
+          validateRuntimePreferences(o)
           keys.add(o.id)
           const staff = new Set<string>()
           for (const e of o.employees) {
@@ -189,6 +217,11 @@ export class Service {
       }
       case 'intelligence':
         return c.intelligence.request(data)
+      case 'budget': {
+        const { orgId } = z.object({ orgId: id }).parse(data)
+        if (!l.get<string[]>('enabled', []).includes(orgId)) throw Error('Company is not enabled for execution.')
+        return c.budget.request(orgId, data)
+      }
       case 'enqueue':
         return c.enqueue(data)
       case 'decision':
@@ -219,6 +252,44 @@ export class Service {
       }
       case 'config':
         return this.route
+      case 'adapters':
+        return {
+          adapters: describeRuntimes(this.route),
+          fallback: remote || (this.route.localDigest && this.route.ready) ? undefined : this.fallback(),
+        } satisfies RuntimeCatalog
+      case 'localFallback': {
+        const args = z
+          .strictObject({
+            orgId: id,
+            employeeId: id,
+            model: config.shape.model,
+            endpoint: z.string().max(2048),
+            digest: z.string().regex(/^[a-f\d]{64}$/i),
+          })
+          .parse(data)
+        const check = () => {
+          this.assertIdle()
+          const { e } = c.authorize(args.orgId, args.employeeId)
+          if (e.profile?.runtimeFallback !== 'local')
+            throw Error('Enable the local fallback for this employee first.')
+          const stored = this.fallback()
+          if (
+            !stored ||
+            stored.model !== args.model ||
+            stored.digest !== args.digest ||
+            stored.endpoint !== args.endpoint
+          )
+            throw Error('The saved fallback changed. Verify it in Infrastructure.')
+        }
+        check()
+        const configured = await this.configure(
+          { provider: 'Ollama', endpoint: args.endpoint, model: args.model },
+          args.digest,
+          check,
+        )
+        l.log(args.orgId, 'Runtime', 'Owner switched the shared provider to the verified local fallback.')
+        return configured
+      }
       case 'configure': {
         if (remote && config.parse(data).provider === 'openai-codex')
           throw Error('Codex requires a local connection.')

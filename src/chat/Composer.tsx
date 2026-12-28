@@ -300,7 +300,7 @@ function ComposeBox({
   if (connected && (external || thread.sourceId || thread.members.length !== 1))
     return (
       <div className="ro-offline">
-        Hermes supports one employee per conversation.
+        Live conversations support one employee at a time.
         <button className="btn" onClick={() => open('newChat', lead.id)}>
           New conversation
         </button>
@@ -397,7 +397,7 @@ function ComposeBox({
         onDrop={(e) => {
           e.preventDefault()
           if (connected) {
-            toast('Hermes accepts text only. The files were not attached.')
+            toast('This employee accepts text only. The files were not attached.')
             return
           }
           if (!external && !loading) void attach(Array.from(e.dataTransfer.files))
@@ -475,7 +475,7 @@ function ComposeBox({
           onPaste={(e) => {
             if (connected && e.clipboardData.files.length) {
               e.preventDefault()
-              toast('Paste plain text to send it to Hermes.')
+              toast('Paste plain text to send it to this employee.')
               return
             }
             if (external || loading || !e.clipboardData.files.length) return
@@ -500,7 +500,7 @@ function ComposeBox({
                 </button>
                 <label
                   className="row muted"
-                  title="Ask Hermes to use this employee’s desktop for this task. Approval rules still apply."
+                  title="Ask this employee to use their desktop for this task. Approval rules still apply."
                 >
                   <input
                     type="checkbox"

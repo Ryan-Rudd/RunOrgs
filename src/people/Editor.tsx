@@ -190,7 +190,7 @@ export function Editor({
       </div>
     )
   if (section === 'Intelligence') {
-    if (connected) return <RuntimeModel settings={!appointing} />
+    if (connected) return <RuntimeModel settings={!appointing} person={person} set={set} />
     const providerName = profile.provider || org.settings.provider
     const provider = providers.find((p) => p.name === providerName)
     return (

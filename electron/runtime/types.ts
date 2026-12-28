@@ -1,5 +1,29 @@
 import type { Approval, Org, Employee, Item } from '../../src/model'
 
+export type RuntimeId = 'hermes' | 'local'
+export type RuntimeQuality = 'fast' | 'balanced' | 'thorough'
+export type RuntimeDescription = {
+  id: RuntimeId
+  name: string
+  version: string
+  ready: boolean
+  reason?: string
+  platforms: string[]
+  models: string
+  tools: string
+  streaming: boolean
+  sessions: string
+  cost: string
+  authentication: string
+  computer: string
+  cancellation: string
+  limitations: string
+}
+export type RuntimeCatalog = {
+  adapters: RuntimeDescription[]
+  fallback?: { model: string; endpoint: string; digest: string }
+}
+
 export type LiveJob = {
   id: string
   taskId: string
@@ -11,6 +35,16 @@ export type LiveJob = {
   created: number
   updated: number
   parentId?: string
+  projectId?: string
+  work?: {
+    mode: 'analysis' | 'review' | 'revision'
+    after: string[]
+    batch: string
+    sources?: { id: string; digest: string; characters: number }[]
+  }
+  deadline?: number
+  scheduleId?: string
+  budgetHeld?: boolean
   status: 'queued' | 'running' | 'failed' | 'cancelled' | 'completed' | 'waiting' | 'blocked'
   result?: string
   summary?: string
@@ -31,6 +65,12 @@ export type LiveJob = {
     revision?: string
   }
   model?: string
+  runtime?: RuntimeId
+  runtimePolicy?: string
+  runtimeOverride?: RuntimeId
+  runtimeReason?: string
+  runtimeQuality?: RuntimeQuality
+  runtimeFallback?: 'local'
   revision?: number
   researchRead?: boolean
   siteOrigin?: string
@@ -55,6 +95,7 @@ export type Connection = {
   ready: boolean
   vision?: boolean
   verifiedAt?: number
+  localDigest?: string
 }
 export type EventRow = {
   seq: number
@@ -105,6 +146,8 @@ export type Stats = {
   remote: boolean
 }
 export const methods = [
+  'adapters',
+  'localFallback',
   'discover',
   'install',
   'config',
@@ -116,6 +159,7 @@ export const methods = [
   'drive',
   'computer',
   'intelligence',
+  'budget',
   'enqueue',
   'control',
   'emergency',

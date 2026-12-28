@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { flush, update, useApp, secondary } from '../store'
 import type { Org, Task } from '../model'
 import { usesHermes as live } from '../operations/execution'
-import type { LiveJob, Snapshot, Method } from '../../electron/runtime/types'
+import type { LiveJob, Snapshot, Method, RuntimeId } from '../../electron/runtime/types'
 export { live }
 export type { LiveJob }
 
@@ -58,6 +58,7 @@ async function queue(
   parentId?: string,
   desktop = false,
   model?: string,
+  runtime?: RuntimeId,
 ) {
   const o = useApp.getState().ws.orgs.find((o) => o.id === orgId)
   if (!o || !live(o)) throw Error('Select a live organization.')
@@ -83,6 +84,7 @@ async function queue(
     parentId,
     ...(desktop ? { desktop: true } : {}),
     ...(model ? { model } : {}),
+    ...(runtime ? { runtime } : {}),
     id: crypto.randomUUID(),
   })
 }
@@ -104,6 +106,7 @@ export function assignLive(
   parentId?: string,
   desktop = false,
   model?: string,
+  runtime?: RuntimeId,
 ) {
   return queue(
     orgId,
@@ -114,6 +117,7 @@ export function assignLive(
     parentId,
     desktop,
     model,
+    runtime,
   )
 }
 export async function controlLive(orgId: string, taskId: string, action: 'stop' | 'retry') {
@@ -156,9 +160,12 @@ function project(o: Org, j: LiveJob, all: LiveJob[]) {
     at: j.created,
     conversationId: j.conversationId,
     parentId: j.parentId,
-    dependencies: j.depends ? [j.depends] : undefined,
+    dependencies: j.work?.after ?? (j.depends ? [j.depends] : undefined),
     data: {
       live: true,
+      projectId: j.projectId || '',
+      deadline: j.deadline || 0,
+      report: j.work?.mode || '',
       updated: j.updated,
       runtimeStatus: j.status,
       needsReview,

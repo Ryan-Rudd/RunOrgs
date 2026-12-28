@@ -840,3 +840,83 @@ describe('typed employee computer operations', () => {
     expect(run.mock.calls.at(-1)![0].instructions).toContain('desktopDocument')
   })
 })
+
+describe('project reports', () => {
+  function panel() {
+    const first = randomUUID(),
+      second = randomUUID()
+    return {
+      orgId: 'a',
+      projectId: 'goal',
+      work: [
+        { id: first, employeeId: 'analyst', text: 'Report A', title: 'A', mode: 'analysis', after: [] },
+        { id: second, employeeId: 'editor', text: 'Report B', title: 'B', mode: 'analysis', after: [] },
+        {
+          id: randomUUID(),
+          employeeId: 'chief',
+          text: 'Compare the reports',
+          title: 'Decision',
+          mode: 'review',
+          after: [first, second],
+        },
+      ],
+    }
+  }
+  it('runs independent reports, binds full inputs to a review, persists and deduplicates', async () => {
+    const plan = panel()
+    run.mockImplementation(async (input) => response('Notes from ' + input.employeeId))
+    owner.enqueue(plan)
+    await advance()
+    expect(run).toHaveBeenCalledTimes(2)
+    await owner.close()
+    owner = create()
+    owner.enqueue(plan)
+    await advance()
+    const r = job(plan.work[2].id)
+    expect(r.status).toBe('completed')
+    expect(r.work?.sources).toHaveLength(2)
+    expect(run.mock.calls[2][0].sessionId).toBeUndefined()
+    expect(run.mock.calls[2][0].prompt).toContain('Notes from analyst')
+    expect(run.mock.calls[2][0].prompt).toContain('Notes from editor')
+    expect(() => owner.enqueue({ ...plan, projectId: 'different' })).toThrow()
+    owner.sync([org, company('b')])
+    for (const scope of [{ orgId: 'b' }, { projectId: 'different' }])
+      expect(() => owner.enqueue({ ...plan, ...scope, work: [{ ...plan.work[2], id: randomUUID() }] })).toThrow()
+  })
+  it('rejects cycles and missing employees without partial work', () => {
+    const plan = panel()
+    plan.work[1].after = [plan.work[2].id]
+    expect(() => owner.enqueue(plan)).toThrow()
+    plan.work[1].after = []
+    plan.work[2].employeeId = 'unknown'
+    expect(() => owner.enqueue(plan)).toThrow()
+    expect(snapshot().jobs).toHaveLength(0)
+  })
+  it('stops at failed reports and rejects actions', async () => {
+    const plan = panel()
+    run.mockResolvedValueOnce(response(file))
+    owner.enqueue(plan)
+    await advance()
+    await advance()
+    expect(job(plan.work[0].id).status).toBe('failed')
+    expect(job(plan.work[2].id).status).toBe('failed')
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(snapshot().reviews).toHaveLength(0)
+  })
+  it('allows parallel direct reports and checks authority again before starting them', async () => {
+    await propose(
+      JSON.stringify({
+        action: 'delegate',
+        employee: '1',
+        instructions: 'Count units',
+        parallel: [{ employee: '2', instructions: 'Review prices' }],
+      }),
+    )
+    expect(snapshot().jobs.filter((t) => t.source === 'employee' && t.status === 'queued')).toHaveLength(2)
+    org.employees[0].permissions = { delegate: false }
+    owner.sync([org])
+    await advance()
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(snapshot().jobs.filter((t) => t.status === 'failed')).toHaveLength(2)
+  })
+})

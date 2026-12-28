@@ -22,6 +22,8 @@ export function LiveTaskControls({ org, task }: { org: Org; task: Task }) {
   const manager = org.employees.find((e) => e.id === employee?.managerId)
   const metadata = [
     ['Organization', org.name],
+    ['Runtime selection', job?.localOnly ? 'Local operation' : job?.runtimeReason],
+    ['Quality', !job?.localOnly ? job?.runtimeQuality : undefined],
     ['Responsible manager', manager?.name || 'Owner'],
     ['Source', job && stateLabel(job.source)],
     ['Priority', job?.priority],
@@ -39,7 +41,10 @@ export function LiveTaskControls({ org, task }: { org: Org; task: Task }) {
   return (
     <section className="stack">
       <div>
-        <h4>Hermes · {stateLabel(state)}</h4>
+        <h4>
+          {job?.localOnly ? 'Local operation' : job?.runtime === 'local' ? 'RunOrgs Local' : 'Hermes'} ·{' '}
+          {stateLabel(state)}
+        </h4>
         {issue && (
           <p className="danger" role="alert">
             {String(issue)}
@@ -128,6 +133,9 @@ export function LiveTaskControls({ org, task }: { org: Org; task: Task }) {
                 text.trim() === task.title ? '' : text.trim(),
                 thread?.id,
                 task.parentId,
+                !!job?.desktop,
+                job?.model,
+                job?.runtimeOverride,
               )
               setRevising(false)
               toast('Revised task submitted.')

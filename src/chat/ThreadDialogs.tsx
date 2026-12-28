@@ -125,7 +125,7 @@ export function NewConversation() {
         </div>
         {connected && (
           <p className="muted">
-            Choose one employee for a private Hermes session. File attachments, group chat and cross-company
+            Choose one employee for a private conversation. File attachments, group chat and cross-company
             delivery are unavailable here.
           </p>
         )}
@@ -496,7 +496,7 @@ export function ConversationHistory() {
                     },
                     'separator',
                     {
-                      label: live(org) ? 'Hermes history · archive only' : 'Delete conversation',
+                      label: live(org) ? 'Live history · archive only' : 'Delete conversation',
                       disabled: live(org),
                       icon: Trash2,
                       danger: true,

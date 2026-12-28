@@ -50,7 +50,11 @@ export const sheetRows = z
 const value = z.string().trim().min(1).max(12000)
 const assignment = z.strictObject({ employee: z.string().max(150), instructions: value })
 export const actionSchema = z.discriminatedUnion('action', [
-  assignment.extend({ action: z.literal('delegate'), then: assignment.optional() }),
+  assignment.extend({
+    action: z.literal('delegate'),
+    then: assignment.optional(),
+    parallel: z.array(assignment).min(1).max(4).optional(),
+  }),
   z.strictObject({ action: z.literal('desktopResearch'), url: z.url().max(1600) }),
   z.strictObject({ action: z.literal('spreadsheet'), name: safeName('ods'), rows: sheetRows }),
   z.strictObject({ action: z.literal('shareSpreadsheet'), note: z.string().trim().min(1).max(1500) }),
@@ -100,7 +104,11 @@ export function resolveReport(o: ExecutionOrg, e: Employee, ref: string) {
   if (selected.length !== 1) throw Error('Select one active direct report within this company.')
   return selected[0]
 }
-function operationRules(o: ExecutionOrg, e: Employee, action: 'delegate' | 'browse' | 'communication' | 'files') {
+export function operationRules(
+  o: ExecutionOrg,
+  e: Employee,
+  action: 'delegate' | 'browse' | 'communication' | 'files',
+) {
   if (e.archived || e.paused || o.paused || e.permissions?.[action] === false)
     throw Error('Employee or capability suspended.')
   const org = { ...newOrg(), ...o }
@@ -147,6 +155,16 @@ export function policy(o: ExecutionOrg, e: Employee, p: Proposal) {
   if (p.action === 'delegate') {
     const target = resolveReport(o, e, p.employee)
     p.employee = target.id
+    if (p.parallel) {
+      if (p.then) throw Error('Choose parallel or sequential work.')
+      const seen = new Set([target.id])
+      for (const branch of p.parallel) {
+        const report = resolveReport(o, e, branch.employee)
+        if (seen.has(report.id)) throw Error('Use distinct reports for parallel work.')
+        seen.add(report.id)
+        branch.employee = report.id
+      }
+    }
     if (p.then) {
       const second = resolveReport(o, e, p.then.employee)
       if (second === target) throw Error('Two separate employees are required.')
@@ -191,14 +209,14 @@ export function description(o: ExecutionOrg, p: Proposal) {
   if (p.action === 'research') return { title: 'Read a public page', body: p.url, recipient: '' }
   if (p.action === 'draft') return { title: 'Review an external draft', body: p.body, recipient: p.recipient }
   if (p.action === 'file') return { title: 'Create ' + p.name, body: p.body, recipient: '' }
-  const jobs = [p, ...(p.then ? [p.then] : [])]
+  const jobs = [p, ...(p.then ? [p.then] : (p.parallel ?? []))]
   return {
     title: 'Delegate work',
     recipient: '',
     body: JSON.stringify(
       jobs.map((j, index) => ({
         step: index + 1,
-        after: index || undefined,
+        after: (p.then && index) || undefined,
         name: o.employees.find((e) => e.id === j.employee)?.name,
         id: j.employee,
         instructions: j.instructions,
@@ -248,7 +266,7 @@ export function instructions(o: ExecutionOrg, e: Employee, j: LiveJob, hasDeskto
     ...(list.length
       ? [
           'Direct reports [number,name,role]: ' + JSON.stringify(list),
-          'To delegate: {"action":"delegate","employee":"1","instructions":"task"}. Optional second dependent assignment: add "then":{"employee":"2","instructions":"task using first result"} to the object.',
+          'To delegate: {"action":"delegate","employee":"1","instructions":"task"}. Optional second dependent assignment: add "then":{"employee":"2","instructions":"task using first result"} to the object. For independent non-desktop work instead add "parallel":[{"employee":"2","instructions":"another task"}] using up to four more distinct direct reports.',
         ]
       : []),
     ...(guest
