@@ -4,7 +4,7 @@ import { levels, type Employee, type Options } from '../model'
 import { live } from '../runtime/client'
 import { RuntimeModel } from './RuntimeModel'
 import { useApp, useOrg } from '../store'
-import { Picture } from '../onboarding/Picture'
+import { BotPicker } from '../Bot'
 import { effectivePolicy } from '../operations/policy'
 import { availableAction, capabilities } from '../operations/capabilities'
 import { canReportTo } from './hierarchy'
@@ -87,7 +87,7 @@ export function Editor({
     return (
       <div className="stack">
         <div className="pe-name row">
-          <Picture value={person.photo} name={person.name} onChange={(photo) => set({ ...person, photo })} />
+          <BotPicker value={person.photo} seed={person.id} onChange={(photo) => set({ ...person, photo })} />
           <label className="field grow">
             Name
             <input

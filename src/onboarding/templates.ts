@@ -1,3 +1,4 @@
+import { presetAvatar } from '../avatar'
 import { uid, type Employee } from '../model'
 import { templates as roles } from '../people/roles'
 import { canReportTo } from '../people/hierarchy'
@@ -21,7 +22,7 @@ function employee(name: string, role: string, department: string, avatar: number
     managerId,
     status: 'Idle',
     schedule: 'Always available',
-    photo: avatar ? '/avatars/' + avatar + '.webp' : undefined,
+    photo: avatar ? presetAvatar(avatar) : undefined,
     profile: { computer: 'Dedicated' },
   }
 }

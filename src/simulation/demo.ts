@@ -1,3 +1,4 @@
+import { presetAvatar } from '../avatar'
 import { newOrg, type Approval, type Org, type Task, type Workspace } from '../model'
 import { draftFor, noteRow, pilot, prospectRow } from './prospects'
 import { prepare } from './provision'
@@ -5,7 +6,7 @@ import { games, statkin, stride, studio, type Scenario } from './scenarios'
 
 const minute = 60_000
 const initial = 18
-const leadPortrait: Record<string, number> = { games: 14, statkin: 16, srdreams: 15 }
+const leadAvatar: Record<string, number> = { games: 14, statkin: 16, srdreams: 15 }
 
 function seedOrg(s: Scenario, now: number): Org {
   let serial = 0
@@ -50,7 +51,7 @@ function seedOrg(s: Scenario, now: number): Org {
     managerId: manager == null ? undefined : staffId(manager),
     status: 'Working',
     schedule: 'Always available',
-    photo: isPilot || i === 0 ? '/avatars/' + (isPilot ? i + 1 : leadPortrait[s.id]) + '.webp' : undefined,
+    photo: isPilot || i === 0 ? presetAvatar(isPilot ? i + 1 : leadAvatar[s.id]) : undefined,
     profile: { computer: 'Dedicated', purpose: task, responsibilities: task, timezone: o.timezone! },
     permissions: {},
   }))
@@ -467,7 +468,7 @@ export function demo(now = Date.now()): Workspace {
     owner: {
       name: 'Ryan Rudd',
       preferred: 'Ryan',
-      photo: '/avatars/13.webp',
+      photo: presetAvatar(13),
       timezone: 'America/New_York',
       language: 'English',
     },

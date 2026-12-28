@@ -314,12 +314,6 @@ hr {
   color: var(--muted);
   line-height: 1;
 }
-.ro-avatar img {
-  border-radius: 50%;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
 .ro-dot {
   display: inline-block;
   width: 7px;

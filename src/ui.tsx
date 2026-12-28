@@ -1,4 +1,6 @@
-import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { Bot } from './Bot'
+import { avatarFor } from './avatar'
+import { type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { Dialog as RD, Tooltip, ContextMenu, DropdownMenu } from 'radix-ui'
 import { X, type LucideIcon, Building2 } from 'lucide-react'
 import { close } from './store'
@@ -37,26 +39,22 @@ export function OrgIcon({ org, size = 20 }: { org: Org; size?: number }) {
     <Building2 size={size} style={{ width: size, height: size }} />
   )
 }
-export function Avatar({ person, size = 32, status }: { person: Owner; size?: number; status?: string }) {
-  const [broken, set] = useState('')
-  const src = person.photo?.replace(/^\/avatars\//, './avatars/')
+export function Avatar({
+  person,
+  size = 32,
+  status,
+}: {
+  person: Owner & { id?: string }
+  size?: number
+  status?: string
+}) {
   return (
     <span
       className="ro-avatar"
       style={{ width: size, height: size, fontSize: size * 0.365 }}
       title={status ? person.name + ' · ' + status : person.name}
     >
-      {src && src !== broken && /^(data:image\/|\.\/avatars\/)/.test(src) ? (
-        <img src={src} alt="" onError={() => set(src)} />
-      ) : (
-        person.name
-          .trim()
-          .split(/\s+/)
-          .slice(0, 2)
-          .map((x) => x[0])
-          .join('')
-          .toUpperCase()
-      )}
+      <Bot code={avatarFor(person.photo, person.id || 'owner')} />
       {status && <span className="ro-dot" role="img" aria-label={status} data-state={status} />}
     </span>
   )

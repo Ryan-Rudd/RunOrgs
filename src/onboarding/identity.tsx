@@ -1,3 +1,4 @@
+import { BotPicker } from '../Bot'
 import { ChevronDown, Globe } from 'lucide-react'
 import type { Owner, Org } from '../model'
 import { OrgIcon } from '../ui'
@@ -29,7 +30,7 @@ export function ProfileFields({ value: owner, onChange }: FieldProps<Owner>) {
   return (
     <div className="ob-fields">
       <div className="ob-profile">
-        <Picture name={owner.name} value={owner.photo} onChange={(photo) => onChange({ photo })} />
+        <BotPicker seed="owner" value={owner.photo} onChange={(photo) => onChange({ photo })} />
         <div className="grow">
           <div className="truncate">{owner.name.trim() || 'Your name'}</div>
           <div className="muted">Owner</div>
@@ -93,7 +94,7 @@ export function OrganizationFields({ value: org, onChange, preview }: FieldProps
     <div className={preview ? 'ob-org-editor' : ''}>
       <div className="ob-fields">
         <div className="ob-company-logo">
-          <Picture name={org.name} value={org.logo} onChange={(logo) => onChange({ logo })} logo />
+          <Picture name={org.name} value={org.logo} onChange={(logo) => onChange({ logo })} />
           <label className="field grow">
             Company name
             <input

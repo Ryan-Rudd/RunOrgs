@@ -33,12 +33,26 @@ test('appoint an employee, edit the role, and retain permissions after restart',
   await main.getByText('Anna Wells', { exact: true }).click()
   await button(modal, 'Settings').click()
   await modal.getByRole('textbox', { name: 'Name', exact: true }).fill('Anna Simon')
+  const editAvatar = button(page, 'Customize avatar')
+  await editAvatar.click()
+  await button(page, 'Bloom').click()
+  await button(page, 'Visor').click()
+  await button(page, 'Sky').click()
+  await button(page, 'Use avatar').click()
+  await expect(editAvatar.locator('.ro-bot')).toHaveAttribute('data-avatar', 'bot1:221')
   await button(modal, 'Save changes').click()
   await button(modal, 'Close').click()
   await button(main, 'Organization chart').click()
   await expect(main.getByText('Anna Simon')).toBeVisible()
   await page.reload()
   await button(page, 'View all 13').click()
+  await expect(main.getByRole('row').filter({ hasText: 'Anna Simon' }).locator('.ro-bot').first()).toHaveAttribute(
+    'data-avatar',
+    'bot1:221',
+  )
+  await expect(
+    main.getByRole('row').filter({ hasText: 'Eleanor Hayes' }).first().locator('.ro-bot').first(),
+  ).toHaveAttribute('data-avatar', 'bot1:000')
   await main.getByText('Anna Simon', { exact: true }).click()
   await button(modal, 'Permissions').click()
   await expect(modal.getByLabel('Publish content')).toHaveValue('false')

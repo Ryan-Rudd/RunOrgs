@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { produceWithPatches } from 'immer'
 import { demo } from '../src/simulation/demo'
+import { avatarFor, presetAvatar } from '../src/avatar'
 import { newOrg } from '../src/model'
 import { validate } from './validate'
 import { WorkspaceRepository } from './repository'
@@ -19,6 +20,21 @@ function directory() {
 afterEach(() => {
   for (const path of scratch) rmSync(path, { recursive: true, force: true })
   scratch.clear()
+})
+
+test('legacy portraits resolve to local characters and invalid choices cannot enter the workspace', () => {
+  const w = demo()
+  const person = w.orgs[0].employees[0]
+  person.photo = '/avatars/6.webp'
+  expect(() => validate(w)).not.toThrow()
+  expect(avatarFor(person.photo, person.id)).toBe(presetAvatar(6))
+  expect(avatarFor('data:image/png;base64,AA==', person.id)).toBe(avatarFor(undefined, person.id))
+  person.photo = 'bot1:548'
+  expect(() => validate(w)).toThrow()
+  person.photo = 'bot1:547'
+  expect(() => validate(w)).not.toThrow()
+  w.orgs[0].logo = person.photo
+  expect(() => validate(w)).toThrow()
 })
 
 test('first open, onboarding progress, window restore and complete workspace survive restart', () => {

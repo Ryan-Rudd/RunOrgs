@@ -6,7 +6,6 @@ interface Props {
   name: string
   value?: string
   onChange: (value: string) => void
-  logo?: boolean
 }
 
 const SIZE = 256
@@ -14,9 +13,9 @@ const CENTER = { x: 0, y: 0, zoom: 1 }
 const limit = (value: number, max: number) => Math.max(-max, Math.min(max, value))
 
 /** Decode into a sandboxed image and keep only the rendered PNG. Avoid injecting SVG markup. */
-async function decode(file: File, logo: boolean) {
-  if (!['image/png', 'image/jpeg', 'image/webp', ...(logo ? ['image/svg+xml'] : [])].includes(file.type)) {
-    throw Error('Choose a PNG, JPG or WebP image' + (logo ? ', or an SVG logo.' : '.'))
+async function decode(file: File) {
+  if (!['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'].includes(file.type)) {
+    throw Error('Choose a PNG, JPG, WebP or SVG logo.')
   }
   if (file.size > 8 * 1024 ** 2) throw Error('Choose an image smaller than 8 MB.')
   const image = new Image()
@@ -33,7 +32,7 @@ async function decode(file: File, logo: boolean) {
   }
 }
 
-export function Picture({ value, onChange, name, logo = false }: Props) {
+export function Picture({ value, onChange, name }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -41,7 +40,7 @@ export function Picture({ value, onChange, name, logo = false }: Props) {
   const [image, setImage] = useState<HTMLImageElement>()
   const [crop, setCrop] = useState(CENTER)
   const [error, setError] = useState('')
-  const label = logo ? 'logo' : 'photo'
+  const label = 'logo'
   const initials = name
     .trim()
     .split(/\s+/)
@@ -49,7 +48,7 @@ export function Picture({ value, onChange, name, logo = false }: Props) {
     .map((word) => word[0])
     .join('')
     .toUpperCase()
-  const fit = image ? SIZE / (logo ? Math.max : Math.min)(image.naturalWidth, image.naturalHeight) : 1
+  const fit = image ? SIZE / Math.max(image.naturalWidth, image.naturalHeight) : 1
   const width = (image?.naturalWidth || 0) * fit * crop.zoom
   const height = (image?.naturalHeight || 0) * fit * crop.zoom
 
@@ -71,7 +70,7 @@ export function Picture({ value, onChange, name, logo = false }: Props) {
   }
 
   return (
-    <div className="ob-pic" data-logo={logo}>
+    <div className="ob-pic" data-logo="true">
       <button
         className="ob-pic-target"
         type="button"
@@ -79,11 +78,7 @@ export function Picture({ value, onChange, name, logo = false }: Props) {
         title={'Upload ' + label}
         onClick={() => input.current?.click()}
       >
-        {value ? (
-          <img src={value.replace(/^\/avatars\//, './avatars/')} alt="" />
-        ) : (
-          initials || <Camera size={20} />
-        )}
+        {value ? <img src={value} alt="" /> : initials || <Camera size={20} />}
         {(value || initials) && (
           <span>
             <Camera size={12} />
@@ -94,7 +89,7 @@ export function Picture({ value, onChange, name, logo = false }: Props) {
         type="file"
         ref={input}
         hidden
-        accept={'image/jpeg,image/png,image/webp' + (logo ? ',image/svg+xml' : '')}
+        accept="image/jpeg,image/png,image/webp,image/svg+xml"
         onChange={async (event) => {
           const file = event.currentTarget.files?.[0]
           event.currentTarget.value = ''
@@ -102,7 +97,7 @@ export function Picture({ value, onChange, name, logo = false }: Props) {
           setError('')
           try {
             setCrop(CENTER)
-            setImage(await decode(file, logo))
+            setImage(await decode(file))
           } catch (err) {
             setError(
               err instanceof Error && err.name === 'Error'

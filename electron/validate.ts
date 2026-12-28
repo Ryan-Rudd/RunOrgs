@@ -1,3 +1,4 @@
+import { avatarPattern } from '../src/avatar'
 import { z } from 'zod'
 import { levels, type Org, type Workspace } from '../src/model'
 
@@ -11,9 +12,10 @@ const id = str
   .max(512)
   .refine((s) => !s.includes('\x00'))
 const refs = str.array().optional()
-const photo = str
+const image = str
   .refine((s) => !s || /^(data:image\/(png|jpeg|jpg|webp);base64,|(?:\.\/|\/)?avatars\/[\w.-]+$)/i.test(s))
   .optional()
+const photo = z.union([image, str.regex(avatarPattern)])
 // Never allow a secret-bearing property or prototype path into a dynamic record.
 const field = str
   .max(512)
@@ -166,7 +168,7 @@ const relationship = z.strictObject({
 export const org = z.strictObject({
   id,
   name: str,
-  logo: photo,
+  logo: image,
   industry: text,
   website: text,
   description: text,

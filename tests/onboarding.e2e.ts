@@ -91,7 +91,7 @@ test('add a second organization from the tab bar, then switch to the original de
   await expect(button(page, 'View all 1')).toBeVisible()
 })
 
-test('minimum desktop window supports light theme, local image crop and safe SVG logo import', async ({
+test('minimum desktop window supports light theme, avatar customization and safe SVG logo import', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1024, height: 680 })
@@ -103,11 +103,13 @@ test('minimum desktop window supports light theme, local image crop and safe SVG
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await button(page, 'Get started').click()
   await page.getByLabel('Full name').fill('Anne Bell')
-  await page.locator('input[type=file]').setInputFiles('public/avatars/1.webp')
-  await page.getByRole('slider').fill('1.3')
-  await page.getByLabel('Image position').press('ArrowLeft')
-  await button(page, 'Use photo').click()
-  await expect(button(page, 'Upload photo').locator('img')).toHaveAttribute('src', /^data:image\/png;/)
+  await button(page, 'Customize avatar').click()
+  await button(page, 'Wisp').click()
+  await button(page, 'Wink').click()
+  await expect(button(page, 'Apricot').locator('span')).toBeVisible()
+  await button(page, 'Apricot').click()
+  await button(page, 'Use avatar').click()
+  await expect(button(page, 'Customize avatar').locator('.ro-bot')).toHaveAttribute('data-avatar', 'bot1:533')
   await next(page)
   await next(page)
   await next(page)
