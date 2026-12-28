@@ -34,9 +34,38 @@ npm run doctor
 npm run dev
 ```
 
-- **Run a live team.** Choose **Get started → Run locally**. Use an existing compatible Hermes installation or install the pinned version with Git and `uv`. Select a model, verify it and create a **Founding team**. Our [step-by-step setup](docs/execution-report.md#run-it-locally) uses Hermes 0.17.0, Ollama with `qwen3:4b-instruct` at 65,536 tokens of context, and Chrome for browser work.
-- **Choose a model per company.** Open **Organization settings → Provider and model → Change**. Choose a provider, load its model list, then verify the selection. Other companies keep their current settings. [Provider setup and key storage](docs/authentication.md#choose-a-model-for-one-company)
-- **Try the offline demo.** Choose **Explore a demo workspace → Enter demo workspace**. Four sample companies open with scripted tasks. No model, account or API key is required. [Try the spreadsheet and draft review](#explore-the-offline-demo).
+### Start with a name and a goal
+
+Choose **Get started**, name your business and describe what you want to do. Select **Create business** to open a supervised team and a draft plan. Spending stays off. You decide when to send the first assignment.
+
+| Describe your business | Review the proposed team and plan |
+| --- | --- |
+| [![Boca Detail setup with a business name and a weekend detailing goal](docs/media/setup/business.png)](docs/media/setup/business.png) | [![Boca Detail founder plan with three employees and four milestones](docs/media/setup/plan.png)](docs/media/setup/plan.png) |
+
+RunOrgs checks for Hermes in the background. If it needs setup, choose **Download and install** or **Create and connect later**. On macOS, you may need to approve Apple’s tools prompt. Model access is separate.
+
+<details>
+<summary>See the install prompt and optional setup paths</summary>
+
+| When Hermes is missing | More options |
+| --- | --- |
+| [![Download and install Hermes or finish setup later](docs/media/setup/install.png)](docs/media/setup/install.png) | [![Optional founder interview, existing business, manual setup and deployment choices](docs/media/setup/options.png)](docs/media/setup/options.png) |
+
+**More options** opens the guided interview, manual team setup and hosting choices. [Follow the local setup guide](docs/execution-report.md#run-it-locally) for a worked example with Ollama.
+
+</details>
+
+### Pick a model in chat
+
+Open an employee’s chat. Click **Choose model** or the current model name, select a provider and model, then choose **Verify and use model**. This changes only that employee’s connection. **Use company default** restores inheritance.
+
+| Select a model for one employee | Check the model before sending |
+| --- | --- |
+| [![Employee model picker with a local Ollama catalog](docs/media/setup/model.png)](docs/media/setup/model.png) | [![Eleanor’s chat bar showing the selected Qwen model and an unsent request](docs/media/setup/chat.png)](docs/media/setup/chat.png) |
+
+To set a default for the team, open **Organization settings → Provider and model → Change**. [Learn how model selection and key storage work](docs/authentication.md#choose-a-model-for-one-employee).
+
+**Prefer to explore first?** Choose **Explore a demo workspace → Enter demo workspace** for four simulated companies. No model, account or API key is required. [Try the spreadsheet and draft review](#explore-the-offline-demo).
 
 ## Give an employee a Linux computer
 
@@ -89,7 +118,7 @@ Each person has an SVG avatar. Pick from six shapes, five expressions and eight 
 
 ## Business workspace
 
-Choose **Get started → Start a new business** to turn an idea, available time and budget into a proposed team and its first assignments. Review the plan before any employee starts. For an existing company, open **Business** in the sidebar.
+Choose **Get started → More options → Start a new business** to turn an idea, available time and budget into a proposed team and its first assignments. Review the plan before any employee starts. For an existing company, open **Business** in the sidebar.
 
 [![Cove Desk founder plan with an assignment for review and four operating milestones](docs/media/business/founder.png)](docs/implementation/FOUNDER.md)
 

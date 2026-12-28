@@ -13,6 +13,7 @@ import { Chat, TaskDetail } from './index'
 // Only the desktop IPC boundary and local disk writes are replaced.
 vi.mock('../storage', () => ({ repo: { save: vi.fn().mockResolvedValue(undefined) } }))
 const runtime = vi.fn()
+const config = vi.fn()
 const now = Date.now()
 function job(extra: Partial<LiveJob> = {}): LiveJob {
   return {
@@ -47,7 +48,10 @@ beforeEach(() => {
     },
   )
   runtime.mockReset().mockResolvedValue(undefined)
-  vi.stubGlobal('desktop', { runtime })
+  config.mockReset().mockResolvedValue({ provider: '', model: '', ready: false })
+  vi.stubGlobal('desktop', {
+    runtime: (method: string, data: unknown) => (method === 'config' ? config(data) : runtime(method, data)),
+  })
   const org = newOrg('Research')
   org.id = 'org'
   org.settings.execution = 'hermes'
@@ -274,7 +278,7 @@ it('dispatches an assignment only to an eligible direct report and includes its 
   expect(useApp.getState().ws.orgs[0].tasks).toHaveLength(1)
 })
 it('reads provider metadata and reported usage without displaying a demo model', async () => {
-  runtime.mockResolvedValue({ provider: 'Test provider', model: 'Test model', ready: true })
+  config.mockResolvedValue({ provider: 'Test provider', model: 'Test model', ready: true })
   project(
     job({ status: 'completed', usage: 42 }),
     job({ id: 'other', taskId: 'other', employeeId: 'analyst', conversationId: 'other', usage: 200 }),
@@ -385,4 +389,31 @@ it('keeps pending draft decisions visible when folded and collapses a finished h
   expect(screen.queryByRole('button', { name: 'Review draft' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /Saved email draft/ }))
   expect(useApp.getState().modal).toMatchObject({ name: 'file', id: 'artifact-child' })
+})
+
+it('selects a model in the chat bar for this employee only', async () => {
+  const scope = { orgId: 'org', employeeId: 'lead' }
+  const original = { provider: 'OpenAI', model: 'first', ready: true, hasKey: true, overridden: false }
+  config.mockResolvedValue(original)
+  runtime.mockImplementation(async (method) => {
+    if (method === 'health') return { remote: false }
+    if (method === 'configure') {
+      const saved = { ...original, model: 'second', overridden: true }
+      config.mockResolvedValue(saved)
+      return saved
+    }
+  })
+  renderChat()
+  fireEvent.click(await screen.findByRole('button', { name: 'Maya model · first' }))
+  expect(config).toHaveBeenCalledWith(scope)
+  fireEvent.change(await screen.findByLabelText('Employee model'), { target: { value: 'second' } })
+  fireEvent.click(screen.getByRole('checkbox', { name: /Use this model for Maya only/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Verify and use model' }))
+  expect(await screen.findByRole('button', { name: 'Maya model · second' })).toBeTruthy()
+  expect(runtime).toHaveBeenCalledWith('configure', {
+    ...scope,
+    model: 'second',
+    provider: 'OpenAI',
+    reuseKey: true,
+  })
 })

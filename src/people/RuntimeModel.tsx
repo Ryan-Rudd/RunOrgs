@@ -50,15 +50,18 @@ export function RuntimeUsage({ orgId, employeeId }: { orgId: string; employeeId?
 
 /** Ask for public connection metadata only. Never request keys or profile files. */
 export function RuntimeModel({
+  employeeId,
   settings = false,
   person,
   set,
 }: {
+  employeeId?: string
   settings?: boolean
   person?: Employee
   set?: (person: Employee) => void
 }) {
   const orgId = useOrg().id
+  const chatEmployee = employeeId ?? (settings ? person?.id : undefined)
   const [configuration, setConfiguration] = useState<Configuration>()
   const [error, setError] = useState('')
   const [attempt, retry] = useState(0)
@@ -71,7 +74,7 @@ export function RuntimeModel({
   useEffect(() => {
     let current = true
     setError('')
-    void runtimeCall<Configuration>('config', { orgId })
+    void runtimeCall<Configuration>('config', chatEmployee ? { orgId, employeeId: chatEmployee } : { orgId })
       .then((config) => {
         if (current) setConfiguration(config)
       })
@@ -82,7 +85,7 @@ export function RuntimeModel({
     return () => {
       current = false
     }
-  }, [attempt, orgId])
+  }, [attempt, orgId, chatEmployee])
   return (
     <div className="stack">
       {configuration ? (
@@ -109,8 +112,8 @@ export function RuntimeModel({
       )}
       {person && set && <EmployeeRuntime person={person} set={set} config={configuration} defaults={settings} />}
       <p className="pe-hint">
-        Manage this company’s connection in AI providers. Provider charges may apply. Employee records and files
-        stay in this workspace when you change providers.
+        Change individual models in chat and company defaults in AI providers. Provider charges may apply. Employee
+        records and files stay in this workspace when you change providers.
       </p>
       {settings && (
         <div className="stack">

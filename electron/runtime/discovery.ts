@@ -1,3 +1,5 @@
+import { downloadUv } from './bootstrap'
+import { setTimeout as delay } from 'node:timers/promises'
 import { spawn } from 'node:child_process'
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, statSync } from 'node:fs'
 import { mkdtemp, readFile, rename, rm, statfs, writeFile } from 'node:fs/promises'
@@ -66,7 +68,18 @@ function find(command: string) {
     paths
       .filter((p) => isAbsolute(p))
       .map((p) => join(p, command + (windows ? '.exe' : '')))
-      .find(executable) ?? ''
+      .find(
+        (path) =>
+          executable(path) &&
+          !(
+            command === 'git' &&
+            platform() === 'darwin' &&
+            path === '/usr/bin/git' &&
+            !existsSync('/Library/Developer/CommandLineTools/usr/bin/git') &&
+            !existsSync('/Applications/Xcode.app/Contents/Developer/usr/bin/git') &&
+            !existsSync('/var/db/xcode_select_link/usr/bin/git')
+          ),
+      ) ?? ''
   )
 }
 
@@ -282,10 +295,6 @@ export async function discover(root: string, checkout?: string, signal?: AbortSi
 
 export async function install(root: string, signal: AbortSignal, progress: (s: string) => void): Promise<string> {
   signal.throwIfAborted()
-  const git = find('git'),
-    uv = find('uv')
-  if (!git || !uv)
-    throw Error('Install Git and uv first. RunOrgs will use them to build a private Python environment.')
   const dir = await managerDirectory(root)
   const prefix = 'hermes-' + hermesRevision.slice(0, 8) + '-'
   const stage = await mkdtemp(join(dir, prefix))
@@ -302,6 +311,21 @@ export async function install(root: string, signal: AbortSignal, progress: (s: s
       UV_PYTHON_BIN_DIR: join(home, 'bin'),
       UV_NO_PROGRESS: '1',
       GIT_LFS_SKIP_SMUDGE: '1',
+    }
+    let git = find('git')
+    if (!git && platform() === 'darwin') {
+      progress('Waiting for Apple developer tools')
+      await runRuntime('/usr/bin/xcode-select', ['--install'], { cwd: stage, env, signal })
+      for (let n = 0; n < 600 && !git; n++) {
+        await delay(3000, undefined, { signal })
+        git = find('git')
+      }
+    }
+    if (!git) throw Error('Install Git and retry.')
+    let uv = find('uv')
+    if (!uv) {
+      progress('Downloading the Python installer')
+      uv = await downloadUv(stage, signal)
     }
     const run = async (tool: string, args: string[], message: string, cwd = stage) => {
       progress(message)

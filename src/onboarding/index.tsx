@@ -17,9 +17,9 @@ import { defaultPolicy } from './policy'
 import { Review } from './review'
 import { localZone } from './options'
 import { ExecutionEnvironment, HermesSetup, type Destination } from '../runtime/Setup'
-import { Intelligence } from './Intelligence'
 import { createHermesOrganization } from './live'
 import { useRemoteHost } from './runtime-types'
+import { QuickSetup } from './QuickSetup'
 import { Modes, Access } from './modes'
 import { Interview } from '../business/founder/Interview'
 import { founderDraft } from '../business/founder/plan'
@@ -32,7 +32,7 @@ export { Picture } from './Picture'
 const steps = [
   ['Welcome to RunOrgs', 'Create and manage businesses powered by autonomous AI employees.'],
   ["Let's set up your profile.", 'Your employees will use this information to identify you.'],
-  ['Connect your intelligence.', 'Choose how your employees will access AI models.'],
+  ['Choose an AI model', 'Set a default for your employees. You can change it for each company later.'],
   [
     'Where should your employees work?',
     'Employees use isolated computers to browse, research, create documents, and operate software.',
@@ -136,15 +136,15 @@ export function Onboarding() {
   const first = !ws.ready
   const desktop = !!window.desktop
   const rawStep = setup?.step ?? 0
-  const step = desktop && rawStep && !setup?.data?.mode ? 9 : rawStep
   const live = setup?.data?.mode === 'hermes'
+  const step = desktop && rawStep && !setup?.data?.mode ? 9 : live && rawStep === 2 ? 3 : rawStep
   const remote = useRemoteHost(live && step === 3)
   const mode = setup?.data?.mode
   const destination = String(setup?.data?.destination || 'local') as Destination
   const host = remote ? 'server' : 'local'
   const [busy, setBusy] = useState(false)
   const flow = live
-    ? [9, 10, 2, 3, ...(first ? [1] : []), 4, 5, 6, 7, 8]
+    ? [9, 10, 3, ...(first ? [1] : []), 4, 5, 6, 7, 8]
     : mode === 'demo'
       ? [9, ...(first ? [1] : []), 4, 5, 6, 7, 8]
       : first
@@ -163,7 +163,13 @@ export function Onboarding() {
     } catch {
       /* An unfinished interview can be restarted. */
     }
-    return draft?.founder?.brief || { idea: '', existing: setup?.data?.existing === true }
+    return (
+      draft?.founder?.brief || {
+        idea: draft?.description || '',
+        name: draft?.name,
+        existing: setup?.data?.existing === true,
+      }
+    )
   }
   function interview(visible: boolean, existing?: boolean, answers?: Brief) {
     update((w) => {
@@ -187,6 +193,18 @@ export function Onboarding() {
       if (!s) return
       s.draft = nextDraft
       s.data = { ...s.data, template: 'Custom', interview: false, answers: JSON.stringify(brief) }
+    })
+  }
+  const shortcut = (live || planned) && !!setup?.data?.quick
+  const quick =
+    desktop && (shortcut || (step === 9 && !interviewing && !planned && !mode && !setup?.data?.advanced))
+  function toggleQuick(enabled: boolean) {
+    setError('')
+    update((w) => {
+      const setup = w.onboarding
+      if (!setup) return
+      setup.data = { ...setup.data, quick: enabled, advanced: true }
+      if (enabled && !setup.draft.description) setup.draft.description = setup.draft.objective || ''
     })
   }
   const editing = !!setup?.data?.reviewing
@@ -233,7 +251,7 @@ export function Onboarding() {
     })
   }
 
-  async function create(explore = false) {
+  async function create(explore = false, simple = false) {
     if (committing.current) return
     committing.current = true
     setError('')
@@ -248,8 +266,17 @@ export function Onboarding() {
           providers: current.providers,
         })
       } else if (draft) {
-        const org = live ? createHermesOrganization(draft, current.owner.timezone) : structuredClone(draft)
-        if (!live) {
+        const source =
+          simple && !draft.employees.length
+            ? founderDraft(draft, { name: draft.name.trim(), idea: draft.description || '' })
+            : draft
+        if (simple) {
+          const issue = teamError(source.employees)
+          if (issue) return setError(issue + ' Open More options to edit your team.')
+        }
+        const org =
+          live || simple ? createHermesOrganization(source, current.owner.timezone) : structuredClone(draft)
+        if (!live && !simple) {
           org.name = org.name.trim()
           org.currency ||= 'USD'
           org.stage ||= 'Idea'
@@ -273,6 +300,10 @@ export function Onboarding() {
         setMilestone('Saving your organization…')
         await installWorkspace({
           ...current,
+          owner:
+            simple && !current.owner.name.trim()
+              ? { ...current.owner, name: 'Owner', timezone: current.owner.timezone || localZone }
+              : current.owner,
           ready: true,
           onboarding: undefined,
           active: org.id,
@@ -360,7 +391,7 @@ export function Onboarding() {
             ? 'Choose who can request tools and delegate work.'
             : steps[step]?.[1]
   const stepIndex = Math.max(1, position + 1)
-  const total = step === 9 ? (first ? 10 : 9) : flow.length
+  const total = step === 9 ? (first ? 9 : 8) : flow.length
   return (
     <div className="ob-root">
       <header className="ob-top" data-mac={window.desktop?.platform === 'darwin'}>
@@ -369,17 +400,24 @@ export function Onboarding() {
             <span className="ob-brand">
               <Logo size={22} /> RunOrgs
             </span>
-            <div
-              className="ob-progress"
-              role="progressbar"
-              aria-label="Organization setup"
-              aria-valuemin={1}
-              aria-valuenow={stepIndex}
-              aria-valuemax={total}
-            >
-              <span style={{ width: (stepIndex / total) * 100 + '%' }} />
-            </div>
-            {!first && (
+            {!quick && (
+              <div
+                className="ob-progress"
+                role="progressbar"
+                aria-label="Organization setup"
+                aria-valuemin={1}
+                aria-valuenow={stepIndex}
+                aria-valuemax={total}
+              >
+                <span style={{ width: (stepIndex / total) * 100 + '%' }} />
+              </div>
+            )}
+            {desktop && !quick && !interviewing && (live || planned) && !editing && (
+              <button type="button" disabled={busy} className="ob-link" onClick={() => toggleQuick(true)}>
+                Quick setup
+              </button>
+            )}
+            {!first && (quick || !(live || planned) || editing || interviewing) && (
               <button disabled={busy} type="button" className="ob-link" onClick={cancel}>
                 Cancel
               </button>
@@ -397,6 +435,16 @@ export function Onboarding() {
           <Welcome start={() => navigate(desktop ? 9 : 1)} enterDemo={() => void create(true)} />
           {error && <p role="alert">{error}</p>}
         </>
+      ) : quick ? (
+        <QuickSetup
+          draft={draft}
+          change={patchOrg}
+          create={() => void create(false, true)}
+          more={() => toggleQuick(false)}
+          back={() => (shortcut ? toggleQuick(false) : first ? navigate(0) : cancel())}
+          onBusy={setBusy}
+          error={error}
+        />
       ) : (
         <main className="ob-body" key={step}>
           <motion.div
@@ -451,7 +499,6 @@ export function Onboarding() {
                 }}
               />
             )}
-            {live && step === 2 && <Intelligence onBusy={setBusy} />}
             {live && step === 3 && <ExecutionEnvironment selected={destination} onSelect={setDestination} />}
             {step === 1 && (
               <ProfileFields
@@ -515,7 +562,20 @@ export function Onboarding() {
               <div className="ob-actions">
                 {error && <p role="alert">{error}</p>}
                 <div className="row">
-                  {planned ? (
+                  {step === 9 && !planned && desktop ? (
+                    <button
+                      className="ob-link"
+                      type="button"
+                      onClick={() =>
+                        update((w) => {
+                          if (w.onboarding)
+                            w.onboarding.data = { ...w.onboarding.data, advanced: false, mode: '', quick: false }
+                        })
+                      }
+                    >
+                      Back to quick setup
+                    </button>
+                  ) : planned ? (
                     <button type="button" className="ob-link" onClick={() => interview(true)}>
                       Edit founder brief
                     </button>
@@ -534,7 +594,7 @@ export function Onboarding() {
                     </button>
                   )}
                   <span className="grow" />
-                  {live && (step === 10 || step === 2) && (
+                  {live && step === 10 && (
                     <button type="button" disabled={busy} className="ob-link" onClick={() => advance(true)}>
                       Set up later
                     </button>

@@ -10,7 +10,7 @@ For persistent Linux computers, see [setup and verification](computers.md). Choo
 
 ## Start or operate a business
 
-Use the [installation check](implementation/INSTALL.md) for required and optional dependencies. **Get started → Start a new business** opens the [founder interview](implementation/FOUNDER.md). A plan creates records and draft tasks. The owner selects an assignment and submits it separately. To assess an existing business, review an exported table under [Integrations → Owner tools](implementation/INTEGRATIONS.md).
+Use the [installation check](implementation/INSTALL.md) for required and optional dependencies. Choose **Get started**, enter a name and a goal, then select **Create business**. For a more detailed plan, **Get started → More options → Start a new business** opens the [founder interview](implementation/FOUNDER.md). A plan creates records and draft tasks. The owner selects an assignment and submits it separately. To assess an existing business, review an exported table under [Integrations → Owner tools](implementation/INTEGRATIONS.md).
 
 **Business** contains [projects, decisions and board reviews](implementation/PROJECTS.md), [applications](implementation/APPS.md), [money and scenarios](implementation/FINANCE.md), [procedure teaching](implementation/AUTOMATION.md) and [local evidence queries](implementation/ASK.md). Employees can inherit or override a [worker preference](implementation/RUNTIMES.md). The [local reviewer page](implementation/TEAM.md) shares only selected completed submissions.
 

@@ -427,7 +427,7 @@ function Profile({ person, tab }: { person: Employee; tab: string }) {
             ))}
           {current === 'Usage' && connected && (
             <>
-              <RuntimeModel settings />
+              <RuntimeModel settings employeeId={id} />
               <RuntimeUsage orgId={org.id} employeeId={id} />
             </>
           )}

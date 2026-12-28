@@ -11,7 +11,7 @@ import { selectKnowledge } from './knowledge'
 import { awsRequest } from './aws'
 import { runEmployee, describeRuntimes, localDigest, validateRuntimePreferences } from './adapters'
 import { randomUUID } from 'node:crypto'
-import { Connections } from './connections'
+import { Connections, routeKey } from './connections'
 import { modelIdPattern, reasoningEfforts, type RuntimeCatalog } from './types'
 
 const projection = org
@@ -29,7 +29,8 @@ const projection = org
   .extend({ knowledge: org.shape.knowledge.optional() })
   .array()
 const scope = z.strictObject({ orgId: id.optional() })
-const config = scope.extend({
+const modelScope = scope.extend({ employeeId: id.optional() })
+const config = modelScope.extend({
   reuseKey: z.literal(true).optional(),
   reasoningEffort: z.enum(reasoningEfforts).optional(),
   provider: z.enum([
@@ -72,8 +73,8 @@ export class Service {
       root,
       this.browser,
       runEmployee,
-      (orgId) => {
-        const { connection, key } = this.connections.effective(orgId)
+      (orgId, employeeId) => {
+        const { connection, key } = this.connections.effective(routeKey(orgId, employeeId))
         return { ...connection, checkout: this.checkout, apiKey: key }
       },
       this.computers,
@@ -91,7 +92,8 @@ export class Service {
         const { provider, model, endpoint, localDigest } = session.connection
         if (provider !== 'Ollama' && provider !== 'openai-codex') return
         try {
-          await this.configure({ orgId, provider, model, endpoint }, localDigest)
+          const [company, employeeId] = orgId?.split(':') ?? []
+          await this.configure({ orgId: company, employeeId, provider, model, endpoint }, localDigest)
         } catch {
           /* An unavailable company override stays offline until reverified. */
         }
@@ -108,7 +110,8 @@ export class Service {
     return this.test
   }
   private credential(input: ProviderInput) {
-    const { provider, endpoint, orgId, key, reuseKey } = input
+    const { provider, endpoint, key, reuseKey } = input
+    const orgId = routeKey(input.orgId, input.employeeId)
     this.connections.requireCompany(orgId)
     const current = this.connections.effective(orgId)
     if (!reuseKey) return key
@@ -134,7 +137,8 @@ export class Service {
   private async configure(input: unknown, expectedDigest?: string, fallback?: () => void) {
     if (this.installation) throw Error('Wait for installation to finish.')
     const parsed = config.parse(input)
-    const { provider, model, endpoint, orgId, reasoningEffort } = parsed
+    const { provider, model, endpoint, reasoningEffort } = parsed
+    const orgId = routeKey(parsed.orgId, parsed.employeeId)
     if (reasoningEffort && (provider !== 'OpenAI' || model !== 'gpt-6.3-astra'))
       throw Error('This reasoning setting requires OpenAI GPT-6.3 Astra.')
     const key = this.credential(parsed)
@@ -278,14 +282,18 @@ export class Service {
         if (e.permissions?.browse === false && !cleanup) throw Error('Browser access is suspended.')
         return this.browser.request(command)
       }
-      case 'config':
-        return this.connections.describe(scope.parse(data).orgId)
+      case 'config': {
+        const { orgId, employeeId } = modelScope.parse(data)
+        return this.connections.describe(routeKey(orgId, employeeId))
+      }
       case 'models': {
         const input = catalogInput.parse(data)
         return this.catalog(input, this.credential(input))
       }
-      case 'inheritProvider':
-        return this.connections.inherit(z.strictObject({ orgId: id }).parse(data).orgId)
+      case 'inheritProvider': {
+        const { orgId, employeeId } = modelScope.required({ orgId: true }).parse(data)
+        return this.connections.inherit(routeKey(orgId, employeeId)!)
+      }
       case 'adapters': {
         const { orgId } = scope.parse(data)
         const route = this.connections.describe(orgId)

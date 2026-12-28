@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { oauthProvider } from './runtime-types'
 
 type Props = {
+  label?: string
   provider: string
   model: string
   disabled: boolean
@@ -13,7 +14,16 @@ type Props = {
 
 /** The catalog lists provider IDs, not aliases. Free entry always remains
  * available and a selection still needs verification before use. */
-export function ModelCatalog({ provider, model, disabled, loading, models, onLoad, onChoose }: Props) {
+export function ModelCatalog({
+  label = 'Default model',
+  provider,
+  model,
+  disabled,
+  loading,
+  models,
+  onLoad,
+  onChoose,
+}: Props) {
   const [filter, search] = useState('')
   const terms = filter.trim().toLowerCase().split(/\s+/)
   const matches = models?.filter((id) => terms.every((term) => id.toLowerCase().includes(term))) || []
@@ -22,7 +32,7 @@ export function ModelCatalog({ provider, model, disabled, loading, models, onLoa
     <div className="model-catalog">
       <div className="row ob-wrap">
         <label className="field grow">
-          Default model
+          {label}
           <input
             value={model}
             required
@@ -49,9 +59,7 @@ export function ModelCatalog({ provider, model, disabled, loading, models, onLoa
         )}
       </div>
       {provider === oauthProvider && (
-        <p className="ob-hint">
-          Enter the exact model ID. ChatGPT sign-in checks the account, but does not list available models.
-        </p>
+        <p className="ob-hint">Type the model ID exactly as shown in Codex. ChatGPT can’t list models here.</p>
       )}
       {provider === 'OpenAI' && models === undefined && (
         <p className="ob-hint">

@@ -1,6 +1,12 @@
 import type { Coordinator } from './coordinator'
 import type { Connection, RuntimeCatalog } from './types'
 
+// Both IDs are validated by the runtime and cannot contain a colon.
+export function routeKey(orgId?: string, employeeId?: string) {
+  if (employeeId && !orgId) throw Error('Employee connections require a company.')
+  return employeeId ? orgId + ':' + employeeId : orgId
+}
+
 type Session = { connection: Connection; key?: string }
 const empty = (): Connection => ({ provider: '', model: '', ready: false })
 const fallbackKey = (orgId?: string) => (orgId ? 'fallbackConnection:' + orgId : 'fallbackConnection')
@@ -25,8 +31,12 @@ export class Connections {
   }
 
   requireCompany(orgId?: string) {
-    if (orgId && !this.coordinator.ledger.get<string[]>('enabled', []).includes(orgId))
+    if (!orgId) return
+    const [company, employee] = orgId.split(':')
+    if (!this.coordinator.ledger.get<string[]>('enabled', []).includes(company))
       throw Error('Company is not enabled for execution.')
+    if (employee && !this.coordinator.ledger.org(company).employees.some((e) => e.id === employee && !e.archived))
+      throw Error('Employee is unavailable.')
   }
 
   hasOverride(orgId: string) {
@@ -34,7 +44,8 @@ export class Connections {
   }
 
   effective(orgId?: string) {
-    return (orgId && this.overrides.get(orgId)) || this.shared
+    if (!orgId) return this.shared
+    return this.overrides.get(orgId) ?? this.overrides.get(orgId.split(':')[0]) ?? this.shared
   }
 
   describe(orgId?: string) {
@@ -43,18 +54,23 @@ export class Connections {
     return {
       ...connection,
       hasKey: !!key,
-      ...(orgId ? { overridden: this.hasOverride(orgId) } : { overriddenOrgIds: [...this.overrides.keys()] }),
+      ...(orgId
+        ? { overridden: this.hasOverride(orgId) }
+        : { overriddenOrgIds: [...this.overrides.keys()].filter((key) => !key.includes(':')) }),
     }
   }
 
-  private affects(orgId: string | undefined, jobOrg: string) {
+  private affects(orgId: string | undefined, jobOrg: string, employeeId: string) {
+    const employee = routeKey(jobOrg, employeeId)!
+    if (orgId === employee) return true
+    if (this.hasOverride(employee)) return false
     return orgId ? jobOrg === orgId : !this.hasOverride(jobOrg)
   }
 
   checkIdle(orgId?: string, includeQueued = false) {
     this.requireCompany(orgId)
     const states = includeQueued ? ['queued', 'blocked', 'running', 'waiting'] : ['running']
-    if (this.coordinator.ledger.list(states).some((j) => this.affects(orgId, j.orgId)))
+    if (this.coordinator.ledger.list(states).some((j) => this.affects(orgId, j.orgId, j.employeeId)))
       throw Error(
         'Complete or stop outstanding work before changing ' +
           (orgId ? 'this company’s' : 'the shared') +
@@ -97,9 +113,15 @@ export class Connections {
           [...next].map(([id, s]) => [id, s.connection]),
         )
         ledger.log(
-          orgId,
+          orgId.split(':')[0],
           'Runtime',
-          session ? 'Company provider verified.' : 'Restored the shared provider default.',
+          orgId.includes(':')
+            ? session
+              ? 'Employee provider verified.'
+              : 'Employee returned to the company default.'
+            : session
+              ? 'Company provider verified.'
+              : 'Restored the shared provider default.',
         )
       } else ledger.set('connection', route ?? empty())
     })
@@ -127,7 +149,7 @@ export class Connections {
   disconnectShared() {
     this.save(undefined)
     for (const j of this.coordinator.ledger.list(['running']))
-      if (!this.hasOverride(j.orgId)) this.coordinator.active.get(j.id)?.abort()
+      if (this.affects(undefined, j.orgId, j.employeeId)) this.coordinator.active.get(j.id)?.abort()
   }
 
   invalidate(provider?: string) {
@@ -139,13 +161,21 @@ export class Connections {
       s.key = undefined
     }
     for (const j of this.coordinator.ledger.list(['running']))
-      if (!this.effective(j.orgId).connection.ready) this.coordinator.active.get(j.id)?.abort()
+      if (!this.effective(routeKey(j.orgId, j.employeeId)).connection.ready)
+        this.coordinator.active.get(j.id)?.abort()
   }
 
   sync(enabled: Set<string>) {
-    for (const orgId of this.pending.keys()) if (orgId && !enabled.has(orgId)) this.pending.delete(orgId)
+    const available = (key: string) => {
+      const [company, employee] = key.split(':')
+      return (
+        enabled.has(company) &&
+        (!employee || this.coordinator.ledger.org(company).employees.some((e) => e.id === employee && !e.archived))
+      )
+    }
+    for (const orgId of this.pending.keys()) if (orgId && !available(orgId)) this.pending.delete(orgId)
     for (const [orgId, s] of this.overrides) {
-      if (enabled.has(orgId)) continue
+      if (available(orgId)) continue
       s.connection.ready = false
       s.key = undefined
     }

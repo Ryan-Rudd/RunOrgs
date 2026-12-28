@@ -62,6 +62,7 @@ try {
   expect(await realpath(dirname(info.path))).toBe(profile)
 
   await btn('Get started').click()
+  await btn('More options').click()
   await p.getByRole('button', { name: /^Start a new business/ }).click()
   await field('Business idea').fill(brief.idea)
   await btn('Continue').click()

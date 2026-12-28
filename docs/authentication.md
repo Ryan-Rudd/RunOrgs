@@ -4,11 +4,17 @@ The desktop service runs Hermes locally. An external model provider can still re
 
 ## Prepare Hermes
 
-In **Hermes runtime**, choose a trusted checkout or select **Install managed Hermes runtime**. The latter needs Git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and network access. The installer fetches the [tested Hermes source revision](https://github.com/NousResearch/hermes-agent/commit/9259d1e5dacbaae8f6692d9e910c190e64f234a9) from GitHub, verifies its commit and tracked files, and runs `uv sync --frozen` with Python 3.11.15 and the ACP, Anthropic, CLI and MCP extras. The checkout, Python environment and uv storage live in a private installation directory under the daemon's data root.
+The desktop checks for Hermes during setup. If prompted, choose **Download and install** or **Create and connect later**. The installer needs Git and network access. On macOS, approve Apple’s installation prompt if Git is missing. On supported platforms RunOrgs downloads and verifies a private copy of uv if needed. The installer fetches the [tested Hermes source revision](https://github.com/NousResearch/hermes-agent/commit/9259d1e5dacbaae8f6692d9e910c190e64f234a9) from GitHub, verifies its commit and tracked files, and runs `uv sync --frozen` with Python 3.11.15 and the ACP, Anthropic, CLI and MCP extras. The checkout, Python environment and uv storage live in a private installation directory under the daemon's data root.
 
 RunOrgs tests Python imports, `hermes acp --check` and the authentication CLI before activating a managed installation. A failed or cancelled install leaves the previous selection in place. Retry starts in a new directory. To roll back to a previously verified compatible copy, choose its `runtimes/hermes-<revision>-<suffix>/source` directory. Keep its adjacent `home` directory with the interpreter. A failed upgrade to a different compatibility pin may also require reinstalling the previous RunOrgs build.
 
 For an existing installation, select the repository containing `.git`, `uv.lock` and `venv`. [Hermes 0.17.0 declares support for Python 3.11–3.13](https://github.com/NousResearch/hermes-agent/blob/9259d1e5dacbaae8f6692d9e910c190e64f234a9/pyproject.toml). RunOrgs was tested on 3.11.15. A checkout with a project `.env` is rejected because Hermes loads that file as a fallback. Keep personal settings intact and install a managed copy if needed. Git checks cover tracked files. Only use trusted local environments, as installed packages and untracked files can contain executable code.
+
+## Choose a model for one employee
+
+Open an employee’s chat and click **Choose model** or the model name beside the message box. Pick a provider, supply its credentials or endpoint if needed, and choose the exact model. Confirm the employee’s name and select **Verify and use model**. The chat bar shows the saved selection.
+
+This choice applies to that employee’s direct, delegated and scheduled work. Other employees keep their settings. **Use company default** clears the employee override. An offline override stays offline until you reconnect it or remove it. If you reuse an inherited API key, the service keeps a separate copy in memory until restart. Changing the parent key does not update that copy.
 
 ## Choose a model for one company
 

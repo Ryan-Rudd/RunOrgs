@@ -6,7 +6,7 @@
 
 ## Run it locally
 
-Use Node.js 24, npm, a graphical desktop, Git, a trusted Chrome or Chromium installation and a supported model provider. Install uv if you want RunOrgs to install Hermes for you. The desktop can run with no RunOrgs server account.
+Use Node.js 24, npm, a graphical desktop, Git, a trusted Chrome or Chromium installation and a supported model provider. RunOrgs downloads a private copy of uv if needed on supported platforms. The desktop can run with no RunOrgs server account.
 
 For the local model path, use a dedicated Ollama instance. The following example uses a separate port and model directory. Use a local model you are licensed to run. The pull downloads model weights. Keep the first terminal running.
 
@@ -30,9 +30,9 @@ npm run build
 npm start
 ```
 
-1. Choose **Get started → Run locally**. Accept a detected compatible installation or choose **Install managed Hermes runtime**. Wait for the actual CLI and ACP checks. The supported combination is [Hermes Agent 0.17.0](https://github.com/NousResearch/hermes-agent/tree/9259d1e5dacbaae8f6692d9e910c190e64f234a9), Python 3.11.15 and ACP SDK 0.9.0. A newer installation can coexist separately.
-2. Select **Ollama**, enter `http://127.0.0.1:18756` and `qwen3:4b-instruct`, review the shared scope and choose **Verify and use model**. The service verifies the catalog. A real reply confirms inference. Other providers have different [verification boundaries](compatibility.md#provider-matrix).
-3. Create a company with **Founding team**. Confirm that its CEO has two direct reports, that the analyst can read public pages and that the specialist can propose drafts. Open the CEO conversation and try the following request.
+1. Choose **Get started → More options → Run locally**. Accept a detected compatible installation or choose **Install managed Hermes runtime**. Wait for the actual CLI and ACP checks. The supported combination is [Hermes Agent 0.17.0](https://github.com/NousResearch/hermes-agent/tree/9259d1e5dacbaae8f6692d9e910c190e64f234a9), Python 3.11.15 and ACP SDK 0.9.0. A newer installation can coexist separately.
+2. Create a company with **Founding team**. In **Settings → AI providers**, select **Ollama**, enter `http://127.0.0.1:18756` and `qwen3:4b-instruct`, review the shared scope and choose **Verify and use model**. The service verifies the catalog. A real reply confirms inference. Other providers have different [verification boundaries](compatibility.md#provider-matrix).
+3. Confirm that its CEO has two direct reports, that the analyst can read public pages and that the specialist can propose drafts. Open the CEO conversation and try the following request.
 
 > Delegate two tasks in order. Ask the research analyst to request a public read of https://example.org/. Ask the business development specialist to use that result to draft a short email to documentation@example.invalid quoting one complete sentence from the source. Do not send it.
 

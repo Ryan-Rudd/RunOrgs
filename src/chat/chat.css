@@ -998,3 +998,24 @@
     margin-left: auto;
   }
 }
+
+.ro-controls button.ro-employee-model {
+  width: auto;
+  max-width: clamp(98px, 15vw, 185px);
+  min-width: 64px;
+  flex-shrink: 1;
+  font-size: 13px;
+  gap: 4px;
+  padding-inline: 6px;
+  color: var(--text);
+}
+.ro-employee-model span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ro-controls button.ro-employee-model svg.lucide {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}

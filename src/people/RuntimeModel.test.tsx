@@ -42,7 +42,7 @@ it('shows inherited department scope, preserves drafts until save and stores onl
     </Tooltip.Provider>,
   )
   expect(await screen.findByText('Inherit · Automatic · Department')).toBeTruthy()
-  expect(ipc).toHaveBeenCalledWith('config', { orgId: 'org' })
+  expect(ipc).toHaveBeenCalledWith('config', { orgId: 'org', employeeId: 'sam' })
   const select = screen.getByLabelText(/^Employee runtime/)
   fireEvent.change(select, { target: { value: 'local' } })
   expect(useApp.getState().ws.orgs[0].employees[0].profile?.runtime).toBeUndefined()

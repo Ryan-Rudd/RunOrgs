@@ -33,7 +33,7 @@ export function Review({ org, provider, edit }: Props) {
           setModel(
             connection.ready
               ? displayProvider(connection.provider) + ' · ' + connection.model
-              : 'Connect a model before sending messages',
+              : 'Choose a model in each employee’s chat',
           )
       },
       () => {
@@ -72,7 +72,7 @@ export function Review({ org, provider, edit }: Props) {
           <h3 className="section-label">{title}</h3>
           {content}
         </div>
-        {(step !== 2 || live || !window.desktop) && (
+        {(step !== 2 || (!live && !window.desktop)) && (
           <button
             type="button"
             className="ob-link"

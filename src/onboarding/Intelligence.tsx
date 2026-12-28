@@ -25,7 +25,12 @@ const apiOptions = [
   'Custom OpenAI-compatible endpoint',
 ]
 const effortNames = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
-type Props = { orgId?: string; onBusy?: (value: boolean) => void }
+type Props = {
+  employeeId?: string
+  onSaved?: (result: ActiveConnection) => void
+  orgId?: string
+  onBusy?: (value: boolean) => void
+}
 
 /** Device instructions stay local to this mounted view. The service owns
  * provider polling, token exchange and credential storage. */
@@ -113,7 +118,7 @@ function DeviceLogin({
   }
 
   return (
-    <div className="stack">
+    <div className={active ? 'account-connected' : 'stack'}>
       {pending ? (
         <div className="stack rt-signin">
           <h3>Complete your OpenAI sign-in.</h3>
@@ -168,14 +173,26 @@ function DeviceLogin({
                 {active && <Check />}
                 {authorizationStates[info.state]}
               </div>
-              {info.detail && <p className="ob-hint">{info.detail}</p>}
+              {info.detail &&
+                (active ? (
+                  <details className="account-info">
+                    <summary>Account details</summary>
+                    <p>{info.detail}</p>
+                    <p>
+                      All companies using this ChatGPT account share one Hermes sign-in. Disconnecting affects them
+                      all.
+                    </p>
+                  </details>
+                ) : (
+                  <p className="ob-hint">{info.detail}</p>
+                ))}
             </div>
           )}
           <div className="row ob-wrap">
             {active || info?.state === 'reauthentication-required' || info?.state === 'rate-limited' ? (
               <button
                 type="button"
-                className="btn"
+                className="ob-link"
                 disabled={requesting}
                 onClick={() =>
                   confirmAction(
@@ -190,7 +207,12 @@ function DeviceLogin({
               </button>
             ) : (
               <>
-                <button type="button" className="btn" disabled={requesting} onClick={() => void request('start')}>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={requesting}
+                  onClick={() => void request('start')}
+                >
                   <LogIn />
                   {requesting ? 'Checking Hermes…' : 'Start device sign-in'}
                 </button>
@@ -220,14 +242,18 @@ export function Intelligence(props: Props) {
   // Remount on scope changes. Never share a password field, pending catalog or
   // acknowledgment between organizations, even when providers happen to match.
   return (
-    <Connection key={props.orgId === undefined ? 'shared' : 'org:' + props.orgId} {...props} company={org?.name} />
+    <Connection
+      key={props.orgId === undefined ? 'shared' : 'org:' + props.orgId + ':' + props.employeeId}
+      {...props}
+      company={props.employeeId ? org?.employees.find((e) => e.id === props.employeeId)?.name : org?.name}
+    />
   )
 }
 
-function Connection({ orgId, company, onBusy }: Props & { company?: string }) {
+function Connection({ orgId, employeeId, onSaved, company, onBusy }: Props & { company?: string }) {
   const remote = useRemoteHost()
   const scoped = orgId !== undefined
-  const scope = scoped ? { orgId } : {}
+  const scope = employeeId ? { orgId, employeeId } : scoped ? { orgId } : {}
   const orgs = useApp((s) => s.ws.orgs)
   const [choice, setChoice] = useState('')
   const [active, setActive] = useState<ActiveConnection>()
@@ -432,6 +458,7 @@ function Connection({ orgId, company, onBusy }: Props & { company?: string }) {
         return
       }
       setActive(result)
+      onSaved?.(result)
       select(scoped ? result.provider : '', result)
       setNotice(
         action === 'inheritProvider'
@@ -483,134 +510,153 @@ function Connection({ orgId, company, onBusy }: Props & { company?: string }) {
   ) : null
   return (
     <div className="stack rt-settings model-connection">
-      <div className="rt-status-line">
-        <div className="grow">
-          <h3>{scoped ? 'Company model' : 'Shared model'}</h3>
-          <p className="ob-hint">
-            {active?.provider
-              ? displayProvider(active.provider) +
-                ' · ' +
-                active.model +
-                (active.ready ? ' · Ready' : ' · Needs configuration')
-              : active
-                ? 'No active model selected'
-                : error
-                  ? 'Service unavailable'
-                  : 'Checking provider…'}
-          </p>
-          {scoped && active && (
-            <span className="model-origin">{active.overridden ? 'Company override' : 'Shared default'}</span>
-          )}
-          {active?.reasoningEffort && (
-            <small className="model-origin">Reasoning effort · {effortNames[active.reasoningEffort]}</small>
-          )}
-          {!scoped && active?.ready && (
+      {(scoped || active?.provider || (!choice && !active)) && (
+        <div className="rt-status-line">
+          <div className="grow">
+            <h3>{employeeId ? 'Current model' : scoped ? 'Company model' : 'Shared model'}</h3>
             <p className="ob-hint">
-              {active.vision === true
-                ? 'Model reports image support. '
-                : active.vision === false
-                  ? 'Model reports no image support. '
-                  : 'Image support unverified. '}
-              Employee desktops share approved text and cells. Only the owner sees the screen.
+              {active?.provider
+                ? displayProvider(active.provider) +
+                  ' · ' +
+                  active.model +
+                  (active.ready ? ' · Ready' : ' · Needs configuration')
+                : active
+                  ? 'No active model selected'
+                  : error
+                    ? 'Service unavailable'
+                    : 'Checking provider…'}
             </p>
-          )}
-          {active?.verifiedAt && (
-            <small className="ob-hint">Last verified {new Date(active.verifiedAt).toLocaleString()}</small>
-          )}
-        </div>
-        <button
-          type="button"
-          className="ob-link"
-          disabled={opening}
-          onClick={() => {
-            select('')
-            void refresh()
-          }}
-        >
-          <RefreshCw />
-          Check status
-        </button>
-        {scoped
-          ? active?.overridden && (
-              <button
-                type="button"
-                className="ob-link"
-                disabled={opening}
-                onClick={() =>
-                  confirmAction(
-                    'Use the shared default?',
-                    'Remove the provider, model and session key override for ' +
-                      company +
-                      ' only. Future tasks will use the shared connection. If there is no shared connection, those tasks will need setup.',
-                    () => void change('inheritProvider'),
-                  )
-                }
-              >
-                Use shared default
-              </button>
-            )
-          : !!active?.provider && (
-              <button
-                type="button"
-                className="ob-link"
-                disabled={opening}
-                onClick={() =>
-                  confirmAction(
-                    'Remove model connection?',
-                    shared +
-                      ' employees across ' +
-                      inheriting.length +
-                      ' live organizations currently inherit this default. Future runs that depend on it will require a new connection. Company overrides stay in place.',
-                    () => void change('disconnect'),
-                  )
-                }
-              >
-                Remove
-              </button>
+            {scoped && active && (
+              <span className="model-origin">
+                {employeeId
+                  ? active.overridden
+                    ? 'Employee override'
+                    : 'Company default'
+                  : active.overridden
+                    ? 'Company override'
+                    : 'Shared default'}
+              </span>
             )}
-      </div>
+            {active?.reasoningEffort && (
+              <small className="model-origin">Reasoning effort · {effortNames[active.reasoningEffort]}</small>
+            )}
+            {!scoped && active?.ready && (
+              <p className="ob-hint">
+                {active.vision === true
+                  ? 'Model reports image support. '
+                  : active.vision === false
+                    ? 'Model reports no image support. '
+                    : 'Image support unverified. '}
+                Employee desktops share approved text and cells. Only the owner sees the screen.
+              </p>
+            )}
+            {active?.verifiedAt && (
+              <small className="ob-hint">Last verified {new Date(active.verifiedAt).toLocaleString()}</small>
+            )}
+          </div>
+          <button
+            type="button"
+            className="ob-link"
+            disabled={opening}
+            onClick={() => {
+              select('')
+              void refresh()
+            }}
+          >
+            <RefreshCw />
+            Check status
+          </button>
+          {scoped
+            ? active?.overridden && (
+                <button
+                  type="button"
+                  className="ob-link"
+                  disabled={opening}
+                  onClick={() =>
+                    confirmAction(
+                      employeeId ? 'Use the company default?' : 'Use the shared default?',
+                      employeeId
+                        ? 'Remove the personal model and session key for ' +
+                            company +
+                            '. Future tasks will use the company default.'
+                        : 'Remove the provider, model and session key override for ' +
+                            company +
+                            ' only. Future tasks will use the shared connection. If there is no shared connection, those tasks will need setup.',
+                      () => void change('inheritProvider'),
+                    )
+                  }
+                >
+                  {employeeId ? 'Use company default' : 'Use shared default'}
+                </button>
+              )
+            : !!active?.provider && (
+                <button
+                  type="button"
+                  className="ob-link"
+                  disabled={opening}
+                  onClick={() =>
+                    confirmAction(
+                      'Remove model connection?',
+                      shared +
+                        ' employees across ' +
+                        inheriting.length +
+                        ' live organizations currently inherit this default. Future runs that depend on it will require a new connection. Company overrides stay in place.',
+                      () => void change('disconnect'),
+                    )
+                  }
+                >
+                  Remove
+                </button>
+              )}
+        </div>
+      )}
       {notice && (
         <p role="status" className="ob-hint">
           {notice}
         </p>
       )}
-      {!scoped && (
+      {!scoped && !choice && (
         <section className="ob-options">
-          <h3 className="section-label">Connect OpenAI</h3>
+          <h3 className="section-label">{active?.ready ? 'Switch provider' : 'Connect an account'}</h3>
           {serviceNotice ||
             option(
               oauthProvider,
               'Sign in with ChatGPT',
-              'Use an eligible ChatGPT or Codex subscription through Hermes. Model and usage limits apply.',
+              'Use an eligible ChatGPT or Codex plan. Usage limits apply.',
               <LogIn />,
             )}
-          {option(
-            'OpenAI',
-            'Use an OpenAI API key',
-            'API calls are billed separately from a ChatGPT subscription.',
-            <KeyRound />,
-          )}
+          {option('OpenAI', 'Use an OpenAI API key', 'Pay for API usage separately from ChatGPT.', <KeyRound />)}
         </section>
       )}
-      {scoped && serviceNotice}
-      <label className="field">
-        {scoped ? 'Provider' : 'Other providers'}
-        <select
-          disabled={opening || (scoped && !active)}
-          onChange={(e) => select(e.target.value)}
-          value={scoped || apiOptions.slice(1).includes(choice) ? choice : ''}
-        >
-          <option value="">Choose a model provider</option>
-          {scoped && !remote && <option value={oauthProvider}>OpenAI Codex</option>}
-          {apiOptions.slice(scoped ? 0 : 1).map((name) => (
-            <option key={name}>{name}</option>
-          ))}
-        </select>
-      </label>
+      {(scoped || !!choice) && serviceNotice}
+      {(scoped || !choice) && (
+        <label className="field">
+          {scoped ? 'Provider' : 'Other providers'}
+          <select
+            disabled={opening || (scoped && !active)}
+            onChange={(e) => select(e.target.value)}
+            value={scoped || apiOptions.slice(1).includes(choice) ? choice : ''}
+          >
+            <option value="">Choose a model provider</option>
+            {scoped && !remote && <option value={oauthProvider}>OpenAI Codex</option>}
+            {apiOptions.slice(scoped ? 0 : 1).map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+        </label>
+      )}
       {choice && (
-        <div className="stack rt-controls">
+        <div className={scoped ? 'stack rt-controls' : 'stack connection-editor'}>
+          {!scoped && (
+            <div className="row ob-wrap">
+              <h3 className="grow">{oauth ? 'ChatGPT' : choice === 'OpenAI' ? 'OpenAI API key' : choice}</h3>
+              <button type="button" className="ob-link" disabled={opening} onClick={() => select('')}>
+                Change provider
+              </button>
+            </div>
+          )}
           {oauth &&
-            (scoped ? (
+            (scoped && !employeeId ? (
               <div className="stack">
                 <p className="ob-hint">
                   ChatGPT uses one sign-in for the execution service. Manage the account in shared AI provider
@@ -645,20 +691,21 @@ function Connection({ orgId, company, onBusy }: Props & { company?: string }) {
               </div>
             ) : (
               <>
-                <p className="ob-hint">
-                  Hermes manages a single ChatGPT sign-in for the execution service. Disconnecting it affects every
-                  company that uses this account. Personal Hermes credentials stay separate.
-                </p>
-                <DeviceLogin
-                  onBusy={(pending) => {
-                    setAuthorizing(pending)
-                    setScopeBusy(pending)
-                  }}
-                  onReady={(value) => {
-                    setSignedIn(value)
-                    void refresh()
-                  }}
-                />
+                {!signedIn && (
+                  <p className="ob-hint">Sign in once through Hermes for all companies using this account.</p>
+                )}
+                {(!employeeId || !signedIn) && (
+                  <DeviceLogin
+                    onBusy={(pending) => {
+                      setAuthorizing(pending)
+                      setScopeBusy(pending)
+                    }}
+                    onReady={(value) => {
+                      setSignedIn(value)
+                      if (!employeeId) void refresh()
+                    }}
+                  />
+                )}
               </>
             ))}
           {(!oauth || signedIn) && (
@@ -705,8 +752,9 @@ function Connection({ orgId, company, onBusy }: Props & { company?: string }) {
                         Reuse current session key
                         {scoped && !active?.overridden && reuse && (
                           <small>
-                            Saving creates a separate in-memory copy of the shared key for {company}. Later changes
-                            to the shared key won’t update this copy.
+                            Saving creates a separate in-memory copy of the {employeeId ? 'inherited' : 'shared'}{' '}
+                            key for {company}. Later changes to the {employeeId ? 'inherited' : 'shared'} key won’t
+                            update this copy.
                           </small>
                         )}
                       </span>
@@ -733,6 +781,7 @@ function Connection({ orgId, company, onBusy }: Props & { company?: string }) {
                 </>
               )}
               <ModelCatalog
+                label={employeeId ? 'Employee model' : undefined}
                 provider={choice}
                 model={model}
                 disabled={opening}
@@ -781,11 +830,15 @@ function Connection({ orgId, company, onBusy }: Props & { company?: string }) {
                   onChange={(e) => setAck(e.target.checked)}
                 />
                 <span>
-                  {scoped
-                    ? 'Use this connection for ' + company + ' only. Other companies keep their current settings.'
-                    : 'Allow all live employees who inherit the shared default to use this connection' +
-                      (shared ? ' (' + shared + ' currently)' : '') +
-                      '. Company overrides stay in place.'}{' '}
+                  {employeeId
+                    ? 'Use this model for ' + company + ' only.'
+                    : scoped
+                      ? 'Use this connection for ' +
+                        company +
+                        ' only. Other companies keep their current settings.'
+                      : 'Allow all live employees using the shared default to use this model' +
+                        (shared ? ' (' + shared + ' currently)' : '') +
+                        '. Company overrides stay in place.'}{' '}
                   Usage may incur charges.
                 </span>
               </label>
@@ -796,7 +849,7 @@ function Connection({ orgId, company, onBusy }: Props & { company?: string }) {
                 </p>
               )}
               <div className="row">
-                <button className="btn" type="submit" disabled={opening || loading || !ack}>
+                <button className="primary" type="submit" disabled={opening || loading || !ack || !model.trim()}>
                   {busy ? 'Verifying…' : 'Verify and use model'}
                 </button>
               </div>
@@ -804,11 +857,11 @@ function Connection({ orgId, company, onBusy }: Props & { company?: string }) {
           )}
         </div>
       )}
-      {!choice && (
+      {!choice && scoped && (
         <p className="ob-hint">
-          {scoped
-            ? 'Select a provider to set a model for this company only.'
-            : 'Live companies inherit this default unless you set a separate provider and model in Organization settings.'}
+          {employeeId
+            ? 'Choose how this employee will access AI.'
+            : 'Select a provider to set a model for this company only.'}
         </p>
       )}
       {error && <p role="alert">{error}</p>}

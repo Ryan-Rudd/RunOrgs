@@ -52,6 +52,7 @@ const data = () => useApp.getState().ws
 const launch = () => {
   render(<Onboarding />)
   click('Get started')
+  click('More options')
   click(/^Run locally/)
 }
 
@@ -71,9 +72,53 @@ describe('Hermes setup through a restricted desktop bridge', () => {
     vi.resetAllMocks()
   })
 
+  it('creates a supervised team from one form without showing a healthy runtime', async () => {
+    render(<Onboarding />)
+    click('Get started')
+    type('Business name', 'Boca Detail')
+    type('What do you want to do?', 'Mobile detailing in Boca Raton.')
+    await screen.findByRole('button', { name: 'Create business' })
+    expect(screen.queryByText(/Hermes/)).toBeNull()
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    click('Create business')
+    await waitFor(() => expect(data().ready).toBe(true))
+    const org = data().orgs[0]
+    expect(org.name).toBe('Boca Detail')
+    expect(org.employees.length).toBeGreaterThan(0)
+    expect(org.settings).toMatchObject({ execution: 'hermes', spendingEnabled: false })
+    expect(org.autonomy).toBe('Supervised')
+    expect(org.tasks).toHaveLength(0)
+    expect(runtime.mock.calls.some(([m]) => m === 'install' || m === 'enqueue')).toBe(false)
+  })
+
+  it('offers installation only when missing and rechecks without losing the form', async () => {
+    let installed = false
+    runtime.mockImplementation(async (method) => {
+      if (method === 'health') return { remote: false }
+      if (method === 'install') {
+        installed = true
+        return { ok: true }
+      }
+      if (method === 'discover')
+        return installed ? available : { ...available, checkout: '', ready: false, git: '/usr/bin/git', uv: '' }
+      throw Error(method)
+    })
+    render(<Onboarding />)
+    click('Get started')
+    type('Business name', 'Boca Detail')
+    await screen.findByText('Download and install')
+    expect(installed).toBe(false)
+    click('Download and install')
+    await screen.findByRole('button', { name: 'Create business' })
+    expect(runtime).toHaveBeenCalledWith('install', { action: 'start' })
+    expect(screen.queryByText(/Hermes/)).toBeNull()
+    expect(screen.getByDisplayValue('Boca Detail')).toBeDefined()
+  })
+
   it('prepares a reviewed founder plan and editable hire without starting an employee', async () => {
     render(<Onboarding />)
     click('Get started')
+    click('More options')
     click(/^Start a new business/)
     type(
       'Business idea',
@@ -95,7 +140,7 @@ describe('Hermes setup through a restricted desktop bridge', () => {
     click(/^Run locally/)
     await screen.findByText('Runtime verified.')
     next()
-    click('Set up later')
+    expect(screen.queryByText('Choose an AI model')).toBeNull()
     next()
     type('Full name', 'Testing Owner')
     next()
@@ -150,7 +195,7 @@ describe('Hermes setup through a restricted desktop bridge', () => {
     render(<Onboarding />)
     expect(await screen.findByText('Runtime verified.')).toBeDefined()
     next()
-    click('Set up later')
+    expect(screen.queryByText('Choose an AI model')).toBeNull()
     expect(screen.getByRole('heading', { name: /Where should/ })).toBeDefined()
     fireEvent.click(screen.getByRole('checkbox', { name: /Keep the RunOrgs service/ }))
     next()
@@ -190,6 +235,7 @@ describe('Hermes setup through a restricted desktop bridge', () => {
     expect(persisted?.prefs.background).toBe(true)
 
     act(() => open('create'))
+    click('More options')
     click(/Create a demo organization/)
     type('Company name', 'Simulated company')
     next()
@@ -209,7 +255,6 @@ describe('Hermes setup through a restricted desktop bridge', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Service failed.')
     click('Set up later')
     expect(data().onboarding?.draft.settings.execution).toBe('hermes')
-    click('Set up later')
     click(/^Self-hosted server/)
     expect(screen.getByText(/Remote execution requires/)).toBeDefined()
     fireEvent.click(await screen.findByRole('button', { name: 'Continue locally' }))
@@ -223,6 +268,9 @@ describe('Hermes setup through a restricted desktop bridge', () => {
     await screen.findByText(/Manage the installation directly/)
     expect(screen.queryByRole('button', { name: 'Install managed copy' })).toBeNull()
     next()
+    expect(screen.getByRole('heading', { name: /Where should/ })).toBeDefined()
+    cleanup()
+    render(<Intelligence />)
     await screen.findByText(/ChatGPT device authorization requires a local service/)
     expect(screen.queryByRole('button', { name: /Sign in with ChatGPT/ })).toBeNull()
   })

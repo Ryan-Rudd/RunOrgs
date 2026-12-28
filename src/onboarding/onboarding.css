@@ -602,3 +602,45 @@
     padding-inline: 8px;
   }
 }
+
+.ob-quick .field {
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 550;
+}
+.ob-quick .ob-fields {
+  gap: 20px;
+}
+.ob-quick .ob-fields :is(input, textarea) {
+  padding: 11px 13px;
+  line-height: 1.5;
+  font-size: 15px;
+  font-weight: 400;
+}
+.ob-quick .ob-hint {
+  margin: -9px 0 0;
+}
+.ob-quick .ob-actions {
+  flex-wrap: wrap;
+  gap: 4px;
+  border-top: 1px solid var(--line);
+  margin-top: 24px;
+}
+.quick-check {
+  background: var(--elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  font-size: 14px;
+}
+.quick-check p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 5px 0 14px;
+}
+.quick-check [role='status'] {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}

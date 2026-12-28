@@ -302,3 +302,19 @@ it('rejects switches during a company run without locking or aborting independen
     service.coordinator.active.delete(job.id)
   }
 })
+
+it('routes each employee independently and resets to the company connection', async () => {
+  const team = org()
+  team.employees.push({ ...team.employees[0], id: 'peer', name: 'Casey' })
+  await service.request('sync', [team, pair()[1]])
+  const target = { orgId: 'a', employeeId: 'chief' }
+  await service.request('configure', { ...first, provider: 'OpenAI', key: 'company-key', model: 'mock' })
+  await service.request('configure', { ...astra, ...target })
+  expect(service.coordinator.route('a', 'chief')).toMatchObject({ model: astra.model, apiKey: astra.key })
+  expect(service.coordinator.route('a', 'peer')).toMatchObject({ model: 'mock', apiKey: 'company-key' })
+  expect(service.coordinator.route('b', 'chief')).toMatchObject(provider)
+  expect(await service.request('config', {})).toMatchObject({ overriddenOrgIds: ['a'] })
+  await expect(service.request('config', { orgId: 'a', employeeId: 'missing' })).rejects.toThrow('unavailable')
+  await expect(service.request('configure', { ...astra, employeeId: 'chief' })).rejects.toThrow('company')
+  expect(await service.request('inheritProvider', target)).toMatchObject({ model: 'mock', overridden: false })
+})

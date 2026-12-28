@@ -29,7 +29,9 @@ import { Avatar, Dialog, Menu, OrgIcon } from '../ui'
 import { isRelationshipActive, relationshipAvailable } from '../operations/policy'
 import { canAttach, canRead } from '../resources/decisions'
 import { readUpload } from '../resources/files'
-import { live, sendLive, useLiveJobs, useRuntimeIssue, type LiveJob } from '../runtime/client'
+import { Intelligence } from '../onboarding/Intelligence'
+import type { ActiveConnection } from '../onboarding/runtime-types'
+import { live, runtimeCall, sendLive, useLiveJobs, useRuntimeIssue, type LiveJob } from '../runtime/client'
 import { forThread, TurnAction } from './LiveActivity'
 import { busy, liveThreadProblem } from './liveTasks'
 import { services } from '../services'
@@ -373,9 +375,7 @@ function ComposeBox({
           <span>
             {problem || (issue && displayText(issue, 'Check the provider connection.')) || 'Submitting…'}
           </span>
-          {issue && (
-            <button onClick={() => open('settings', undefined, 'AI providers')}>Check connection</button>
-          )}
+          {issue && <button onClick={() => open('settings', undefined, 'AI providers')}>Check connection</button>}
         </div>
       )}
       {error && (
@@ -487,6 +487,9 @@ function ComposeBox({
           <Voice cancel={() => setRecord(false)} attach={voiceNote} />
         ) : (
           <div className="ro-controls">
+            {connected && lead && members.length === 1 && !thread.relationId && (
+              <EmployeeModel key={org.id + ':' + lead.id} orgId={org.id} employeeId={lead.id} name={lead.name} />
+            )}
             {desktopAvailable && (
               <>
                 <button
@@ -647,5 +650,64 @@ function ComposeBox({
         )}
       </div>
     </div>
+  )
+}
+
+function EmployeeModel({ orgId, employeeId, name }: { orgId: string; employeeId: string; name: string }) {
+  const [editing, setEditing] = useState(false)
+  const [locked, setLocked] = useState(false)
+  const [current, setCurrent] = useState<ActiveConnection>()
+  const modal = useApp((s) => s.modal)
+  useEffect(() => {
+    if (editing || modal) return
+    let disposed = false
+    void runtimeCall<ActiveConnection>('config', { orgId, employeeId }).then(
+      (result) => {
+        if (!disposed) setCurrent(result)
+      },
+      () => {
+        if (!disposed) setCurrent(undefined)
+      },
+    )
+    return () => {
+      disposed = true
+    }
+  }, [orgId, employeeId, editing, modal])
+  const label = current?.ready ? current.model : 'Choose model'
+  return (
+    <>
+      <button
+        type="button"
+        className="ro-employee-model"
+        aria-label={name + ' model · ' + label}
+        title={
+          current?.ready
+            ? current.provider + ' · ' + label + (current.overridden ? '' : ' · Company default')
+            : 'Choose a model for ' + name
+        }
+        onClick={() => setEditing(true)}
+      >
+        <span>{label}</span>
+        <ChevronDown />
+      </button>
+      {editing && (
+        <Dialog
+          title={'Model for ' + name}
+          onClose={() => {
+            if (!locked) setEditing(false)
+          }}
+        >
+          <Intelligence
+            orgId={orgId}
+            employeeId={employeeId}
+            onBusy={setLocked}
+            onSaved={(result) => {
+              setCurrent(result)
+              setEditing(false)
+            }}
+          />
+        </Dialog>
+      )}
+    </>
   )
 }

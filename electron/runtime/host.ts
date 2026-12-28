@@ -368,6 +368,7 @@ export class RuntimeHost {
       const data = z
         .object({
           provider: z.string(),
+          employeeId: z.string().optional(),
           endpoint: z.string().optional(),
           model: z.string().max(300).optional(),
           reasoningEffort: z.string().max(10).optional(),
@@ -383,15 +384,19 @@ export class RuntimeHost {
         data.provider === 'Ollama' &&
         endpoint &&
         ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(endpoint).hostname)
+      const employee = company && company.employees.find((e) => e.id === data.employeeId && !e.archived)
+      if (data.employeeId && !employee) throw Error('Select a live employee first.')
       const listing = method === 'models'
       if (this.remote || (!local && (!listing || endpoint))) {
         const choice = await dialog.showMessageBox(win, {
           type: 'question',
           message: listing
             ? 'Load models from ' + data.provider + '?'
-            : company
-              ? 'Connect ' + company.name + ' to ' + data.provider + '?'
-              : 'Change the shared default to ' + data.provider + '?',
+            : employee
+              ? 'Connect ' + employee.name + ' to ' + data.provider + '?'
+              : company
+                ? 'Connect ' + company.name + ' to ' + data.provider + '?'
+                : 'Change the shared default to ' + data.provider + '?',
           detail:
             (this.remote ? 'Remote service at ' + process.env.RUNORGS_REMOTE_HOST + '\n' : '') +
             (endpoint || data.provider) +
@@ -400,9 +405,11 @@ export class RuntimeHost {
               : '\nModel ' +
                 data.model +
                 (data.reasoningEffort ? ' · Reasoning effort ' + data.reasoningEffort : '') +
-                (company
-                  ? '\nOnly this company will use the new connection.'
-                  : '\nApplies to companies using the shared default. Company overrides stay in place.') +
+                (employee
+                  ? '\nOnly this employee will use the new connection.'
+                  : company
+                    ? '\nOnly this company will use the new connection.'
+                    : '\nApplies to companies using the shared default. Company overrides stay in place.') +
                 ' Work may consume provider quota or incur charges.'),
           buttons: ['Cancel', listing ? 'Load models' : 'Connect'],
           defaultId: 0,

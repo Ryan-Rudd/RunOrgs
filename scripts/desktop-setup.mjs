@@ -54,6 +54,7 @@ try {
   const input = (name) => p.getByLabel(name, { exact: true })
   const rpc = (method) => p.evaluate((name) => window.desktop.runtime(name, {}), method)
   await button('Get started').click()
+  await button('More options').click()
   await p.getByRole('button', { name: /^Run locally/ }).click()
   await expect(p.getByText('Set up Hermes Agent', { exact: true })).toBeVisible()
   await expect(
@@ -64,15 +65,6 @@ try {
       .first(),
   ).toBeVisible({ timeout: 65000 })
   await expect(button('Install managed copy')).toBeVisible()
-  await next()
-  await p.getByRole('combobox', { name: /Other providers/ }).selectOption('Ollama')
-  await input('Endpoint').fill(endpoint)
-  await input('Default model').fill(model)
-  await p.getByRole('checkbox', { name: /Allow all live employees/ }).check()
-  await button('Verify and use model').click()
-  await expect(p.getByText('Shared default updated.')).toBeVisible({ timeout: 60000 })
-  expect(await rpc('config')).toMatchObject({ provider: 'Ollama', model, ready: true })
-  console.log('Live Hermes diagnostics and Ollama catalog verification passed.')
   await next()
   await expect(p.getByRole('button', { name: /^This computer/ })).toHaveAttribute('aria-pressed', 'true')
   await next()
@@ -85,7 +77,6 @@ try {
   await next()
   await next()
   await next()
-  await expect(p.getByText('Ollama · ' + model, { exact: true })).toBeVisible()
   await button('Create organization').click()
   await expect(p.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible({ timeout: 30000 })
   const workspace = await p.evaluate(() => window.desktop.load())
@@ -105,6 +96,22 @@ try {
     .poll(() => rpc('health'), { timeout: 15000 })
     .toMatchObject({ identities: 3, workers: 0, queued: 0, calls: 0 })
   console.log('Fresh company, three live identities and empty CEO conversation passed.')
+  await p.getByRole('button', { name: /model · Choose model/ }).click()
+  await p.getByRole('combobox', { name: 'Provider' }).selectOption('Ollama')
+  await input('Endpoint').fill(endpoint)
+  await input('Employee model').fill(model)
+  await p.getByRole('checkbox', { name: /Use this model for/ }).check()
+  await button('Verify and use model').click()
+  await expect(p.getByRole('button', { name: org.employees[0].name + ' model · ' + model })).toBeVisible({
+    timeout: 60000,
+  })
+  expect(
+    await p.evaluate(({ orgId, employeeId }) => window.desktop.runtime('config', { orgId, employeeId }), {
+      orgId: org.id,
+      employeeId: org.employees[0].id,
+    }),
+  ).toMatchObject({ provider: 'Ollama', model, ready: true })
+  console.log('Employee Ollama catalog verification passed.')
   await button('Settings').click()
   await button('Infrastructure').click()
   await expect(p.getByText('Local service connected')).toBeVisible()

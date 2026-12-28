@@ -63,3 +63,66 @@
 .model-connection .model-results button[aria-pressed='true'] {
   font-weight: 600;
 }
+
+.model-connection .connection-editor {
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+.connection-editor h3 {
+  font-size: 17px;
+  font-weight: 600;
+}
+.connection-editor .ob-link {
+  padding: 4px 0;
+  font-size: 12px;
+}
+.account-connected {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+.account-connected [role='status'] {
+  gap: 5px;
+}
+.account-connected [role='status'] > .row {
+  color: var(--success);
+  font-size: 13px;
+  font-weight: 600;
+}
+.account-info {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.account-info summary {
+  cursor: pointer;
+}
+.connection-editor form {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  gap: 16px;
+}
+.connection-editor .model-catalog .field {
+  font-size: 15px;
+  font-weight: 600;
+}
+.connection-editor .field input {
+  font-weight: 400;
+}
+.connection-editor .rt-check span {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.connection-editor form .primary {
+  width: 100%;
+  justify-content: center;
+}
+.ob-step:has(.connection-editor) .ob-actions .primary {
+  display: none;
+}

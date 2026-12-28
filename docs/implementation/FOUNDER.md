@@ -2,7 +2,9 @@
 
 ## Starting a live company
 
-On desktop, select **Get started**, then **Start a new business** or **Connect an existing business**. The latter sets the stage to Established and offers an owner-controlled import through Integrations after setup. It does not connect an account. **Build your own organization** retains the manual workflow. Browser demos stay simulated.
+On desktop, choose **Get started**, enter a name and describe the business. **Create business** prepares a supervised team and a starting plan. Spending starts off. If Hermes needs setup, you can choose **Download and install** or **Create and connect later**.
+
+For a guided interview, select **More options**, then **Start a new business** or **Connect an existing business**. The latter sets the stage to Established and offers an owner-controlled import through Integrations after setup. It does not connect an account. **Build your own organization** retains the manual workflow. Browser demos stay simulated.
 
 The short interview extracts candidate buyer, market, explicit currency amounts and hours from ordinary descriptions using local rules. Review the suggestions, correct any misread amounts, or leave unknowns open. **Use your judgment** continues without requiring unsupported estimates. The interview combines the owner's brief with a matching checklist, or a general checklist when none fits. It does not run a research model, estimate market size, validate demand, issue licenses or register a legal business.
 

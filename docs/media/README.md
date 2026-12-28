@@ -4,6 +4,12 @@
 
 The [cover](cover.webp) and [social card](social.png) use the project’s [R symbol](../../public/symbol.svg), Inter type and an original miniature office illustration. Fieldwork Press shows a live Electron session with a local model. StrideACI shows the offline demo.
 
+## Capture the setup walkthrough
+
+With the [local Ollama example](../execution-report.md#run-it-locally) running on port 18756 and a compatible Hermes installation available, run `npm run build` followed by `node scripts/setup-media.mjs`. Set `RUNORGS_TEST_HERMES` if the checkout is outside the default location.
+
+The script uses two temporary profiles. The first points at a missing checkout to show the [installation prompt](setup/install.png). The second captures the [business form](setup/business.png), [additional options](setup/options.png), [founder plan](setup/plan.png), [employee model picker](setup/model.png) and [chat bar](setup/chat.png). It checks the local catalog and leaves the message unsent.
+
 ## Capture a live Hermes run
 
 Follow the [local setup](../execution-report.md#run-it-locally) with Chrome, the pinned Hermes checkout and a dedicated loopback Ollama instance. From the repository root, adjust the checkout path and port to match your installation.

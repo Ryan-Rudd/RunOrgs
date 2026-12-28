@@ -101,7 +101,7 @@ export class Coordinator {
     readonly root: string,
     readonly browser: BrowserProvider,
     readonly run: Runner,
-    readonly route: (orgId: string) => Route,
+    readonly route: (orgId: string, employeeId?: string) => Route,
     readonly desktop?: DesktopOperations,
   ) {
     this.ledger = new Ledger(join(root, 'control.sqlite'))
@@ -140,7 +140,7 @@ export class Coordinator {
     return this.ledger.get<string[]>('enabled', []).includes(org)
   }
   private approvedRoute(job: LiveJob) {
-    const route = this.route(job.orgId)
+    const route = this.route(job.orgId, job.employeeId)
     if (!route.ready) throw Error('The approved model connection is offline.')
     if (job.route !== stamp(route))
       throw Error('The connection changed. Submit a new message to authorize this provider.')
@@ -196,7 +196,7 @@ export class Coordinator {
     const { orgId, employeeId, parentId } = input
     const { o, e } = this.authorize(orgId, employeeId)
     const guest = !work && (desktop === true || (e.profile?.desktopMode === 'always' && desktopEnabled(o, e)))
-    const r = this.route(orgId)
+    const r = this.route(orgId, employeeId)
     checkModel(o, input, r)
     if (guest && (!this.desktop || !desktopEnabled(o, e)))
       throw Error('This assignment requires an enabled employee desktop.')
@@ -1305,7 +1305,7 @@ export class Coordinator {
       .strict()
       .parse(input)
     this.authorize(data.orgId, data.employeeId)
-    const route = this.route(data.orgId)
+    const route = this.route(data.orgId, data.employeeId)
     const s: Schedule = {
       ...data,
       id: randomUUID(),
@@ -1331,7 +1331,7 @@ export class Coordinator {
               .get(s.orgId, s.employeeId, s.id)
           )
             return
-          const route = this.route(s.orgId)
+          const route = this.route(s.orgId, s.employeeId)
           if (!route.ready) return
           if (s.route && s.route !== stamp(route)) {
             s.enabled = false
@@ -1425,7 +1425,7 @@ export class Coordinator {
       let route: Route
       try {
         checked = this.authorize(j.orgId, j.employeeId)
-        route = this.route(j.orgId)
+        route = this.route(j.orgId, j.employeeId)
         if (!route.ready) continue
         if (j.desktop && this.desktop?.isBlocked(this.guestIdentity(j, new AbortController().signal))) continue
       } catch {
