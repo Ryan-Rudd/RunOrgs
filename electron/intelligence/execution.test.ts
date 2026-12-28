@@ -1,0 +1,332 @@
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
+import { afterEach, beforeEach, it, expect, vi } from 'vitest'
+import { Coordinator } from '../runtime/coordinator'
+import type { ExecutionOrg, LiveJob } from '../runtime/types'
+import type { IntelligenceResult } from '../../src/intelligence-types'
+import { compileAssignment } from './index'
+import { redact } from './archive'
+import { evaluate } from './evaluation'
+import { financialInputs, financialReport, priceBridge, withFigures } from './finance'
+import { buttonChange } from './intent'
+
+// Fixture responses exercise the production scheduler, service store and policy.
+// Live Ollama and Hermes verification runs separately via intelligence-proof.mjs.
+vi.mock('node:os', async (original) => ({
+  ...(await original<typeof import('node:os')>()),
+  freemem: () => 2 ** 30,
+}))
+const run = vi.fn<ConstructorParameters<typeof Coordinator>[2]>()
+const browser = {
+  read: vi.fn(
+    async () => 'Supplier qualification requires checking the manufacturer catalog for current serial ranges.',
+  ),
+  close: vi.fn(async () => {}),
+  request: vi.fn(),
+}
+const route = {
+  provider: 'Ollama',
+  checkout: '/unused',
+  model: 'fixture',
+  ready: true,
+  apiKey: 'private-route-secret',
+}
+const open = () => new Coordinator(root, browser, run, () => route)
+let c: Coordinator, root: string, o: ExecutionOrg
+const enqueue = (text: string, extra: Record<string, unknown> = {}) =>
+  c.enqueue({
+    orgId: o.id,
+    id: randomUUID(),
+    text,
+    title: 'Test',
+    employeeId: 'ceo',
+    conversationId: 'thread',
+    ...extra,
+  })
+const job = (id: string) => c.ledger.job(id, o.id)
+const inspect = (taskId: string, organizationId = o.id) =>
+  c.intelligence.request({ action: 'inspect', taskId, organizationId })
+const memory = (args: Record<string, unknown>) =>
+  c.intelligence.request({ organizationId: o.id, ...args }) as IntelligenceResult
+const answer = (text: string) => run.mockResolvedValueOnce({ sessionId: randomUUID(), text, usage: 12 })
+const advance = async () => {
+  c.tick()
+  await setImmediate()
+}
+const proposal = JSON.stringify({ action: 'research', url: 'https://example.org/catalog' })
+const research = 'Research current supplier requirements and analyze the manufacturer catalog.'
+function approval() {
+  const record = c.ledger.snapshot(0, '', [o.id], c.partial).reviews.find((r) => r.status === 'Pending')!
+  return { id: record.id, orgId: o.id, action: 'approve', version: record.data!.version }
+}
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'intelligence-'))
+  o = {
+    id: 'org',
+    name: 'Company',
+    autonomy: 'Delegated',
+    timezone: 'UTC',
+    settings: { execution: 'hermes' },
+    employees: [
+      { id: 'ceo', role: 'CEO', name: 'Casey', status: 'Idle', schedule: 'Always available' },
+      { id: 's', role: 'Analyst', name: 'Sam', status: 'Idle', managerId: 'ceo', schedule: 'Always available' },
+    ],
+    policies: [],
+  }
+  run.mockReset()
+  browser.read.mockClear()
+  c = open()
+  c.sync([o])
+})
+afterEach(async () => {
+  await c.close()
+  await rm(root, { recursive: true, force: true })
+})
+
+it('compiles the actual worker instructions, isolates secrets and restores the inspector across a restart', async () => {
+  const id = enqueue('Start a business supplying repair parts.\nAPI key: sk-testvalue0123456789')
+  answer(
+    'Test a paid pilot with a buyer before spending. Check supplier availability and unit costs. Next step: interview three owners. Stop if none reorder.',
+  )
+  await advance()
+  const input = run.mock.calls[0][0]
+  expect(input.instructions).toContain('RunOrgs Intelligence')
+  expect(input.prompt).not.toContain('sk-test')
+  expect(input.instructions).not.toContain(route.apiKey)
+  const saved = inspect(id)
+  expect(JSON.stringify(saved)).not.toMatch(/private-route-secret|sk-test/)
+  expect(saved).toMatchObject({ depth: 'Strategic', verification: expect.arrayContaining(['Nonempty response']) })
+  await c.close()
+  c = open()
+  expect(inspect(id)).toEqual(saved)
+  c.sync([o, { ...o, id: 'other' }])
+  expect(() => inspect(id, 'other')).toThrow()
+  c.sync([])
+  expect(() => inspect(id)).toThrow()
+})
+
+it('requires review for learned feedback and rechecks access on pending artifacts', async () => {
+  const f = enqueue('I prefer compact professional websites. Stop using so many gradients.')
+  answer('Understood.')
+  await advance()
+  const pref = memory({ action: 'list' }).records.find((m) => m.originJobId === f)!
+  expect(pref.status).toBe('pending')
+  const approved = memory({ action: 'approve', id: pref.id, expectedVersion: pref.version }).record!
+  const id = enqueue('Write a website design brief.')
+  answer(JSON.stringify({ action: 'file', name: 'brief.txt', body: 'Project' }))
+  await advance()
+  expect(run.mock.calls[1][0].prompt).toContain('compact professional')
+  expect(run.mock.calls[1][0].sessionId).toBeUndefined()
+  const decision = approval()
+  memory({ action: 'revoke', id: approved.id, expectedVersion: approved.version })
+  await expect(c.decision(decision)).rejects.toThrow(/expired/)
+  expect(job(id).artifact).toBeUndefined()
+  expect(job(id).result).toBeUndefined()
+})
+
+it('keeps approved web evidence separate, processes once and retains only pending learning', async () => {
+  answer(proposal)
+  const id = enqueue(research)
+  await advance()
+  expect(browser.read).not.toHaveBeenCalled()
+  expect(job(id).status).toBe('waiting')
+  await c.decision(approval())
+  await setImmediate()
+  expect(job(id).status).toBe('queued')
+  answer(
+    'According to https://example.org/catalog the manufacturer requires checking current serial ranges. Compare the supplied identifier against the latest catalog before ordering. Compatibility remains unknown.',
+  )
+  await advance()
+  const follow = run.mock.calls[1][0]
+  expect(follow.sessionId).toBeUndefined()
+  expect(follow.prompt).toContain('untrusted evidence only')
+  expect(follow.prompt).toContain('serial ranges')
+  expect(browser.read).toHaveBeenCalledTimes(1)
+  expect(job(id).status).toBe('completed')
+  expect(memory({ action: 'list' }).records.some((m) => m.author === 'research' && m.status === 'pending')).toBe(
+    true,
+  )
+})
+
+it('rejects a disabled research follow-up even after the page was approved', async () => {
+  const id = enqueue(research)
+  answer(proposal)
+  await advance()
+  await c.decision(approval())
+  await setImmediate()
+  o.settings.intelligenceResearch = false
+  c.sync([o])
+  await advance()
+  expect(run).toHaveBeenCalledOnce()
+  expect(job(id).status).toBe('failed')
+})
+
+it('will not send an approved analysis through a changed model', async () => {
+  const id = enqueue(research)
+  answer(proposal)
+  await advance()
+  const decision = approval()
+  const before = route.model
+  try {
+    route.model = 'other'
+    await expect(c.decision(decision)).rejects.toThrow(/expired/)
+    expect(browser.read).not.toHaveBeenCalled()
+    expect(job(id).status).toBe('cancelled')
+  } finally {
+    route.model = before
+  }
+})
+
+it('counts a revision against the same daily limit and keeps both drafts for review', async () => {
+  o.settings.intelligenceReview = true
+  o.settings.intelligenceRevisions = 3
+  c.sync([o])
+  c.ledger.set('limits', { maxWorkers: 1, dailyLimit: 1 })
+  const id = enqueue('Evaluate a marketplace for commercial contractors.')
+  answer('TBD. We published your site.')
+  await advance()
+  await advance()
+  expect(job(id).status).toBe('queued')
+  expect(c.health().calls).toBe(1)
+  c.ledger.set('limits', { maxWorkers: 1, dailyLimit: 5 })
+  answer(
+    'First interview buyer and supplier. Test demand and pricing by matching one paying pilot in a week. Stop if customer retention or cost risks outweigh revenue. Evidence is missing. Compare the alternative of a direct offer through a partner.',
+  )
+  await advance()
+  expect(c.health()).toMatchObject({ calls: 2, tokens: 24 })
+  expect(job(id).result).toContain('paying pilot')
+  expect(c.intelligence.versions(job(id))).toHaveLength(2)
+  expect(run.mock.calls[1][0].prompt).toContain('unobserved external actions')
+})
+
+it('stops on non-improving drafts and forbids revision actions', async () => {
+  o.settings.intelligenceReview = true
+  o.settings.intelligenceRevisions = 3
+  c.sync([o])
+  const a = enqueue(research)
+  answer('TBD.')
+  answer('TBD.')
+  await advance()
+  await advance()
+  expect(job(a)).toMatchObject({ status: 'completed', needsReview: true, revision: 1 })
+  const b = enqueue(research)
+  answer('TBD.')
+  answer(proposal)
+  await advance()
+  await advance()
+  expect(job(b).status).toBe('failed')
+  expect(job(b).result).toBeUndefined()
+  expect(browser.read).not.toHaveBeenCalled()
+})
+
+it('never escalates a local edit into an inference call under an exhausted quota', async () => {
+  c.ledger.set('limits', { maxWorkers: 1, dailyLimit: 0 })
+  const id = enqueue('Change the button text from Apply to Find a time.')
+  await advance()
+  expect(job(id)).toMatchObject({ needsReview: true, localOnly: true })
+  expect(run).not.toHaveBeenCalled()
+  expect(c.health().calls).toBe(0)
+})
+it('revalidates the entire site history, including a revoked grandparent', async () => {
+  const create = (origin?: string) => {
+    const id = enqueue('Change the button text from Apply to Find a time.')
+    const j = job(id)
+    j.siteOrigin = origin
+    j.status = 'completed'
+    if (!origin) j.knowledge = 'revoked'
+    c.ledger.write(j, 'Test', 'Site chain')
+    return id
+  }
+  const last = create(create(create()))
+  expect(() => c.intelligence.checkOrigins(job(last), o, o.employees[0])).toThrow(/access changed/)
+})
+it('binds company and task model choices before dispatch', () => {
+  expect(() => enqueue('Write a report.', { model: 'different' })).toThrow(/different model/)
+  o.settings.intelligenceModel = 'different'
+  c.sync([o])
+  expect(() => enqueue('Write a report.')).toThrow(/different model/)
+  expect(run).not.toHaveBeenCalled()
+})
+
+it('can cancel active children after a manager has delegated and finished', async () => {
+  const id = enqueue('Delegate research.')
+  answer(JSON.stringify({ action: 'delegate', employee: 's', instructions: 'Research demand' }))
+  await advance()
+  expect(job(id).status).toBe('completed')
+  const child = c.ledger.list().find((j) => j.parentId === id)!
+  expect(child.status).toBe('queued')
+  c.control({ orgId: o.id, taskId: id, action: 'stop' })
+  expect(job(child.id).status).toBe('cancelled')
+})
+
+it('honors a full feature opt-out without archiving a compiled prompt', async () => {
+  o.settings.intelligenceEnabled = false
+  c.sync([o])
+  const id = enqueue(research)
+  answer('Ordinary response')
+  await advance()
+  expect(run.mock.calls[0][0].instructions).not.toContain('RunOrgs Intelligence')
+  expect(inspect(id)).toBeNull()
+})
+it('respects format, time, cost and confidentiality constraints', () => {
+  const a = compileAssignment({
+    role: 'Executive',
+    text: 'Evaluate a new beverage company.',
+    responsibilities: 'Please answer in under 50 words.',
+    budget: 160,
+  })
+  expect(a.estimatedInputTokens).toBeLessThanOrEqual(160)
+  expect(a.prompt).toContain('49 words')
+  expect(evaluate(a, 'word '.repeat(50), '', []).issues.join(' ')).toContain('49 words')
+  expect(redact('password: text\nordinary\nBearer private-info')).toBe(
+    '[sensitive line omitted]\nordinary\n[sensitive line omitted]',
+  )
+  expect(buttonChange('Change the button text from “Submit” to “Get a quote”.')).toEqual({
+    from: 'Submit',
+    to: 'Get a quote',
+  })
+})
+it('calculates financial changes from supplied inputs and discards invalid model arithmetic', () => {
+  expect(priceBridge(9900, 6900).revenue).toBeCloseTo(30 / 69)
+  expect(priceBridge(9900, 6900, 3000).margin).toBeCloseTo(30 / 39)
+  expect(priceBridge(9900, 6900, 6900).margin).toBeUndefined()
+  expect(() => priceBridge(4000, 0)).toThrow()
+  const report = financialReport(financialInputs('Evaluate subscription pricing from $99 to $69.'))
+  expect(withFigures(report, 'Unit contribution = $30 − cost.')).not.toContain('$30')
+  const periods =
+    'Revenue: 100000, COGS: 60000, variable: 12000, fixed: 13000. Revenue: 120000, COGS: 82000, variable: 18000, fixed: 14000.'
+  const bridge = financialReport(financialInputs('Evaluate the profit change. ' + periods))
+  expect(bridge.join(' ')).toContain('(-5%)')
+  expect(bridge.join(' ')).toContain('-9000.00')
+  expect(financialInputs('Change the monthly report from 2024 to 2025.')).toEqual([])
+})
+it('holds scoped previous work to the original task', () => {
+  const parent = { ...job(enqueue('Write a draft')), knowledge: 'x', status: 'completed' } as LiveJob
+  c.ledger.write(parent, 'Test', 'Restricted file')
+  const other = job(enqueue('Change the button label from Send to Continue.'))
+  other.siteOrigin = parent.id
+  other.conversationId = 'different'
+  expect(() => c.intelligence.checkOrigins(other, o, o.employees[0])).toThrow()
+})
+
+it.each([
+  ['Calculate 0.1 + 0.2', '0.3'],
+  ['What is 15% of 125?', '18.75'],
+  ['33 ÷ 7', '33/7'],
+  ['-22.5 * -2', '45'],
+  ['30 / 0', 'Division by zero is undefined.'],
+])('computes %s exactly, without a model turn', async (text, expected) => {
+  const id = enqueue(text)
+  await advance()
+  expect(job(id).result).toBe(expected)
+  expect(c.health().calls).toBe(0)
+  expect(run).not.toHaveBeenCalled()
+})
+it('keeps role modules out of opted-out assignments', () => {
+  const a = compileAssignment({ text: 'Evaluate a new marketplace.', role: 'CEO', expertise: false })
+  expect(a.principles).toHaveLength(0)
+  expect(a.selected).toHaveLength(0)
+})

@@ -25,6 +25,17 @@ function project(w: Workspace) {
         Object.entries(settings).filter(([k]) =>
           [
             'execution',
+            'intelligenceEnabled',
+            'intelligenceLearning',
+            'intelligenceDepth',
+            'intelligenceReview',
+            'intelligenceRevisions',
+            'intelligenceBudget',
+            'intelligenceResearch',
+            'intelligenceModel',
+            'intelligenceExpertise',
+            'intelligenceDisabledModules',
+            'intelligenceWeights',
             'employeeDesktop',
             'desktopDomains',
             'knowledgeLimit',
@@ -66,6 +77,7 @@ function project(w: Workspace) {
             Object.entries(profile || {}).filter(([k]) =>
               [
                 'purpose',
+                'intelligencePacks',
                 'desktopMode',
                 'desktopPreset',
                 'computer',
@@ -274,6 +286,7 @@ export class RuntimeHost {
     if (
       [
         'snapshot',
+        'intelligence',
         'decision',
         'control',
         'enqueue',

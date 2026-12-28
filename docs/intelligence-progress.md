@@ -8,15 +8,22 @@
 
 ## Delivery
 
-- [ ] 2. Versioned operational knowledge and service-side storage.
-- [ ] 3. Classify intent, depth, ambiguity, risk and applicability. Test exclusions.
-- [ ] 4. Compile bounded briefs for the live coordinator. Preserve restricted retrieval, tool policy and provider selection.
-- [ ] 5. Professional playbooks and role procedures. Exercise the priority business, web, research, software, marketing, finance and document workflows.
-- [ ] 6. Scoped company intelligence, conflicting evidence and owner decisions.
-- [ ] 7. Independent checks, financial calculations, browser verification, revision limits and history.
-- [ ] 8. Feedback, approval, scope, expiration, rollback and skill tests.
-- [ ] 9. Business initiatives, experiments, research and manager assignments.
-- [ ] 10. Desktop settings, expertise, evidence, inspection and review.
+- [x] 2. Versioned operational knowledge and service-side storage.
+- [x] 3. Classify intent, depth, ambiguity, risk and applicability. Test exclusions.
+- [x] 4. Compile bounded briefs for the live coordinator. Preserve restricted retrieval, tool policy and provider selection.
+- [x] 5. Professional playbooks and role procedures. Exercise the priority business, web, research, software, marketing, finance and document workflows.
+- [x] 6. Scoped company intelligence, conflicting evidence and owner decisions.
+- [x] 7. Independent checks, financial calculations, browser verification, revision limits and history.
+- [x] 8. Feedback, approval, scope, expiration, rollback and skill tests.
+- [x] 9. Business initiatives, experiments, research and manager assignments.
+- [x] 10. Desktop settings, expertise, evidence, inspection and review.
 - [ ] 11. A–L scenarios, live Hermes examples, paired benchmark and regressions. Keep generated work separate from verified business outcomes.
 - [ ] 12. Update README, publish local evidence and limitations in documentation, verify licensing and commit locally. No remote publication.
+
+## Verification notes
+
+- Registry checks cover 296 principles, 153 professional procedures and 18 role packs. Enrollment of a procedure does not grant a new tool.
+- The initial model trial exposed word-limit regressions and unsupported actions. Preserve the initial comparison, shorten guidance for explicit formats and run a new counterbalanced comparison.
+- The first full assignment run exposed incorrect generated arithmetic, scope pushback and an unusable software answer. Move the arithmetic into local code, check compliance/test claims, preserve the chosen scope and repeat the same cases.
+- The first real roofing site passed browser checks. Verify the revised copy filter, scoped approval chain and inspector download in the current build.
 

@@ -30,6 +30,12 @@ export type LiveJob = {
     note?: string
     revision?: string
   }
+  model?: string
+  revision?: number
+  researchRead?: boolean
+  siteOrigin?: string
+  needsReview?: boolean
+  localOnly?: boolean
   source: 'owner' | 'schedule' | 'employee'
   due: number
   priority: number
@@ -109,6 +115,7 @@ export const methods = [
   'browser',
   'drive',
   'computer',
+  'intelligence',
   'enqueue',
   'control',
   'emergency',

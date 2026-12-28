@@ -187,6 +187,8 @@ export class Service {
         const { cursor, session } = status.parse(data)
         return l.snapshot(cursor, session, l.get<string[]>('enabled', []), c.partial)
       }
+      case 'intelligence':
+        return c.intelligence.request(data)
       case 'enqueue':
         return c.enqueue(data)
       case 'decision':

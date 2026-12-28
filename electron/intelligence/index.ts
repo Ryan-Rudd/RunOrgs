@@ -76,9 +76,9 @@ export function compileAssignment(raw: AssignmentInput) {
       : /existing|customer base|growing|current users/i.test(text + context)
         ? 'operating'
         : undefined)
-  const plan = depth > 1 ? planWork({ ...input, domain, depth }) : undefined
+  const plan = depth > 1 && input.expertise !== false ? planWork({ ...input, domain, depth }) : undefined
   const principles =
-    depth === 1
+    depth === 1 || input.expertise === false
       ? []
       : selectPrinciples({
           text,
@@ -92,7 +92,7 @@ export function compileAssignment(raw: AssignmentInput) {
           limit: [0, 0, 1, 3, 4][depth],
         }).filter((p) => !disabled.includes(p.id))
   const selected = principles.filter((p) => p.kind === 'primary' || p.kind === 'supporting')
-  const finance = domain === 'finance' ? financialInputs(text, context) : []
+  const finance = domain === 'finance' ? financialInputs(text, conflicts.length ? '' : context) : []
   const special = depth > 1 ? industryGuidance(text) : []
   const ownerChose = decided || /\b(informed decision|owner decision|settled decision)\b/i.test(context)
   const priority =
@@ -164,7 +164,7 @@ export function compileAssignment(raw: AssignmentInput) {
           )
             ? ['What should visitors do first — request a quote, book a call, or something else?']
             : []),
-          ...(domain === 'finance' && finance.some((s) => s.includes('cost is unknown'))
+          ...(domain === 'finance' && finance.some((s) => s.includes('Confirm per-unit costs'))
             ? ['What does serving one additional paid customer cost per month?']
             : []),
           ...(domain === 'finance' && /revenue/i.test(text) && !/\bcogs\b/i.test(context + text)
