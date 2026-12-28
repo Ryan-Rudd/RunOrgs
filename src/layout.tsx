@@ -21,7 +21,7 @@ import {
   Vault,
   ShieldCheck,
   Users,
-  ArrowRight,
+  ChevronRight,
   MessageSquare,
   Pause,
   Play,
@@ -277,11 +277,14 @@ function TeamMember({ employee: e, org: o }: { employee: Employee; org: Org }) {
       context
       trigger={
         <div className={'ro-person' + (active ? ' active' : '')}>
-          <button onClick={() => message(e.id)} aria-current={active ? 'page' : undefined}>
-            <Avatar person={e} status={status(o, e)} size={34} />
+          <button
+            title={e.name + ' · ' + e.role}
+            onClick={() => message(e.id)}
+            aria-current={active ? 'page' : undefined}
+          >
+            <Avatar person={e} status={status(o, e)} size={26} />
             <span className="grow">
               <span className="truncate">{e.name}</span>
-              <small className="truncate">{e.role}</small>
             </span>
           </button>
           <Menu
@@ -303,6 +306,10 @@ export function Sidebar({ width, collapsed }: { width: number; collapsed: boolea
   const people = o.employees.filter((e) => !e.archived),
     working = people.filter((e) => status(o, e) === 'Working').length
   const settings = (tab: string) => () => open('settings', undefined, tab)
+  const [showPeople, setShowPeople] = useState(() => sessionStorage.getItem('sidebar-people') !== 'false')
+  const [more, setMore] = useState(() => sessionStorage.getItem('sidebar-more') === 'true')
+  const extra = navigation.slice(7)
+  const extraActive = extra.some(([page]) => page === o.page)
   const count = o.approvals.filter((a) => a.status === 'Pending').length
   const nav = ([p, I]: [Page, LucideIcon]) => (
     <button
@@ -335,45 +342,51 @@ export function Sidebar({ width, collapsed }: { width: number; collapsed: boolea
       className={'ro-side' + (collapsed ? ' rail' : '')}
       style={{ width: collapsed ? 58 : 'var(--side-size,' + width + 'px)' }}
     >
-      {collapsed ? (
-        <IconButton label="Expand sidebar" onClick={toggleSidebar}>
-          <PanelLeft size={18} />
-        </IconButton>
-      ) : (
-        <Menu
-          trigger={
-            <button className="ro-company">
-              <OrgIcon org={o} size={26} />
-              <span className="grow">
-                <span className="row">
-                  <strong className="truncate">{o.name}</strong>
-                  <ChevronDown size={15} />
+      <div className="ro-side-heading">
+        {collapsed ? (
+          <IconButton label="Expand sidebar" onClick={toggleSidebar}>
+            <PanelLeft size={18} />
+          </IconButton>
+        ) : (
+          <Menu
+            trigger={
+              <button className="ro-company">
+                <OrgIcon org={o} size={22} />
+                <span className="grow">
+                  <span className="row">
+                    <strong className="truncate">{o.name}</strong>
+                    <ChevronDown size={15} />
+                  </span>
+                  <small className="row">
+                    <span className="ro-dot" data-state={o.paused ? 'Paused' : 'Working'} />
+                    {people.length} {people.length === 1 ? 'agent' : 'agents'} ·{' '}
+                    {o.paused ? 'Paused' : working + ' working'}
+                  </small>
                 </span>
-                <small className="row">
-                  <span className="ro-dot" data-state={o.paused ? 'Paused' : 'Working'} />
-                  {people.length} {people.length === 1 ? 'agent' : 'agents'} ·{' '}
-                  {o.paused ? 'Paused' : working + ' working'}
-                </small>
-              </span>
-            </button>
-          }
-          items={[
-            { label: 'Organization overview', icon: LayoutGrid, onSelect: () => go('Overview') },
-            { label: 'Organization settings', icon: Settings, onSelect: () => go('Organization settings') },
-            { label: 'Manage employees', icon: Users, onSelect: () => go('Employees') },
-            { label: 'Manage resources', icon: Monitor, onSelect: () => go('Computers') },
-            {
-              label: o.paused ? 'Resume operations' : 'Pause operations',
-              icon: o.paused ? Play : Pause,
-              onSelect: () => toggleOrg(o.id),
-            },
-            'separator',
-            { label: 'Switch organization', icon: Building2, onSelect: () => open('switch') },
-            { label: 'Create organization', icon: Plus, onSelect: () => open('create') },
-            { label: 'Collapse sidebar', icon: PanelLeft, onSelect: toggleSidebar },
-          ]}
-        />
-      )}
+              </button>
+            }
+            items={[
+              { label: 'Organization overview', icon: LayoutGrid, onSelect: () => go('Overview') },
+              { label: 'Organization settings', icon: Settings, onSelect: () => go('Organization settings') },
+              { label: 'Manage employees', icon: Users, onSelect: () => go('Employees') },
+              { label: 'Manage resources', icon: Monitor, onSelect: () => go('Computers') },
+              {
+                label: o.paused ? 'Resume operations' : 'Pause operations',
+                icon: o.paused ? Play : Pause,
+                onSelect: () => toggleOrg(o.id),
+              },
+              'separator',
+              { label: 'Switch organization', icon: Building2, onSelect: () => open('switch') },
+              { label: 'Create organization', icon: Plus, onSelect: () => open('create') },
+            ]}
+          />
+        )}
+        {!collapsed && (
+          <IconButton label="Collapse sidebar" onClick={toggleSidebar}>
+            <PanelLeft size={17} />
+          </IconButton>
+        )}
+      </div>
       <button
         className="ro-new"
         aria-label="New conversation"
@@ -388,18 +401,30 @@ export function Sidebar({ width, collapsed }: { width: number; collapsed: boolea
         {!collapsed ? (
           <>
             <div className="section-label row">
-              People
+              <button
+                className="ro-group-toggle"
+                aria-expanded={showPeople}
+                onClick={() => {
+                  sessionStorage.setItem('sidebar-people', String(!showPeople))
+                  setShowPeople(!showPeople)
+                }}
+              >
+                People <ChevronRight size={14} />
+              </button>
+              {people.length > 0 && (
+                <button
+                  className="ro-all"
+                  aria-current={o.page === 'Employees' ? 'page' : undefined}
+                  onClick={() => go('Employees')}
+                >
+                  View all {people.length}
+                </button>
+              )}
               <IconButton label="Appoint employee" onClick={() => open('appoint')}>
                 <Plus size={16} />
               </IconButton>
             </div>
-            {people.slice(0, 6).map((e) => (
-              <TeamMember key={e.id} employee={e} org={o} />
-            ))}
-            <button className="ro-all" onClick={() => (people.length ? go('Employees') : open('appoint'))}>
-              {people.length ? 'View all ' + people.length : 'Appoint employee'}
-              <ArrowRight size={14} />
-            </button>
+            {showPeople && people.slice(0, 6).map((e) => <TeamMember key={e.id} employee={e} org={o} />)}
             <div className="section-label">Workspace</div>
           </>
         ) : (
@@ -407,7 +432,27 @@ export function Sidebar({ width, collapsed }: { width: number; collapsed: boolea
             <Users size={18} />
           </button>
         )}
-        {navigation.slice(4).map(nav)}
+        {navigation.slice(4, 7).map(nav)}
+        {!collapsed && (
+          <button
+            className="ro-link ro-more"
+            aria-expanded={more}
+            onClick={() => {
+              sessionStorage.setItem('sidebar-more', String(!more))
+              if (!more)
+                requestAnimationFrame(() => {
+                  const el = scroll.current
+                  if (el) el.scrollTop = el.scrollHeight
+                })
+              setMore(!more)
+            }}
+          >
+            <Ellipsis size={18} />
+            <span className="grow">More tools</span>
+            <ChevronRight size={15} />
+          </button>
+        )}
+        {collapsed || more ? extra.map(nav) : extraActive && extra.filter(([p]) => p === o.page).map(nav)}
       </div>
       <div className="ro-side-bottom">
         <Menu

@@ -44,6 +44,7 @@ test('change financial limits, re-review the request and restore the policy on r
   await main.getByText('Reserve two evaluation kits', { exact: true }).click()
   await expect(button(modal, 'Approve')).toBeDisabled()
   await button(modal, 'Close').click()
+  await button(page, 'More tools').click()
   await button(page, 'Governance').click()
   await button(main, 'Financial controls').click()
   await main.getByRole('switch', { name: 'Allow simulated spending' }).click()
@@ -70,6 +71,7 @@ test('change financial limits, re-review the request and restore the policy on r
 test('policies affect review and emergency access can be revoked', async ({ page }) => {
   const main = page.getByRole('main')
   const modal = page.getByRole('dialog')
+  await button(page, 'More tools').click()
   await button(page, 'Governance').click()
   await button(main, 'New policy').click()
   await modal.getByLabel('Name', { exact: true }).fill('Freeze outbound mail')

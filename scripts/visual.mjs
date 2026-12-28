@@ -57,6 +57,7 @@ try {
     'Computers',
     'Files',
     'Knowledge',
+    'More tools',
     'Integrations',
     'Vault',
     'Governance',

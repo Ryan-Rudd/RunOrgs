@@ -46,6 +46,8 @@ To start with your own organization, choose **Get started**. Enter a profile and
 
 ### Navigation
 
+Use the panel button beside the company name to collapse the sidebar to icons. Click **People** to hide or show the shortcuts and **View all** to open the directory. Hover over a name to see the role. **More tools** contains Integrations, Vault and Governance. The sidebar remembers which groups are open for the session.
+
 Use Command on macOS, Control on Windows and Linux. K opens global search, N starts a thread, Shift+N creates a company, T opens an existing company, W closes the active tab, and 1–9 switch tabs. B toggles the sidebar, Shift+C toggles the computer, F searches chat, L focuses the composer, and comma opens Settings. Drag tabs to reorder, right-click for context actions, or double-click pane dividers to restore their defaults. The owner menu contains the full shortcut list.
 
 ## Take over a sheet and review one draft

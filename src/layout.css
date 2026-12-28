@@ -132,10 +132,16 @@
   padding: 6px 9px;
   line-height: 1.35;
 }
+.ro-side-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 12px;
+}
 .ro-company {
-  flex: none;
+  flex: 1;
+  min-width: 0;
   padding: 6px 8px;
-  margin-bottom: 11px;
 }
 .ro-company strong {
   font-size: 16px;
@@ -163,7 +169,7 @@
   flex: 1;
   margin: 0 -12px;
   padding: 0 12px 16px;
-  scrollbar-width: none;
+  scrollbar-width: thin;
 }
 .ro-link {
   width: 100%;
@@ -199,7 +205,7 @@
 .ro-person {
   position: relative;
   border-radius: 8px;
-  height: 48px;
+  height: 38px;
   display: flex;
   align-items: center;
   transition: background 0.14s;
@@ -214,12 +220,10 @@
   background: none;
 }
 .ro-person .grow span,
-.ro-person small,
 .ro-owner .grow span,
 .ro-owner small {
   display: block;
 }
-.ro-person small,
 .ro-owner small {
   color: var(--muted);
   font-size: 11.5px;
@@ -324,7 +328,7 @@
   height: 29px;
 }
 :root[data-density='Compact'] .ro-person {
-  height: 41px;
+  height: 32px;
 }
 :root[data-density='Compact'] .ro-side .section-label {
   margin-top: 6px;
@@ -398,12 +402,12 @@
     height: 31px;
   }
   .ro-side .ro-person {
-    height: 46px;
+    height: 36px;
   }
   .ro-side-scroll {
     padding-bottom: 6px;
   }
-  .ro-company {
+  .ro-side-heading {
     margin-bottom: 8px;
   }
   .ro-all {
@@ -411,5 +415,65 @@
   }
   .ro-new {
     margin-bottom: 7px;
+  }
+}
+
+.ro-side .section-label {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 16px;
+}
+.ro-group-toggle {
+  color: inherit;
+  font: inherit;
+  gap: 5px;
+  height: 100%;
+}
+.ro-group-toggle[aria-expanded='true'] svg,
+.ro-more[aria-expanded='true'] svg:last-child {
+  transform: rotate(90deg);
+}
+.ro-side .ro-link svg,
+.ro-side-heading > .ro-icon,
+.ro-more {
+  color: var(--muted);
+}
+.ro-link[aria-current] svg,
+.ro-link:hover svg {
+  color: var(--text);
+}
+.ro-person button:first-child {
+  padding-inline: 6px;
+  gap: 9px;
+}
+.ro-all {
+  margin-left: auto;
+  font-size: 12px;
+  padding: 4px;
+  white-space: nowrap;
+}
+.ro-all[aria-current] {
+  color: var(--text);
+  background: var(--selected);
+}
+.ro-side:not(.rail) .ro-new {
+  border: none;
+  background: var(--selected);
+  font-weight: 520;
+}
+.ro-side:not(.rail) .ro-new:hover {
+  background: var(--hover);
+}
+@media (max-height: 780px) {
+  .ro-side .section-label {
+    margin-top: 6px;
+  }
+  .ro-side-heading {
+    margin-bottom: 4px;
+  }
+  .ro-side .ro-person {
+    height: 32px;
   }
 }

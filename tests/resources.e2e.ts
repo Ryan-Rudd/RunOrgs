@@ -92,6 +92,7 @@ test('save, revise and reopen knowledge with access rules and version history', 
 })
 
 test('configure and disconnect a demo integration, then revoke a vault grant', async ({ page }) => {
+  await button(page, 'More tools').click()
   await button(page, 'Integrations').click()
   await button(page, 'Connect Slack').click()
   await page.getByLabel('Demo account').fill('Demo workspace')
