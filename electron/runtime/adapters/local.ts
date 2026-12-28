@@ -92,7 +92,7 @@ export async function runLocal(input: RuntimeTaskInput): Promise<HermesResult> {
   if (!instructions.trim() || !prompt.trim() || !maxTokens || bytes + maxTokens + 512 > 32768)
     throw Error('This request does not fit the local worker. Shorten the assignment or select Hermes.')
   if (input.localDigest !== (await localDigest(input, signal)))
-    throw Error('Local model unavailable or changed. Verify the model again in Infrastructure.')
+    throw Error('Local model unavailable or changed. Verify the model again in AI providers.')
   signal.throwIfAborted()
   input.onEvent?.('RunOrgs Local', 'Verified installed model.')
   // Deliberately no tools, provider keys, session handles, employee paths or

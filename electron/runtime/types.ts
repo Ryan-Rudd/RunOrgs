@@ -21,7 +21,7 @@ export type RuntimeDescription = {
 }
 export type RuntimeCatalog = {
   adapters: RuntimeDescription[]
-  fallback?: { model: string; endpoint: string; digest: string }
+  fallback?: { model: string; endpoint: string; digest: string; company?: boolean }
 }
 
 export type LiveJob = {
@@ -89,7 +89,14 @@ export type ExecutionOrg = Pick<
   Org,
   'id' | 'name' | 'settings' | 'timezone' | 'policies' | 'autonomy' | 'paused' | 'objective'
 > & { employees: Employee[]; knowledge?: Item[] }
+export const modelIdPattern = /^[\w.\-/:@+]+$/
+export const reasoningEfforts = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+export type ReasoningEffort = (typeof reasoningEfforts)[number]
+
 export type Connection = {
+  reasoningEffort?: ReasoningEffort
+  /** Opaque credential binding. Never derived from an API key. */
+  connectionId?: string
   provider: string
   model: string
   endpoint?: string
@@ -153,6 +160,8 @@ export const methods = [
   'install',
   'config',
   'configure',
+  'models',
+  'inheritProvider',
   'disconnect',
   'oauth',
   'aws',

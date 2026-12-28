@@ -53,7 +53,9 @@ const defaults = () => ({
   apiKey: 'fixture-secret',
 })
 let owner: Coordinator, root: string, org: ExecutionOrg, route: ReturnType<typeof defaults>
-const create = () => new Coordinator(root, browser, run, () => route)
+type Route = ReturnType<ConstructorParameters<typeof Coordinator>[3]>
+const overrides = new Map<string, Route>()
+const create = () => new Coordinator(root, browser, run, (orgId) => overrides.get(orgId) ?? route)
 const request = (employeeId = 'chief', orgId = 'a') => ({
   id: randomUUID(),
   orgId,
@@ -93,6 +95,7 @@ beforeEach(async () => {
   run.mockReset().mockImplementation(async () => response('Done'))
   browser.close.mockClear()
   browser.read.mockClear()
+  overrides.clear()
   route = defaults()
   org = company('a')
   owner = create()
@@ -103,6 +106,218 @@ afterEach(async () => {
   vi.useRealTimers()
   await owner.close()
   await rm(root, { recursive: true, force: true })
+})
+
+describe('company model connections', () => {
+  let other: Route
+  const dispatched = ({ provider, model, apiKey, reasoningEffort }: Route) => ({
+    provider,
+    model,
+    apiKey,
+    reasoningEffort,
+  })
+  const responsibility = {
+    employeeId: 'editor',
+    text: 'Review the project',
+    due: monday,
+    interval: 0,
+    missed: 'once',
+  }
+  beforeEach(() => {
+    other = {
+      ...defaults(),
+      provider: 'OpenAI',
+      apiKey: 'private-fixture-b',
+      model: 'gpt-6.3-astra',
+      connectionId: randomUUID(),
+      reasoningEffort: 'high',
+    }
+    overrides.set('b', other)
+    owner.sync([org, company('b')])
+  })
+
+  it('dispatches matching models and keys for identical employee and thread IDs, including after restart', async () => {
+    expect(() => owner.enqueue({ ...request('chief', 'b'), model: route.model })).toThrow(/different model/)
+    const a = owner.enqueue({ ...request(), model: route.model })
+    const b = owner.enqueue({ ...request('chief', 'b'), model: other.model })
+    await advance()
+    expect(job(a).status).toBe('completed')
+    expect(job(b, 'b').status).toBe('completed')
+    expect(run).toHaveBeenCalledTimes(2)
+    for (const [input] of run.mock.calls) {
+      expect(input).toMatchObject(dispatched(input.orgId === 'a' ? route : other))
+      expect(input).not.toHaveProperty('connectionId')
+      expect(input.sessionId).toBeUndefined()
+    }
+    const sessionFor = async (id: string) =>
+      (await run.mock.results[run.mock.calls.findIndex(([i]) => i.orgId === id)].value).sessionId
+    const [firstA, firstB] = await Promise.all([sessionFor('a'), sessionFor('b')])
+    await owner.close()
+    owner = create()
+    owner.enqueue(request())
+    owner.enqueue(request('chief', 'b'))
+    await advance()
+    expect(run).toHaveBeenCalledTimes(4)
+    for (const [input] of run.mock.calls.slice(2)) {
+      expect(input).toMatchObject(dispatched(input.orgId === 'a' ? route : other))
+      expect(input.sessionId).toBe(input.orgId === 'a' ? firstA : firstB)
+    }
+    const state = JSON.stringify([snapshot(), snapshot('b'), owner.db.prepare('SELECT * FROM session').all()])
+    expect(state).not.toContain(route.apiKey)
+    expect(state).not.toContain(other.apiKey)
+    expect(state).not.toContain(other.connectionId)
+  })
+
+  it('keeps disconnected jobs and schedules pending while the other company runs both', async () => {
+    const a = owner.enqueue(request())
+    const b = owner.enqueue(request('chief', 'b'))
+    const schedule = owner.schedule({ ...responsibility, orgId: 'a' })
+    owner.schedule({ ...responsibility, orgId: 'b' })
+    route.ready = false
+    expect(() => owner.enqueue(request())).toThrow(/verified provider/)
+    await advance()
+    expect(job(a)).toMatchObject({ status: 'queued', attempt: 0 })
+    expect(job(b, 'b').status).toBe('completed')
+    expect(owner.ledger.schedules()).toEqual([schedule])
+    expect(run).toHaveBeenCalledTimes(2)
+    for (const [input] of run.mock.calls) expect(input).toMatchObject({ ...dispatched(other), orgId: 'b' })
+    route.ready = true
+    await advance()
+    expect(job(a).status).toBe('completed')
+    expect(owner.ledger.schedules()).toEqual([])
+    expect(run).toHaveBeenCalledTimes(4)
+    for (const [input] of run.mock.calls.slice(2))
+      expect(input).toMatchObject({ ...dispatched(route), orgId: 'a' })
+  })
+
+  it('continues reviewed delegations on the company override while the shared route is offline', async () => {
+    const b = company('b')
+    b.settings.approveDelegation = true
+    owner.sync([org, b])
+    run.mockResolvedValueOnce(response(delegate))
+    const parent = owner.enqueue(request('chief', 'b'))
+    await advance()
+    route.ready = false
+    const approval = snapshot('b').reviews[0]
+    await owner.decision({ id: approval.id, orgId: 'b', action: 'approve', version: approval.data!.version })
+    await advance()
+    await advance()
+    const children = snapshot('b').jobs.filter((j) => j.parentId === parent)
+    expect(children).toHaveLength(2)
+    for (const child of children)
+      expect(child).toMatchObject({ status: 'completed', route: job(parent, 'b').route })
+    expect(run).toHaveBeenCalledTimes(3)
+    for (const [input] of run.mock.calls) expect(input).toMatchObject({ ...dispatched(other), orgId: 'b' })
+  })
+
+  it('releases capacity on a lost connection while renewing another company’s lease', async () => {
+    owner.ledger.set('limits', { maxWorkers: 2, dailyLimit: 10 })
+    run.mockImplementationOnce(hold).mockImplementationOnce(hold)
+    const a = owner.enqueue(request())
+    const b = owner.enqueue(request('chief', 'b'))
+    await advance()
+    route.ready = false
+    const next = owner.enqueue(request('editor', 'b'))
+    vi.setSystemTime(monday + 20_000)
+    await advance()
+    expect(job(a).status).toBe('cancelled')
+    vi.setSystemTime(monday + 40_000)
+    await advance()
+    expect(job(b, 'b').status).toBe('running')
+    expect(job(next, 'b').status).toBe('completed')
+    expect(run.mock.calls.at(-1)![0]).toMatchObject({ ...dispatched(other), orgId: 'b' })
+  })
+
+  it('keeps approved research on its origin route even when the shared provider changes', async () => {
+    run.mockResolvedValueOnce(response(research))
+    const id = owner.enqueue({
+      ...request('chief', 'b'),
+      text: 'Research current supplier requirements and analyze the manufacturer catalog.',
+    })
+    await advance()
+    route.model = 'new-shared-model'
+    const approval = snapshot('b').reviews[0]
+    await owner.decision({ id: approval.id, orgId: 'b', action: 'approve', version: approval.data!.version })
+    await setImmediate()
+    expect(job(id, 'b')).toMatchObject({ status: 'queued', researchRead: true })
+    await advance()
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(run.mock.calls[1][0]).toMatchObject({
+      ...dispatched(other),
+      orgId: 'b',
+      sessionId: undefined,
+      prompt: expect.stringContaining('Public report'),
+    })
+  })
+
+  it('invalidates only the affected company’s queued work, retries, approvals and session when a key changes', async () => {
+    run.mockResolvedValueOnce(response(research))
+    const waiting = owner.enqueue(request('chief', 'b'))
+    await advance()
+    const review = snapshot('b').reviews[0]
+    const queued = owner.enqueue(request('editor', 'b'))
+    const unrelated = owner.enqueue(request())
+    owner.schedule({ ...responsibility, orgId: 'b' })
+    other.apiKey = 'replacement-fixture'
+    other.connectionId = randomUUID()
+    await expect(
+      owner.decision({ id: review.id, version: review.data!.version, action: 'approve', orgId: 'b' }),
+    ).rejects.toThrow(/expired/)
+    await advance()
+    expect(browser.read).not.toHaveBeenCalled()
+    expect(job(waiting, 'b').status).toBe('cancelled')
+    expect(job(queued, 'b')).toMatchObject({ status: 'failed', attempt: 0 })
+    expect(() => owner.control({ orgId: 'b', taskId: queued, action: 'retry' })).toThrow(/changed/)
+    expect(owner.ledger.schedules()).toMatchObject([{ enabled: false }])
+    expect(job(unrelated).status).toBe('completed')
+    expect(run).toHaveBeenCalledTimes(2)
+    owner.enqueue(request('chief', 'b'))
+    await advance()
+    expect(run).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ...dispatched(other), orgId: 'b', sessionId: undefined }),
+    )
+  })
+
+  it('applies a changed reasoning level only to fresh work and starts a fresh session', async () => {
+    owner.enqueue(request('chief', 'b'))
+    await advance()
+    const pending = owner.enqueue(request('chief', 'b'))
+    other.reasoningEffort = 'medium'
+    await advance()
+    expect(job(pending, 'b')).toMatchObject({ status: 'failed', attempt: 0 })
+    expect(run).toHaveBeenCalledTimes(1)
+    owner.enqueue(request('chief', 'b'))
+    await advance()
+    expect(run).toHaveBeenLastCalledWith(
+      expect.objectContaining({ orgId: 'b', reasoningEffort: 'medium', sessionId: undefined }),
+    )
+  })
+
+  it('binds a schedule created before setup to its own company on the first eligible run', async () => {
+    overrides.set('b', { provider: '', model: '', checkout: '/unused', ready: false })
+    const unbound = owner.schedule({ ...responsibility, orgId: 'b' })
+    await advance()
+    expect(owner.ledger.schedules()).toMatchObject([{ id: unbound.id, enabled: true }])
+    overrides.set('b', other)
+    await advance()
+    expect(owner.ledger.schedules()).toEqual([])
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(run.mock.calls[0][0]).toMatchObject({ ...dispatched(other), orgId: 'b' })
+  })
+
+  it('discards a stale in-flight response and never forwards an unbound legacy session', async () => {
+    owner.db.prepare('INSERT INTO session VALUES(?,?,?,?)').run('b', 'chief', 'thread', 'legacy')
+    run.mockImplementationOnce(async () => {
+      other.model = 'changed-during-execution'
+      return response('Stale result')
+    })
+    const b = owner.enqueue(request('chief', 'b'))
+    await advance()
+    expect(run.mock.calls[0][0].sessionId).toBeUndefined()
+    expect(job(b, 'b')).toMatchObject({ status: 'failed', error: expect.stringMatching(/changed/) })
+    expect(job(b, 'b').result).toBeUndefined()
+    expect(owner.db.prepare('SELECT handle FROM session').get()?.handle).toBe('legacy')
+  })
 })
 
 describe('control ledger', () => {

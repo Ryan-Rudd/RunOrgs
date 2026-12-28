@@ -11,6 +11,13 @@ os.umask(0o077)
 logging.disable(logging.CRITICAL)
 sys.path.insert(0, sys.argv[1])
 cfg = json.loads(sys.stdin.buffer.readline())
+effort = cfg.get("reasoningEffort")
+if effort is not None and (
+    cfg["provider"] != "openai" or cfg["apiMode"] != "codex_responses" or
+    cfg["endpoint"] != "https://api.openai.com/v1" or cfg["model"] != "gpt-6.3-astra" or
+    effort not in ("low", "medium", "high", "xhigh", "max")
+):
+    raise RuntimeError("Unsupported reasoning configuration")
 url = urlsplit(cfg["endpoint"])
 port = url.port or (443 if url.scheme == "https" else 80)
 allowed = {item[4][0] for item in socket.getaddrinfo(url.hostname, port, type=socket.SOCK_STREAM)}
@@ -92,6 +99,7 @@ class WorkerSessions(SessionManager):
             session_id=session_id, skip_context_files=True, skip_memory=True,
             model=cfg["model"], provider=cfg["provider"], api_mode=cfg["apiMode"],
             base_url=cfg["endpoint"], api_key=cfg["apiKey"],
+            reasoning_config={"effort": effort} if effort is not None else None,
             ephemeral_system_prompt=cfg["instructions"])
         if agent.tools or agent.valid_tool_names or agent.enabled_toolsets != [] or agent._fallback_chain:
             raise RuntimeError("Worker policy mismatch")

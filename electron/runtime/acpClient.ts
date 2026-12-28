@@ -5,6 +5,18 @@ import type { HermesInput, HermesResult } from './hermes'
 
 export type ModelRoute = { endpoint: string; apiKey: string; provider: string; apiMode: string }
 
+export function workerConfiguration(
+  input: Pick<HermesInput, 'model' | 'instructions' | 'reasoningEffort'>,
+  route: ModelRoute,
+) {
+  return JSON.stringify({
+    ...route,
+    model: input.model,
+    instructions: input.instructions,
+    reasoningEffort: input.reasoningEffort,
+  })
+}
+
 type Response = {
   protocolVersion?: number
   agentInfo?: { name: string; version: string }
@@ -230,6 +242,6 @@ export function promptAcp(
     signal.addEventListener('abort', cancel, { once: true })
     if (signal.aborted) return cancel()
     // Private configuration uses the pipe, never argv, env, logs or a file.
-    child.stdin.write(JSON.stringify({ ...model, model: input.model, instructions: input.instructions }) + '\n')
+    child.stdin.write(workerConfiguration(input, model) + '\n')
   })
 }

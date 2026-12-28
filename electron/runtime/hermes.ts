@@ -4,6 +4,7 @@ import { modelEndpoint } from '../discovery'
 import { promptAcp, type ModelRoute } from './acpClient'
 import { isolatedEnv, verifySource } from './discovery'
 import { hermesIdentity } from './identity'
+import { reasoningEfforts, type ReasoningEffort } from './types'
 
 /** Cache reads are already included in the prompt input. */
 export type HermesBreakdown = { input: number; output: number; cacheRead?: number }
@@ -26,6 +27,7 @@ export type HermesInput = {
   prompt: string
   provider: string
   model: string
+  reasoningEffort?: ReasoningEffort
   endpoint?: string
   apiKey?: string
   signal: AbortSignal
@@ -82,6 +84,13 @@ export async function runHermes(input: HermesInput): Promise<HermesResult> {
   signal.throwIfAborted()
   if (!input.model.trim() || !input.prompt.trim() || !input.instructions.trim())
     throw new Error('Missing Hermes model, message or employee instructions')
+  if (
+    input.reasoningEffort !== undefined &&
+    (input.provider.trim().toLowerCase() !== 'openai' ||
+      input.model !== 'gpt-6.3-astra' ||
+      !reasoningEfforts.includes(input.reasoningEffort))
+  )
+    throw new Error('Choose a supported reasoning effort for GPT-6.3 Astra on the OpenAI API.')
   const identity = hermesIdentity(root, orgId, employeeId, conversationId)
   const { home, hermesHome, workspace } = identity
   const env = isolatedEnv(home, hermesHome)

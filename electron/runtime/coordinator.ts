@@ -73,10 +73,13 @@ type Runner = (
 const failure = (e: unknown) =>
   e instanceof Error ? e.message.slice(0, 350) : 'Worker failed. Review configuration.'
 const fingerprint = (text: string) => createHash('sha256').update(text).digest('hex')
-const stamp = (r: Connection) =>
-  createHash('sha256')
-    .update(JSON.stringify([r.provider, r.model, r.endpoint || '']))
-    .digest('hex')
+// Keep the existing stamp for connections without overrides. A credential change is
+// represented by an opaque identifier, never by a key or a hash of a key.
+const stamp = ({ provider, model, endpoint, connectionId, reasoningEffort }: Connection) => {
+  const fields: unknown[] = [provider, model, endpoint || '']
+  if (connectionId || reasoningEffort) fields.push({ connectionId, reasoningEffort })
+  return fingerprint(JSON.stringify(fields))
+}
 export class Coordinator {
   readonly ledger: Ledger
   readonly intelligence: IntelligenceRuntime
@@ -90,7 +93,7 @@ export class Coordinator {
     readonly root: string,
     readonly browser: BrowserProvider,
     readonly run: Runner,
-    readonly route: () => Route,
+    readonly route: (orgId: string) => Route,
     readonly desktop?: DesktopOperations,
   ) {
     this.ledger = new Ledger(join(root, 'control.sqlite'))
@@ -127,6 +130,13 @@ export class Coordinator {
   }
   private enabled(org: string) {
     return this.ledger.get<string[]>('enabled', []).includes(org)
+  }
+  private approvedRoute(job: LiveJob) {
+    const route = this.route(job.orgId)
+    if (!route.ready) throw Error('The approved model connection is offline.')
+    if (job.route !== stamp(route))
+      throw Error('The connection changed. Submit a new message to authorize this provider.')
+    return route
   }
   authorize(org: string, employee: string, allowPaused = false) {
     if (!this.enabled(org)) throw Error('Company is not enabled for Hermes.')
@@ -178,7 +188,8 @@ export class Coordinator {
     const { orgId, employeeId, parentId } = input
     const { o, e } = this.authorize(orgId, employeeId)
     const guest = !work && (desktop === true || (e.profile?.desktopMode === 'always' && desktopEnabled(o, e)))
-    checkModel(o, input, this.route())
+    const r = this.route(orgId)
+    checkModel(o, input, r)
     if (guest && (!this.desktop || !desktopEnabled(o, e)))
       throw Error('This assignment requires an enabled employee desktop.')
     const existing = this.db.prepare('SELECT id FROM job WHERE id=?').get(input.id)
@@ -214,8 +225,7 @@ export class Coordinator {
         ancestor = ancestor.parentId ? this.ledger.job(ancestor.parentId, orgId) : undefined
       }
     }
-    const r = this.route()
-    if (!r.ready) throw Error('Connect a verified provider under Settings → Infrastructure.')
+    if (!r.ready) throw Error('Connect a verified provider under Settings → AI providers.')
     const now = Date.now()
     const j: LiveJob = {
       ...details,
@@ -305,8 +315,7 @@ export class Coordinator {
       this.authorize(orgId, j.employeeId)
       if (!['failed', 'cancelled'].includes(j.status) || j.attempt >= 4 || this.active.has(j.id))
         throw Error('This task cannot be retried.')
-      if (j.route !== stamp(this.route()))
-        throw Error('The connection changed. Submit a new message to authorize this provider.')
+      this.approvedRoute(j)
       j.status = 'queued'
       j.due = Date.now()
       delete j.error
@@ -366,7 +375,8 @@ export class Coordinator {
     signal.throwIfAborted()
     const { o, e } = this.authorize(j.orgId, j.employeeId)
     const ctx = this.guestIdentity(j, signal)
-    if (!this.desktop || !desktopEnabled(o, e) || stamp(this.route()) !== j.route)
+    this.approvedRoute(j)
+    if (!this.desktop || !desktopEnabled(o, e))
       throw Error('Desktop access or provider changed. Submit a fresh assignment.')
     if (this.desktop.isBlocked(ctx)) throw Error('Automation is paused. Return control before retrying.')
     return { adapter: this.desktop, ctx }
@@ -576,8 +586,7 @@ export class Coordinator {
   }
   private allowed(parent: LiveJob, p: Proposal) {
     const { o, e } = this.authorize(parent.orgId, parent.employeeId)
-    if ((p.action === 'delegate' || desktopProposal(p) || parent.desktop) && parent.route !== stamp(this.route()))
-      throw Error('The model connection changed. Submit a fresh request.')
+    this.approvedRoute(parent)
     if (parent.deadline && Date.now() >= parent.deadline) throw Error('Assignment deadline passed.')
     const access = policy(o, e, p)
     const ancestors = this.lineage(o, parent, p)
@@ -722,8 +731,7 @@ export class Coordinator {
       j.attempt < 4 &&
       this.ledger.org(j.orgId).settings.intelligenceEnabled !== false &&
       this.ledger.org(j.orgId).settings.intelligenceResearch !== false &&
-      (a?.depth === 'Advanced' || a?.depth === 'Strategic') &&
-      j.route === stamp(this.route())
+      (a?.depth === 'Advanced' || a?.depth === 'Strategic')
     )
   }
   private perform(j: LiveJob, p: Proposal) {
@@ -957,7 +965,7 @@ export class Coordinator {
     )
     const signal = controller.signal
     try {
-      const r = this.route()
+      const r = this.approvedRoute(j)
       checkModel(o, j, r)
       validateRuntime(o, e, j, r)
       const lineage = this.lineage(o, j)
@@ -973,11 +981,17 @@ export class Coordinator {
         for (const ref of knowledge.references) this.ledger.log(o.id, 'Knowledge', 'Reference · ' + ref, j)
       }
       const isolated = !!j.work || !!j.knowledge || !!j.desktop || !!j.researchRead || !!j.revision
-      const session = isolated
-        ? undefined
-        : this.db
-            .prepare('SELECT handle FROM session WHERE org=? AND employee=? AND conversation=?')
-            .get(o.id, e.id, j.conversationId)
+      // The same employee can change provider while keeping their thread.
+      // A legacy handle without a route binding starts a fresh session.
+      const binding = 'v1:' + fingerprint(JSON.stringify([j.route, j.runtime ?? 'hermes', r.localDigest])) + ':'
+      const session =
+        isolated || j.runtime === 'local'
+          ? undefined
+          : this.db
+              .prepare('SELECT handle FROM session WHERE org=? AND employee=? AND conversation=?')
+              .get(o.id, e.id, j.conversationId)?.handle
+      const sessionId =
+        typeof session === 'string' && session.startsWith(binding) ? session.slice(binding.length) : undefined
       const prerequisite = j.depends ? this.ledger.job(j.depends, o.id) : undefined
       if (prerequisite?.knowledge || prerequisite?.siteOrigin || prerequisite?.needsReview)
         throw Error('This source is scoped to the previous task. Share an authorized note separately.')
@@ -1010,7 +1024,12 @@ export class Coordinator {
         local || plan.clarification || plan.calculation
           ? { sessionId: '', text: plan.calculation || plan.clarification || 'Local website revision.' }
           : await this.run({
-              ...r,
+              provider: r.provider,
+              model: r.model,
+              endpoint: r.endpoint,
+              apiKey: r.apiKey,
+              checkout: r.checkout,
+              reasoningEffort: r.reasoningEffort,
               localDigest: r.localDigest,
               runtime: j.runtime,
               runtimeQuality: j.runtimeQuality,
@@ -1020,7 +1039,7 @@ export class Coordinator {
               employeeId: e.id,
               conversationId:
                 isolated || j.desktop ? (j.knowledge ? 'knowledge:' : 'desktop:') + j.attemptId : j.conversationId,
-              sessionId: session && !j.desktop ? String(session.handle) : undefined,
+              sessionId,
               instructions: redact(plan.system) + limits.prompt,
               prompt:
                 redact(j.text) +
@@ -1045,17 +1064,18 @@ export class Coordinator {
       signal.throwIfAborted()
       const latest = this.authorize(o.id, e.id)
       if (j.desktop?.stage === 'research') this.approvedSource(j)
-      checkModel(latest.o, j, this.route())
-      validateRuntime(latest.o, latest.e, j, this.route())
+      const current = this.approvedRoute(j)
+      checkModel(latest.o, j, current)
+      validateRuntime(latest.o, latest.e, j, current)
       this.lineage(latest.o, j)
       if (j.knowledge && this.intelligence.material(latest.o, latest.e, j).fingerprint !== j.knowledge)
         throw Error('The source or permission changed while working. Submit a new request.')
       if (j.work && context !== this.reportContext(j)) throw Error('Reports changed during review.')
       if (!value.text.trim()) throw Error('Runtime returned an empty response.')
-      if (!isolated && value.sessionId && !plan.render)
+      if (!isolated && j.runtime !== 'local' && value.sessionId && !plan.render)
         this.db
           .prepare('INSERT OR REPLACE INTO session VALUES(?,?,?,?)')
-          .run(o.id, e.id, j.conversationId, value.sessionId)
+          .run(o.id, e.id, j.conversationId, binding + value.sessionId)
       j.usage = value.usage
       j.breakdown = value.breakdown
       if (this.interruptedPlans.delete(j.id)) {
@@ -1210,7 +1230,7 @@ export class Coordinator {
       .strict()
       .parse(input)
     this.authorize(data.orgId, data.employeeId)
-    const route = this.route()
+    const route = this.route(data.orgId)
     const s: Schedule = {
       ...data,
       id: randomUUID(),
@@ -1236,7 +1256,9 @@ export class Coordinator {
               .get(s.orgId, s.employeeId, s.id)
           )
             return
-          if (s.route && s.route !== stamp(this.route())) {
+          const route = this.route(s.orgId)
+          if (!route.ready) return
+          if (s.route && s.route !== stamp(route)) {
             s.enabled = false
             this.db.prepare('UPDATE schedule SET data=? WHERE id=?').run(JSON.stringify(s), s.id)
             this.ledger.log(
@@ -1246,7 +1268,8 @@ export class Coordinator {
             )
             return
           }
-          s.route = stamp(this.route())
+          // A schedule created before setup binds on its first eligible run.
+          s.route = stamp(route)
           if (s.missed !== 'skip' || now - s.due < 60000) {
             const taskId = this.add(
               {
@@ -1276,13 +1299,21 @@ export class Coordinator {
   }
   tick(now = Date.now()) {
     if (this.stopping) return
+    const busy = this.ledger.list(['running'])
     for (const [id, c] of this.active) {
+      const job = busy.find((j) => j.id === id)
+      if (!job) continue
+      try {
+        this.approvedRoute(job)
+      } catch {
+        // Stop renewing work for an unavailable connection without disturbing
+        // other companies' workers, including approved browser and desktop jobs.
+        c.abort()
+        continue
+      }
       const lease = this.db.prepare('SELECT expires FROM attempt WHERE task=? AND ended IS NULL').get(id)
       if (!lease) {
-        const read = this.db
-          .prepare("SELECT json_extract(data,'$.lease') AS deadline FROM job WHERE id=? AND state='running'")
-          .get(id)
-        if (Number(read?.deadline) < now) c.abort()
+        if (Number(job.lease) < now) c.abort()
         continue
       }
       if (Number(lease.expires) < now) c.abort()
@@ -1292,12 +1323,9 @@ export class Coordinator {
       .prepare("SELECT id,org,version FROM review WHERE state='Pending' AND expires<=?")
       .all(now))
       void this.decision({ id: row.id, orgId: row.org, version: row.version, action: 'decline' }).catch(() => {})
-    const route = this.route()
-    if (!route.ready) return
     this.due(now)
     if (this.active.size >= this.limit.maxWorkers || freemem() < 96 * 1024 * 1024) return
     const queue = this.ledger.list(['queued', 'blocked'])
-    const busy = this.ledger.list(['running'])
     const reviewing = this.ledger
       .list(['waiting'])
       .filter((j) => j.desktop?.stage === 'review' || j.desktop?.stage === 'returned')
@@ -1319,8 +1347,11 @@ export class Coordinator {
       if (reviewing.some((other) => other.orgId === j.orgId && other.employeeId === j.employeeId)) continue
       if (j.due > now || busy.some((b) => b.orgId === j.orgId && b.employeeId === j.employeeId)) continue
       let checked
+      let route: Route
       try {
         checked = this.authorize(j.orgId, j.employeeId)
+        route = this.route(j.orgId)
+        if (!route.ready) continue
         if (j.desktop && this.desktop?.isBlocked(this.guestIdentity(j, new AbortController().signal))) continue
       } catch {
         continue

@@ -10,7 +10,9 @@ import { oauth, cancelActiveLogin } from './auth'
 import { selectKnowledge } from './knowledge'
 import { awsRequest } from './aws'
 import { runEmployee, describeRuntimes, localDigest, validateRuntimePreferences } from './adapters'
-import type { Connection, RuntimeCatalog } from './types'
+import { randomUUID } from 'node:crypto'
+import { Connections } from './connections'
+import { modelIdPattern, reasoningEfforts, type RuntimeCatalog } from './types'
 
 const projection = org
   .pick({
@@ -26,8 +28,10 @@ const projection = org
   })
   .extend({ knowledge: org.shape.knowledge.optional() })
   .array()
-const empty: Connection = { provider: '', model: '', ready: false }
-const config = z.strictObject({
+const scope = z.strictObject({ orgId: id.optional() })
+const config = scope.extend({
+  reuseKey: z.literal(true).optional(),
+  reasoningEffort: z.enum(reasoningEfforts).optional(),
   provider: z.enum([
     'OpenAI',
     'Anthropic',
@@ -37,15 +41,12 @@ const config = z.strictObject({
     'Custom OpenAI-compatible endpoint',
     'openai-codex',
   ]),
-  model: z
-    .string()
-    .trim()
-    .min(1)
-    .max(300)
-    .regex(/^[\w.\-/:@+]+$/),
+  model: z.string().trim().min(1).max(300).regex(modelIdPattern),
   key: z.string().trim().min(1).max(65536).optional(),
   endpoint: z.string().max(2048).optional(),
 })
+const catalogInput = config.omit({ model: true, reasoningEffort: true })
+type ProviderInput = z.infer<typeof catalogInput>
 const status = z.strictObject({ cursor: z.number().int().nonnegative(), session: z.string().max(128) })
 const limits = z.strictObject({
   maxWorkers: z.number().int().min(1).max(16),
@@ -57,15 +58,13 @@ export class Service {
   readonly computers = new Computers(() => this.coordinator)
   readonly browser: BrowserManager
   readonly coordinator: Coordinator
-  private route: Connection = { ...empty }
-  private key?: string
+  private readonly connections: Connections
   private checkout: string
   private test?: Promise<Probe>
   private progress = ''
   private installation?: AbortController
   private cleanup?: Promise<void>
   private lifetime = new AbortController()
-  private generation = 0
   private closing = false
   constructor(readonly root: string) {
     this.browser = new BrowserManager(root)
@@ -73,29 +72,31 @@ export class Service {
       root,
       this.browser,
       runEmployee,
-      () => ({
-        ...this.route,
-        checkout: this.checkout,
-        apiKey: this.key,
-      }),
+      (orgId) => {
+        const { connection, key } = this.connections.effective(orgId)
+        return { ...connection, checkout: this.checkout, apiKey: key }
+      },
       this.computers,
     )
     this.checkout = this.coordinator.ledger.get('checkout', '') || process.env.RUNORGS_HERMES_CHECKOUT || ''
-    this.route = { ...this.coordinator.ledger.get('connection', empty), ready: false }
+    this.connections = new Connections(this.coordinator)
   }
   async restore() {
     if (!process.parentPort)
       this.computers.sync(
         this.coordinator.ledger.get<string[]>('enabled', []).map((id) => this.coordinator.ledger.org(id)),
       )
-    const { provider, model, endpoint } = this.route
-    if (provider === 'Ollama' || provider === 'openai-codex') {
-      try {
-        await this.configure({ provider, model, endpoint }, this.route.localDigest)
-      } catch {
-        /* Leave offline until verified by owner. */
-      }
-    }
+    await Promise.all(
+      [...this.connections.entries()].map(async ([orgId, session]) => {
+        const { provider, model, endpoint, localDigest } = session.connection
+        if (provider !== 'Ollama' && provider !== 'openai-codex') return
+        try {
+          await this.configure({ orgId, provider, model, endpoint }, localDigest)
+        } catch {
+          /* An unavailable company override stays offline until reverified. */
+        }
+      }),
+    )
   }
   private probe(recheck = false) {
     if (!this.test || recheck)
@@ -106,43 +107,50 @@ export class Service {
       })
     return this.test
   }
-  private disconnect() {
-    this.generation++
-    this.key = undefined
-    this.route = { ...empty }
-    this.coordinator.ledger.set('connection', this.route)
-    this.coordinator.ledger.set('fallbackConnection', null)
-    for (const control of this.coordinator.active.values()) control.abort()
-  }
-  private fallback() {
-    return this.coordinator.ledger.get<RuntimeCatalog['fallback']>('fallbackConnection', undefined) || undefined
-  }
-  private assertIdle() {
-    const c = this.coordinator
+  private credential(input: ProviderInput) {
+    const { provider, endpoint, orgId, key, reuseKey } = input
+    this.connections.requireCompany(orgId)
+    const current = this.connections.effective(orgId)
+    if (!reuseKey) return key
     if (
-      c.active.size ||
-      c.db.prepare("SELECT 1 FROM job WHERE state IN ('queued','blocked','running','waiting') LIMIT 1").get()
+      key ||
+      !current.key ||
+      current.connection.provider !== provider ||
+      current.connection.endpoint !== endpoint
     )
-      throw Error('Complete or stop outstanding work before changing the shared provider.')
+      throw Error('Enter a new key for this provider and endpoint.')
+    return current.key
+  }
+  private async catalog(input: ProviderInput, key?: string) {
+    const { provider, endpoint } = input
+    if (provider === 'openai-codex') throw Error('Device sign-in does not provide a model catalog.')
+    const name = provider === 'Custom OpenAI-compatible endpoint' ? 'Custom' : provider
+    if (endpoint && name !== 'Custom' && name !== 'Ollama') throw Error('Hosted provider endpoints are fixed.')
+    if (name === 'Ollama' && key) throw Error('Use a local Ollama connection without an API key.')
+    if (key && endpoint?.includes(key)) throw Error('Enter credentials only in the key field.')
+    const models = await discoverModels({ name, key, endpoint }, async () => true)
+    return models.filter((model) => config.shape.model.safeParse(model).success)
   }
   private async configure(input: unknown, expectedDigest?: string, fallback?: () => void) {
     if (this.installation) throw Error('Wait for installation to finish.')
-    const { provider, model, endpoint, key } = config.parse(input)
-    const generation = ++this.generation
+    const parsed = config.parse(input)
+    const { provider, model, endpoint, orgId, reasoningEffort } = parsed
+    if (reasoningEffort && (provider !== 'OpenAI' || model !== 'gpt-6.3-astra'))
+      throw Error('This reasoning setting requires OpenAI GPT-6.3 Astra.')
+    const key = this.credential(parsed)
+    if (key && (model.includes(key) || endpoint?.includes(key)))
+      throw Error('Enter credentials only in the key field.')
+    const current = this.connections.effective(orgId)
+    const verify = this.connections.begin(orgId)
     const info = await this.probe()
     this.lifetime.signal.throwIfAborted()
     if (!info.ready) throw Error(info.detail)
-    if (key && (model.includes(key) || endpoint?.includes(key)))
-      throw Error('Enter credentials only in the key field.')
     if (provider === 'openai-codex') {
       if (key || endpoint) throw Error('Codex requires device sign-in.')
       const result = await oauth(this.root, this.checkout, 'status')
       if (result.state !== 'connected') throw Error(result.detail)
     } else {
-      const name = provider === 'Custom OpenAI-compatible endpoint' ? 'Custom' : provider
-      if (endpoint && name !== 'Custom' && name !== 'Ollama') throw Error('Hosted provider endpoints are fixed.')
-      if (name === 'Ollama' && key) throw Error('Use a local Ollama connection without an API key.')
-      const catalog = await discoverModels({ name, key, endpoint }, async () => true)
+      const catalog = await this.catalog(parsed, key)
       if (!catalog.includes(model)) throw Error('Model not found in this provider catalog. Use its exact ID.')
     }
     const vision = provider === 'Ollama' ? await ollamaVision(model, endpoint) : undefined
@@ -153,19 +161,33 @@ export class Service {
         ? await localDigest({ provider, model, endpoint }, this.lifetime.signal).catch(() => undefined)
         : undefined
     if (expectedDigest && expectedDigest !== digest)
-      throw Error('The installed model changed. Verify the model again in Infrastructure.')
-    if (generation !== this.generation || this.closing) throw Error('Connection changed. Try again.')
+      throw Error('The installed model changed. Verify the model again in AI providers.')
+    this.lifetime.signal.throwIfAborted()
+    verify()
+    if (parsed.reuseKey && this.connections.effective(orgId) !== current)
+      throw Error('Connection changed. Try again.')
     fallback?.()
-    this.key = key
-    this.route = { provider, model, endpoint, vision, ready: true, verifiedAt: Date.now(), localDigest: digest }
-    if (digest)
-      this.coordinator.ledger.set('fallbackConnection', {
+    const sameCredential =
+      (!orgId || this.connections.hasOverride(orgId)) &&
+      current.connection.provider === provider &&
+      current.connection.endpoint === endpoint &&
+      current.key === key
+    const connectionId = key ? (sameCredential && current.connection.connectionId) || randomUUID() : undefined
+    return this.connections.activate(
+      orgId,
+      {
+        provider,
         model,
-        endpoint: endpoint || 'http://127.0.0.1:11434',
-        digest,
-      })
-    this.coordinator.ledger.set('connection', this.route)
-    return this.route
+        endpoint,
+        vision,
+        reasoningEffort,
+        connectionId,
+        ready: true,
+        verifiedAt: Date.now(),
+        localDigest: digest,
+      },
+      key,
+    )
   }
   async request(method: string, data: unknown, remote = false): Promise<unknown> {
     if (this.closing) throw Error('Execution service is shutting down.')
@@ -190,6 +212,7 @@ export class Service {
           }
         }
         c.sync(orgs)
+        this.connections.sync(keys)
         this.computers.sync(orgs)
         return { ok: true }
       }
@@ -251,43 +274,63 @@ export class Service {
         return this.browser.request(command)
       }
       case 'config':
-        return this.route
-      case 'adapters':
+        return this.connections.describe(scope.parse(data).orgId)
+      case 'models': {
+        const input = catalogInput.parse(data)
+        return this.catalog(input, this.credential(input))
+      }
+      case 'inheritProvider':
+        return this.connections.inherit(z.strictObject({ orgId: id }).parse(data).orgId)
+      case 'adapters': {
+        const { orgId } = scope.parse(data)
+        const route = this.connections.describe(orgId)
         return {
-          adapters: describeRuntimes(this.route),
-          fallback: remote || (this.route.localDigest && this.route.ready) ? undefined : this.fallback(),
+          adapters: describeRuntimes(route),
+          fallback:
+            remote || (route.localDigest && route.ready)
+              ? undefined
+              : this.connections.fallback(orgId && this.connections.hasOverride(orgId) ? orgId : undefined),
         } satisfies RuntimeCatalog
+      }
       case 'localFallback': {
         const args = z
           .strictObject({
             orgId: id,
             employeeId: id,
+            company: z.literal(true).optional(),
             model: config.shape.model,
             endpoint: z.string().max(2048),
             digest: z.string().regex(/^[a-f\d]{64}$/i),
           })
           .parse(data)
+        const orgId = args.company ? args.orgId : undefined
         const check = () => {
-          this.assertIdle()
+          if (this.connections.hasOverride(args.orgId) !== !!args.company)
+            throw Error('The company provider changed. Review the current connection.')
+          this.connections.checkIdle(orgId, true)
           const { e } = c.authorize(args.orgId, args.employeeId)
           if (e.profile?.runtimeFallback !== 'local')
             throw Error('Enable the local fallback for this employee first.')
-          const stored = this.fallback()
+          const stored = this.connections.fallback(orgId)
           if (
             !stored ||
             stored.model !== args.model ||
             stored.digest !== args.digest ||
             stored.endpoint !== args.endpoint
           )
-            throw Error('The saved fallback changed. Verify it in Infrastructure.')
+            throw Error('The saved fallback changed. Verify it in AI providers.')
         }
         check()
         const configured = await this.configure(
-          { provider: 'Ollama', endpoint: args.endpoint, model: args.model },
+          { orgId, provider: 'Ollama', endpoint: args.endpoint, model: args.model },
           args.digest,
           check,
         )
-        l.log(args.orgId, 'Runtime', 'Owner switched the shared provider to the verified local fallback.')
+        l.log(
+          args.orgId,
+          'Runtime',
+          'Owner switched the ' + (orgId ? 'company' : 'shared') + ' provider to the verified local fallback.',
+        )
         return configured
       }
       case 'configure': {
@@ -296,27 +339,25 @@ export class Service {
         return this.configure(data)
       }
       case 'disconnect':
-        this.disconnect()
+        z.strictObject({}).parse(data)
+        this.connections.disconnectShared()
         return { ok: true }
       case 'oauth': {
         const { action } = z
           .strictObject({ action: z.enum(['start', 'status', 'cancel', 'disconnect']) })
           .parse(data)
-        if (action === 'disconnect' && this.route.provider === 'openai-codex') this.disconnect()
+        if (action === 'disconnect') this.connections.invalidate('openai-codex')
         const result = await this.probe()
         this.lifetime.signal.throwIfAborted()
         if (!result.ready && action === 'start') throw Error(result.detail)
         const auth = await oauth(this.root, this.checkout, action)
-        if (
-          this.route.provider === 'openai-codex' &&
-          ['reauthentication-required', 'disconnected', 'rate-limited'].includes(auth.state)
-        )
-          this.route.ready = false
+        if (['reauthentication-required', 'disconnected', 'rate-limited'].includes(auth.state))
+          this.connections.invalidate('openai-codex')
         return auth
       }
       case 'discover': {
         const info = await this.probe(!this.installation)
-        if (!info.ready) this.route.ready = false
+        if (!info.ready) this.connections.invalidate()
         return { ...info, progress: this.progress, installing: !!this.installation }
       }
       case 'select': {
@@ -325,7 +366,8 @@ export class Service {
         const info = await discover(this.root, checkout, this.lifetime.signal)
         this.lifetime.signal.throwIfAborted()
         if (!info.ready) throw Error(info.detail)
-        this.disconnect()
+        this.connections.invalidate()
+        this.connections.disconnectShared()
         this.checkout = info.checkout
         l.set('checkout', this.checkout)
         this.test = Promise.resolve(info)
@@ -339,7 +381,8 @@ export class Service {
           return { ok: true }
         }
         if (this.installation || c.active.size) throw Error('Wait for installation and active work to finish.')
-        this.disconnect()
+        this.connections.invalidate()
+        this.connections.disconnectShared()
         this.installation = new AbortController()
         this.progress = 'Preparing installation…'
         this.cleanup = install(this.root, this.installation.signal, (m) => {

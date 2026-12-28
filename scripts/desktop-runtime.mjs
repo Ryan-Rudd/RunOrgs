@@ -147,7 +147,9 @@ async function send(p) {
   const probe = await runtime(p, 'discover')
   expect(probe.ready, probe.detail).toBe(true)
   expect(probe.acp).toBe(true)
-  const selected = await runtime(p, 'configure', { provider: 'Ollama', model, endpoint })
+  const selected = await runtime(p, 'configure', { orgId: org.id, provider: 'Ollama', model, endpoint })
+  expect(selected.overridden).toBe(true)
+  expect(await runtime(p, 'config')).toMatchObject({ ready: false, provider: '' })
   expect(selected).toMatchObject({ provider: 'Ollama', model, ready: true })
   const proof = 'RIVER' + randomInt(1000, 10000)
   const prompt =
@@ -292,8 +294,9 @@ try {
     await checkReply(p, reply, scheduled ? 2 : 1)
     await inspectReply(p, reply)
     await expect
-      .poll(() => runtime(p, 'config'), { timeout: 60_000 })
-      .toMatchObject({ provider: 'Ollama', model, ready: true })
+      .poll(() => runtime(p, 'config', { orgId: org.id }), { timeout: 60_000 })
+      .toMatchObject({ provider: 'Ollama', model, ready: true, overridden: true })
+    expect(await runtime(p, 'config')).toMatchObject({ ready: false, provider: '' })
   }
   expect(await runtime(p, 'health')).toMatchObject({ workers: 0, queued: 0, calls: scheduled ? 2 : reply ? 1 : 0 })
   expect(errors).toEqual([])

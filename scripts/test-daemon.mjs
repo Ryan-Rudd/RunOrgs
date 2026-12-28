@@ -319,7 +319,11 @@ async function exercise({ address, call, readMessage }) {
   if (live) {
     const check = await fromClient('discover')
     assert(check.ready, check.detail)
-    assert.equal((await fromClient('configure', { provider: 'Ollama', model, endpoint })).ready, true)
+    const scoped = { orgId: org.id, provider: 'Ollama', endpoint }
+    assert((await fromClient('models', scoped)).includes(model))
+    assert.equal((await fromClient('configure', { ...scoped, model })).ready, true)
+    assert.equal((await fromClient('config', { orgId: org.id })).overridden, true)
+    assert.equal((await fromClient('config')).ready, false)
     member.permissions = { files: false, communication: false, delegate: false, browse: false }
     await fromClient('sync', [org])
     await fromClient('emergency', { orgId: org.id, paused: false })
@@ -353,7 +357,7 @@ async function exercise({ address, call, readMessage }) {
     )
     assert.equal((await fromClient('health')).workers, 0)
     console.log(
-      'Live loopback TLS scheduled turn completed with a genuine worker and no desktop process required.',
+      'Live loopback TLS scheduled turn completed on the company override with a genuine worker and no desktop process required.',
     )
   }
   await stop(rotated)

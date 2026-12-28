@@ -283,10 +283,24 @@ export class RuntimeHost {
       if (choice.response !== 1) return ''
       return this.rpc('select', { checkout })
     }
+    const providerMethod = [
+      'config',
+      'adapters',
+      'models',
+      'configure',
+      'inheritProvider',
+      'localFallback',
+    ].includes(method)
+    const orgId = providerMethod
+      ? z.object({ orgId: z.string().min(1).optional() }).parse(payload ?? {}).orgId
+      : undefined
+    const company = orgId && this.read()?.orgs.find((o) => o.id === orgId && usesHermes(o))
+    if (orgId && !company) throw Error('Select a live organization first.')
     if (method === 'localFallback') {
       if (this.remote) throw Error('Switching to a local fallback requires the local service.')
       const data = z
         .object({
+          company: z.literal(true).optional(),
           model: z
             .string()
             .max(300)
@@ -298,21 +312,32 @@ export class RuntimeHost {
       if (!['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname)) throw Error('Invalid fallback server.')
       const choice = await dialog.showMessageBox(win, {
         type: 'question',
-        message: 'Switch all live companies to local Ollama?',
+        message:
+          data.company && company
+            ? 'Switch ' + company.name + ' to local Ollama?'
+            : 'Switch the shared default to local Ollama?',
         detail:
           endpoint.origin +
           '\nModel ' +
           data.model +
-          '\nThis replaces the shared provider. Nothing will be submitted or retried. Reconnect your previous provider in Infrastructure when needed.',
+          (data.company
+            ? '\nThis replaces this company’s provider.'
+            : '\nThis affects only companies using the shared default.') +
+          ' Nothing will be submitted or retried.',
         buttons: ['Cancel', 'Switch provider'],
         cancelId: 0,
         defaultId: 0,
       })
       if (choice.response !== 1 || this.read()?.prefs.locked) throw Error('Provider change cancelled.')
     }
-    if (method === 'configure') {
+    if (method === 'configure' || method === 'models') {
       const data = z
-        .object({ provider: z.string(), endpoint: z.string().optional(), model: z.string().max(300) })
+        .object({
+          provider: z.string(),
+          endpoint: z.string().optional(),
+          model: z.string().max(300).optional(),
+          reasoningEffort: z.string().max(10).optional(),
+        })
         .parse(payload)
       const endpoint =
         data.provider === 'Custom OpenAI-compatible endpoint'
@@ -324,17 +349,28 @@ export class RuntimeHost {
         data.provider === 'Ollama' &&
         endpoint &&
         ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(endpoint).hostname)
-      if (!local || this.remote) {
+      const listing = method === 'models'
+      if (this.remote || (!local && (!listing || endpoint))) {
         const choice = await dialog.showMessageBox(win, {
           type: 'question',
-          message: 'Connect live employees to ' + data.provider + '?',
+          message: listing
+            ? 'Load models from ' + data.provider + '?'
+            : company
+              ? 'Connect ' + company.name + ' to ' + data.provider + '?'
+              : 'Change the shared default to ' + data.provider + '?',
           detail:
             (this.remote ? 'Remote service at ' + process.env.RUNORGS_REMOTE_HOST + '\n' : '') +
             (endpoint || data.provider) +
-            '\nModel ' +
-            data.model +
-            '\nThe service will use this connection for live companies. Work may consume provider quota or incur charges.',
-          buttons: ['Cancel', 'Connect'],
+            (listing
+              ? '\nThe service will request the model catalog using the supplied credentials. This will not change the active model.'
+              : '\nModel ' +
+                data.model +
+                (data.reasoningEffort ? ' · Reasoning effort ' + data.reasoningEffort : '') +
+                (company
+                  ? '\nOnly this company will use the new connection.'
+                  : '\nApplies to companies using the shared default. Company overrides stay in place.') +
+                ' Work may consume provider quota or incur charges.'),
+          buttons: ['Cancel', listing ? 'Load models' : 'Connect'],
           defaultId: 0,
           cancelId: 0,
         })
@@ -342,6 +378,7 @@ export class RuntimeHost {
       }
     }
     if (
+      orgId ||
       [
         'snapshot',
         'intelligence',
