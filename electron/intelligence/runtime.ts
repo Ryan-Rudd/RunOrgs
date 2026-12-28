@@ -251,7 +251,7 @@ export class IntelligenceRuntime extends AssignmentArchive {
     if (!j.desktop && !render && a.domain === 'software' && (a.decided || a.depth === 4)) {
       system +=
         '\nWrite the product specification and implementation brief now. Cover the end user and existing workflow, inputs, data rights, interfaces, failure behavior, tests and phased delivery. Access constraints apply to deployment, not to writing the specification.'
-      if (a.decided)
+      if (a.fullDelivery)
         system +=
           ' The owner has chosen full delivery. Keep the complete scope. Describe engineering milestones, including quality gates, without requesting a different scope.'
     }

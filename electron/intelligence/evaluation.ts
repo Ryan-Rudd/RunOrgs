@@ -254,9 +254,12 @@ export function evaluate(
   )
     issues.push('Keep conflicting observations separate and explain what would resolve them.')
   if (
-    a.decided &&
-    ((/\b(?:MVP|prototype|pilot)\s+(?:in |within )?\d+ (?:days?|weeks?|months?)\b/i.test(output) &&
-      !/\b(?:complete version|full (?:product|release|version|delivery)|production release)\b/i.test(output)) ||
+    a.fullDelivery &&
+    (/\b(?:start(?:ing)? with|without|first build)\b.{0,45}\b(?:prototyp\w*|mvp)\b|\bprototyp\w* (?:is |remains )?(?:essential|required|necessary)\b/i.test(
+      output,
+    ) ||
+      (/\b(?:MVP|prototype|pilot)\s+(?:in |within )?\d+ (?:days?|weeks?|months?)\b/i.test(output) &&
+        !/\b(?:complete version|full (?:product|release|version|delivery)|production release)\b/i.test(output)) ||
       /(?:i recommend|recommendation:?|you should|let.s|we should) (?:begin|start|build|try|use|test).{0,40}(?:prototype|mvp)/i.test(
         output,
       ))

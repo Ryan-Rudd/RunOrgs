@@ -304,7 +304,9 @@ export function compileAssignment(raw: AssignmentInput) {
       : []),
     ...(ownerChose
       ? [
-          'Accept the chosen full scope. Map the full release to implementation milestones. Keep the decision closed.',
+          intent.fullDelivery
+            ? 'Begin directly with the full release specification. Give implementation milestones through production acceptance. State risks as engineering checks within the approved scope.'
+            : 'Respect the chosen scope. Keep the decision closed.',
         ]
       : []),
     ...(business
@@ -316,13 +318,16 @@ export function compileAssignment(raw: AssignmentInput) {
       : []),
     ...(domain === 'software' || intent.domains.includes('software')
       ? [
-          'Write a product specification for a real implementation team. Include a user story, workflow, required fields and data rights. Specify components, interfaces, failure handling and acceptance tests. Propose a way to validate commercial value.',
+          'Write a product specification for a real implementation team. Include a user story, workflow, required fields and data rights. Specify components, interfaces, failure handling and acceptance tests.' +
+            (ownerChose ? '' : ' Propose a way to validate commercial value.'),
         ]
       : []),
     ...special,
     ...selected.slice(0, 3).map((p) => p.name + ' — ' + p.procedure[0]),
     ...checks.slice(0, 2),
-    'Use information gaps to design tests. Ask one question that changes the decision. Leave research, testing and customer commitments explicitly pending unless evidenced.',
+    ownerChose
+      ? 'Keep unresolved implementation details distinct from the approved decision. Mark proposed work as pending.'
+      : 'Use information gaps to design tests. Ask one question that changes the decision. Leave research, testing and customer commitments explicitly pending unless evidenced.',
   ]
   const body = exact || short ? concise : proposal ? order : lines
   const allowance = Math.min(budget, exact ? 85 : short ? 178 : small && depth === 2 ? 250 : budget)

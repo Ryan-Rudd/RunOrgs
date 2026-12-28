@@ -88,6 +88,12 @@ export function interpret({ text, role, context = '', depth, conflicts = [] }: A
     /\b(?:i understand|i accept|aware of|despite|already decided|we decided|i have decided|i've decided)\b.{0,140}\b(?:but|proceed|go ahead|want|decided|prefer|anyway|continue|full|complete)\b/i.test(
       phrase,
     )
+  const fullDelivery =
+    decided &&
+    /\b(?:want|proceed|chose|decided|prefer|go ahead|build|ship|deliver)\b.{0,60}\b(?:full|complete|entire)\b/i.test(
+      phrase,
+    ) &&
+    !/\b(?:avoid|do not|don.t|instead of|rather than)\b.{0,20}\b(?:full|complete|entire)\b/i.test(phrase)
   // Use weak context only to break a tie when the instruction itself has no
   // domain cues. A stored record cannot by itself trigger research or a tool.
   const fallback = Object.entries(nouns).filter(([, matcher]) => matcher.test(context.slice(0, 2400)))
@@ -163,6 +169,7 @@ export function interpret({ text, role, context = '', depth, conflicts = [] }: A
     domains,
     site,
     decided,
+    fullDelivery,
     business,
     blocked,
     role,

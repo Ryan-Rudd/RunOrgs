@@ -389,3 +389,19 @@ it('distinguishes invented market observations from targets and checks complianc
   expect(issues('GDPR/CCPA compliant.')).toContain('unsupported compliance')
   expect(issues('Collect GPS location. No personal data collected.')).toContain('privacy claim')
 })
+
+it('keeps a settled release decision distinct from choosing a pilot', () => {
+  const text = 'I understand the risks but want to build the complete version.'
+  const a = compileAssignment({ text, role: 'Product Lead' })
+  expect(a.fullDelivery).toBe(true)
+  expect(a.prompt).not.toContain('changes the decision')
+  expect(evaluate(a, 'Starting with a small prototype is essential.', text, []).issues.join(' ')).toContain(
+    'settled scope',
+  )
+  expect(
+    compileAssignment({
+      text: 'I understand but want a prototype instead of the full version.',
+      role: 'Product Lead',
+    }).fullDelivery,
+  ).toBe(false)
+})
