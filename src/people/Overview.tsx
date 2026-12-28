@@ -17,6 +17,7 @@ import { Avatar, Dialog, OrgIcon, PageView } from '../ui'
 import { active, Choices, Identity, list, OwnerPicker, personName, Tabs } from './common'
 import { OrgChart } from './Directory'
 import { live, useRuntimeConnected } from '../runtime/client'
+import { canLink, refs } from '../business/project'
 import { RuntimeUsage } from './RuntimeModel'
 
 export function Objective({ id }: { id?: string }) {
@@ -32,15 +33,32 @@ export function Objective({ id }: { id?: string }) {
       },
   )
   const data = draft.data ?? {}
+  const choices = org.objectives.filter((i) => canLink(org.objectives, draft.id, i.id))
+  const changeData = (key: string, value: string | string[]) =>
+    change({ ...draft, data: { ...data, [key]: value } })
+  const needsSource =
+    data.actual !== undefined &&
+    data.actual !== '' &&
+    (!String(data.source || '').trim() || !String(data.metric || '').trim())
   return (
     <Dialog title={item ? 'Objective details' : 'Add objective'} width={550}>
       <form
         className="stack"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!draft.name.trim()) return
+          if (!draft.name.trim() || needsSource) return
           edit((o) => {
             const objective = { ...draft, name: draft.name.trim(), at: Date.now() }
+            if (
+              data.actual !== undefined &&
+              data.actual !== '' &&
+              (data.actual !== item?.data?.actual || data.source !== item?.data?.source)
+            ) {
+              objective.versions = [
+                ...(objective.versions || []),
+                { at: Date.now(), text: 'Owner · ' + data.metric + ' ' + data.actual + ' · ' + data.source },
+              ]
+            }
             const index = o.objectives.findIndex((t) => t.id === draft.id)
             if (index >= 0) o.objectives[index] = objective
             else o.objectives.push(objective)
@@ -97,6 +115,11 @@ export function Objective({ id }: { id?: string }) {
               value={String(data.status || 'Active')}
               onChange={(e) => change({ ...draft, data: { ...data, status: e.target.value } })}
             >
+              <option>Proposed</option>
+              <option>Approved</option>
+              <option>At risk</option>
+              <option>Blocked</option>
+              <option>Cancelled</option>
               <option>Planned</option>
               <option>Active</option>
               <option>Paused</option>
@@ -104,6 +127,102 @@ export function Objective({ id }: { id?: string }) {
             </select>
           </label>
         </div>
+        <div className="pe-pair">
+          <label className="field">
+            Level
+            <select
+              value={String(data.level || (data.founder ? 'Milestone' : 'Project'))}
+              onChange={(e) => changeData('level', e.target.value)}
+            >
+              {[
+                'Mission',
+                'Strategy',
+                'Annual',
+                'Quarterly',
+                'Monthly',
+                'Department',
+                'Employee',
+                'Project',
+                'Milestone',
+                'Experiment',
+                'Performance indicator',
+              ].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Parent
+            <select
+              value={draft.parentId || ''}
+              onChange={(e) => change({ ...draft, parentId: e.target.value || undefined })}
+            >
+              <option value="">Top level</option>
+              {choices.map((i) => (
+                <option value={i.id} key={i.id}>
+                  {i.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <details open={needsSource || undefined}>
+          <summary>Measurement, scope and dependencies</summary>
+          <div className="stack">
+            <div className="pe-pair">
+              {Object.entries({
+                metric: 'Measure',
+                baseline: 'Baseline',
+                target: 'Target',
+                actual: 'Observed value',
+                source: 'Measurement source',
+                budget: 'Planned budget',
+                department: 'Department',
+                labels: 'Labels',
+              }).map(([key, label]) => (
+                <label key={key} className="field">
+                  {label}
+                  <input
+                    type={['baseline', 'target', 'actual', 'budget'].includes(key) ? 'number' : 'text'}
+                    min={key === 'budget' ? 0 : undefined}
+                    step="any"
+                    value={String(data[key] ?? '')}
+                    onChange={(e) => changeData(key, e.target.value)}
+                  />
+                </label>
+              ))}
+            </div>
+            {needsSource && <p className="muted">Enter a measure and a source for this observation.</p>}
+            {Object.entries({
+              criteria: 'Acceptance criteria',
+              assumptions: 'Assumptions',
+              risks: 'Risks and blockers',
+            }).map(([key, label]) => (
+              <label key={key} className="field">
+                {label}
+                <textarea
+                  rows={2}
+                  value={String(data[key] ?? '')}
+                  onChange={(e) => changeData(key, e.target.value)}
+                />
+              </label>
+            ))}
+            <Choices
+              label="Requires"
+              items={choices.filter((i) => i.id !== draft.parentId)}
+              value={refs(data.requires)}
+              set={(ids) => changeData('requires', ids)}
+            />
+            {draft.versions
+              ?.slice(-5)
+              .reverse()
+              .map((v, i) => (
+                <small key={i}>
+                  {new Date(v.at).toLocaleDateString()} · {v.text}
+                </small>
+              ))}
+          </div>
+        </details>
         <Choices
           label="Related work"
           items={org.tasks.map((t) => ({ id: t.id, name: t.title }))}
@@ -117,7 +236,7 @@ export function Objective({ id }: { id?: string }) {
           set={(files) => change({ ...draft, data: { ...data, files } })}
         />
         <div className="dialog-actions">
-          <button type="submit" className="primary" disabled={!draft.name.trim()}>
+          <button type="submit" className="primary" disabled={!draft.name.trim() || needsSource}>
             {item ? 'Save changes' : 'Add objective'}
           </button>
         </div>

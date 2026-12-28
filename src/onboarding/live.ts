@@ -3,6 +3,7 @@ import { log, newOrg, uid, type Org } from '../model'
 import { prepareTeam } from './templates'
 import { defaultPolicy } from './policy'
 import { localZone } from './options'
+import { establishPlan } from '../business/founder/plan'
 
 /** Create records for the owner-approved configuration only. The service owns
  * Hermes identity creation, browser allocation, and all employee responses. */
@@ -77,6 +78,11 @@ export function createHermesOrganization(draft: Org, ownerZone?: string, at = Da
       type: 'Company overview',
       data: { scope: 'Every employee' },
     })
+  if (draft.founder) {
+    establishPlan(org, { ...draft.founder.brief, idea: org.description?.trim() || draft.founder.brief.idea }, at)
+    org.page = 'Business'
+    org.settings.businessView = 'founder'
+  }
   log(org, 'Organization created', 'Organization')
   return org
 }

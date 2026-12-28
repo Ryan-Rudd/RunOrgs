@@ -2,6 +2,7 @@ import { reportingTree } from './people/hierarchy'
 import { useEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent } from 'react'
 import {
   Bell,
+  BriefcaseBusiness,
   Search,
   Settings,
   Plus,
@@ -244,6 +245,7 @@ export function TopBar() {
 }
 export const navigation: [Page, LucideIcon][] = [
   ['Overview', LayoutGrid],
+  ['Business', BriefcaseBusiness],
   ['Inbox', Inbox],
   ['Approvals', SquareCheckBig],
   ['Activity', Activity],
@@ -370,7 +372,7 @@ export function Sidebar({ width, collapsed }: { width: number; collapsed: boolea
   const settings = (tab: string) => () => open('settings', undefined, tab)
   const [showPeople, setShowPeople] = useState(() => sessionStorage.getItem('sidebar-people') !== 'false')
   const [more, setMore] = useState(() => sessionStorage.getItem('sidebar-more') === 'true')
-  const extra = navigation.slice(8)
+  const extra = navigation.slice(9)
   const extraActive = extra.some(([page]) => page === o.page)
   const count = o.approvals.filter((a) => a.status === 'Pending').length
   const nav = ([p, I]: [Page, LucideIcon]) => (
@@ -459,7 +461,7 @@ export function Sidebar({ width, collapsed }: { width: number; collapsed: boolea
         {!collapsed && 'New conversation'}
       </button>
       <div className="ro-side-scroll" ref={scroll}>
-        {navigation.slice(0, 4).map(nav)}
+        {navigation.slice(0, 5).map(nav)}
         {!collapsed ? (
           <>
             <div className="section-label row">
@@ -494,7 +496,7 @@ export function Sidebar({ width, collapsed }: { width: number; collapsed: boolea
             <Users size={18} />
           </button>
         )}
-        {navigation.slice(4, usesHermes(o) ? 8 : 7).map(nav)}
+        {navigation.slice(5, usesHermes(o) ? 9 : 8).map(nav)}
         {!collapsed && (
           <button
             className="ro-link ro-more"

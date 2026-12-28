@@ -3,6 +3,8 @@ import { useRef, useState } from 'react'
 import { ArrowLeft, Check } from 'lucide-react'
 import { motion } from 'motion/react'
 import { assignLive, live } from '../runtime/client'
+import { AssignmentRuntime } from './RuntimeModel'
+import type { RuntimeId } from '../../electron/runtime/types'
 import { ModelLock } from '../intelligence/Settings'
 import { services } from '../services'
 import { close, edit, open, toast, useApp, useOrg } from '../store'
@@ -10,11 +12,14 @@ import { Dialog } from '../ui'
 import { active, Details, Identity, personName } from './common'
 import { newEmployee, saveEmployee, validateEmployee } from './records'
 import { Editor, sections } from './Editor'
+import { suggestEmployee } from '../business/founder/roles'
 
 export function Appoint() {
   const org = useOrg()
   const connected = live(org)
   const source = useApp((s) => s.modal?.id)
+  const initial = useApp((s) => s.modal?.tab)
+  const [outcome, describeRole] = useState(initial?.startsWith('role:') ? initial.slice(5) : '')
   const [draft, setDraft] = useState(() =>
     newEmployee(
       org,
@@ -24,6 +29,7 @@ export function Appoint() {
   const [step, change] = useState(0)
   const [error, setError] = useState('')
   const review = step === sections.length
+  const generated = connected && draft.profile?.initialAssignment !== undefined
   const next = (index: number) => {
     change(index)
     setError('')
@@ -39,6 +45,12 @@ export function Appoint() {
           if (!review) return next(step + 1)
           edit((o) => {
             saveEmployee(o, draft, true)
+            if (connected && draft.profile?.initialAssignment) {
+              const chat = o.conversations.find(
+                (c) => c.members.length === 1 && c.members[0] === draft.id && !c.archived,
+              )
+              if (chat && !chat.draft) chat.draft = String(draft.profile.initialAssignment)
+            }
           })
           close()
           toast('Employee appointed.')
@@ -62,9 +74,52 @@ export function Appoint() {
               {step + 1} of {sections.length + 1}
             </span>
           </div>
+          {connected && step === 0 && !source && (
+            <details className="ob-details" open={!generated}>
+              <summary>Describe the outcome</summary>
+              <div className="stack">
+                <label className="field">
+                  What should this employee accomplish?
+                  <textarea
+                    rows={3}
+                    maxLength={1600}
+                    value={outcome}
+                    onChange={(e) => describeRole(e.target.value)}
+                    placeholder="Find qualified buyers, check their current systems and prepare outreach drafts."
+                  />
+                </label>
+                <p className="pe-hint">
+                  Prepare a role locally, or enter the details manually below. Check qualifications and current
+                  industry rules with a human reviewer.
+                </p>
+                <button
+                  className="btn"
+                  type="button"
+                  disabled={!outcome.trim()}
+                  onClick={() => {
+                    const person = suggestEmployee(
+                      outcome,
+                      org.employees,
+                      draft.managerId,
+                      undefined,
+                      org.founder?.brief.kitId,
+                    )
+                    setDraft({ ...person, id: draft.id })
+                    next(sections.length)
+                  }}
+                >
+                  Prepare role
+                </button>
+              </div>
+            </details>
+          )}
           {review ? (
             <>
-              <Identity org={org} person={draft} size={42} />
+              {generated ? (
+                <Editor section="Identity" person={draft} set={setDraft} />
+              ) : (
+                <Identity org={org} person={draft} size={42} />
+              )}
               <Details
                 rows={[
                   ['Department', draft.department],
@@ -73,7 +128,7 @@ export function Appoint() {
                   [
                     'Model',
                     connected
-                      ? 'Shared Hermes configuration'
+                      ? 'Shared provider connection'
                       : draft.model || String(draft.profile?.provider || org.settings.provider || 'RunOrgs Demo'),
                   ],
                   [
@@ -86,10 +141,50 @@ export function Appoint() {
                   ['Schedule', draft.schedule],
                 ]}
               />
+              {generated && (
+                <>
+                  <details className="ob-details" open>
+                    <summary>Role guidance and first assignment</summary>
+                    <div className="stack">
+                      {Object.entries({
+                        responsibilities: 'Responsibilities',
+                        success: 'Performance indicators',
+                        routine: 'Recurring duties',
+                        expertise: 'Expertise and skills',
+                        knowledge: 'Required knowledge',
+                        applications: 'Suggested tools and applications',
+                        credentials: 'Access requirements',
+                        escalation: 'Human oversight',
+                        standards: 'Quality standards',
+                        initialAssignment: 'First assignment draft',
+                      }).map(([key, name]) => (
+                        <label key={key} className="field">
+                          {name}
+                          <textarea
+                            rows={key === 'initialAssignment' || key === 'responsibilities' ? 4 : 2}
+                            maxLength={4000}
+                            value={String(draft.profile?.[key] || '')}
+                            onChange={(e) =>
+                              setDraft({ ...draft, profile: { ...draft.profile, [key]: e.target.value } })
+                            }
+                          />
+                        </label>
+                      ))}
+                      <p className="pe-hint">
+                        No credentials or spending authority are assigned by this suggestion. Tools need separate
+                        setup. The assignment is saved as an unsent chat draft.
+                      </p>
+                    </div>
+                  </details>
+                  <button type="button" className="btn" onClick={() => next(0)}>
+                    Advanced configuration
+                  </button>
+                </>
+              )}
               <p className="pe-hint">
                 {connected ? (
                   <>
-                    This creates a private conversation in {org.name}. Hermes will start work when a task or
+                    This creates a private conversation in {org.name}. Work will start when a task or
                     message is submitted.
                   </>
                 ) : (
@@ -139,11 +234,16 @@ export function AssignTask({ id }: { id: string }) {
   const [error, fail] = useState('')
   const request = useRef(false)
   const popup = useApp((s) => s.modal)
-  const [title, set] = useState('')
-  const [instructions, describe] = useState('')
+  const proposed =
+    connected && !parent
+      ? org.founder?.assignments.find((a) => 'founder:' + a.id === parentId && a.employeeId === id)
+      : undefined
+  const [title, set] = useState(proposed?.title || '')
+  const [instructions, describe] = useState(proposed?.instructions || '')
   const employee = candidates.find((e) => e.id === selected)
   const [desktopChoice, chooseDesktop] = useState<boolean>()
   const [model, setModel] = useState('')
+  const [runtime, setRuntime] = useState<RuntimeId>()
   const canUseDesktop =
     connected &&
     org.settings.employeeDesktop === true &&
@@ -185,6 +285,7 @@ export function AssignTask({ id }: { id: string }) {
                 parent?.id,
                 desktop,
                 model,
+                runtime,
               )
               if (useApp.getState().modal === popup) close()
               toast('Task submitted for ' + employee.name + '.')
@@ -223,6 +324,7 @@ export function AssignTask({ id }: { id: string }) {
             onChange={(e) => {
               select(e.target.value)
               chooseDesktop(undefined)
+              setRuntime(undefined)
             }}
           >
             {candidates.map((e) => (
@@ -255,8 +357,11 @@ export function AssignTask({ id }: { id: string }) {
           <p className="pe-hint">
             {parent && !candidates.length
               ? 'The assigning employee has no direct reports. Set a manager before delegating.'
-              : 'This will submit a task to Hermes using the shared model connection.'}
+              : 'This task will use the approved model connection and employee permissions.'}
           </p>
+        )}
+        {connected && employee && (
+          <AssignmentRuntime key={employee.id} person={employee} value={runtime} set={setRuntime} />
         )}
         {connected && !org.settings.intelligenceModel && <ModelLock value={model} onChange={setModel} />}
         {canUseDesktop && (

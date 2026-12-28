@@ -1,0 +1,68 @@
+.founder {
+  max-width: 860px;
+  min-width: 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.founder .row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.founder details {
+  border-top: 1px solid var(--border);
+  padding: 12px 0 0;
+}
+.founder summary {
+  font-size: 14px;
+  cursor: pointer;
+  font-weight: 550;
+}
+.founder details[open] > summary,
+.founder details[open] > p {
+  margin-bottom: 12px;
+}
+.founder p {
+  white-space: pre-line;
+}
+.founder dt {
+  color: var(--muted);
+}
+.founder dl > div {
+  display: grid;
+  grid-template-columns: minmax(96px, 26%) 1fr;
+  gap: 10px;
+  padding: 4px 0;
+}
+.founder-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 6px 0;
+}
+.founder-stage {
+  display: grid;
+  grid-template-columns: 68px minmax(120px, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+}
+.founder-stage select {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 5px;
+  background: var(--bg);
+  color: var(--text);
+}
+.founder .btn input[type='file'] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.founder .btn:focus-within {
+  outline: 2px solid currentColor;
+}
+@media (max-width: 900px) {
+  .founder-stage {
+    grid-template-columns: 84px 1fr;
+  }
+}

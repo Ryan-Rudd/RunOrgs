@@ -155,6 +155,7 @@ export type Page =
   | 'Files'
   | 'Knowledge'
   | 'Intelligence'
+  | 'Business'
   | 'Integrations'
   | 'Vault'
   | 'Governance'
@@ -177,6 +178,10 @@ export type Org = {
   employees: Employee[]
   departments: Item[]
   objectives: Item[]
+  apps?: import('./business/apps/schema').AppsState
+  founder?: import('./business/founder/schema').FounderState
+  finance?: import('./business/finance/schema').FinanceData
+  automation?: import('./business/automation/schema').AutomationState
   computers: Computer[]
   conversations: Conversation[]
   tasks: Task[]

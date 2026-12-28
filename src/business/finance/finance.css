@@ -1,0 +1,229 @@
+.fin-root {
+  container: finance / inline-size;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  gap: 18px;
+}
+.fin-root :is(p, h2, h3) {
+  margin: 0;
+}
+.fin-root p {
+  line-height: 1.55;
+  max-width: 90ch;
+}
+.fin-root h2 {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+.fin-root h3 {
+  font-size: 14px;
+}
+.fin-root :is(fieldset, nav) {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.fin-root fieldset {
+  gap: 15px;
+}
+.fin-root .fin-heading,
+.fin-root .fin-line,
+.fin-root nav {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.fin-root nav {
+  justify-content: flex-start;
+  gap: 3px;
+}
+.fin-root nav button {
+  padding: 7px 10px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.fin-root nav button[aria-current] {
+  background: var(--selected);
+  color: var(--text);
+}
+.fin-root .row {
+  flex-wrap: wrap;
+}
+.fin-root :is(input, select, textarea) {
+  max-width: 100%;
+  min-width: 0;
+}
+.fin-root input[type='range'] {
+  cursor: pointer;
+  accent-color: var(--text);
+  width: 100%;
+  padding: 0;
+}
+.fin-root meter {
+  width: 100%;
+  height: 10px;
+}
+.fin-root details {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.fin-root summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.fin-root details[open] > summary {
+  margin-bottom: 14px;
+}
+.fin-root details > p {
+  margin: 7px 0;
+  color: var(--muted);
+}
+.fin-root .fin-panel {
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px;
+}
+.fin-root .fin-fields,
+.fin-root .fin-stats {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+  align-items: end;
+}
+.fin-root .fin-stats {
+  background: var(--secondary);
+  border-radius: 10px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(142px, 100%), 1fr));
+}
+.fin-panel .fin-stats {
+  padding: 0;
+  border: 0;
+}
+.fin-stats > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.fin-stats > div > span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.fin-stats strong {
+  font-size: clamp(17px, 2.45cqw, 24px);
+  font-weight: 560;
+  letter-spacing: -0.035em;
+}
+.fin-root .fin-line {
+  border-top: 1px solid var(--line);
+  padding: 12px 0 0;
+  font-size: 13px;
+}
+.fin-root .fin-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.fin-root .fin-record {
+  padding-bottom: 0;
+}
+.fin-root .fin-record summary {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 100px minmax(0, 2fr) minmax(0, 1fr) 92px minmax(95px, 1fr);
+  align-items: center;
+  font-size: 13px;
+}
+.fin-root .fin-record summary span {
+  font-weight: 400;
+  color: var(--muted);
+}
+.fin-root .fin-record summary strong::before {
+  content: '› ';
+  color: var(--muted);
+}
+.fin-root .fin-record[open] summary strong::before {
+  content: '⌄ ';
+}
+.fin-root .fin-record summary b {
+  text-align: right;
+}
+.fin-root .fin-warn,
+.fin-root [role='alert'] {
+  color: var(--warning);
+}
+.fin-driver {
+  display: grid;
+  grid-template-columns: 1fr 1fr 120px;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.fin-driver strong {
+  text-align: right;
+}
+.fin-driver > span:nth-child(2) {
+  position: relative;
+  height: 14px;
+  background: linear-gradient(
+    to right,
+    transparent calc(50% - 1px),
+    var(--border) calc(50% - 1px),
+    var(--border) 50%,
+    transparent 50%
+  );
+}
+.fin-driver i {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--success);
+}
+.fin-driver i.negative {
+  left: auto;
+  right: 50%;
+  background: var(--danger);
+}
+@container finance (max-width:620px) {
+  .fin-root .fin-record summary {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .fin-root .fin-record summary strong {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .fin-root .fin-record summary b {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .fin-root .fin-two {
+    grid-template-columns: 1fr;
+  }
+  .fin-driver {
+    grid-template-columns: 1fr 105px;
+  }
+  .fin-driver > span:nth-child(2) {
+    display: none;
+  }
+}
+.fin-scenario-grid {
+ display:grid;
+ grid-template-columns: 1.3fr repeat(3,minmax(0,1fr));
+ align-items:center;
+ gap:8px;
+ text-align:right;
+ font-size:13px;
+}
+.fin-scenario-grid>span{text-align:left;color:var(--muted)}
+.fin-scenario-grid small{display:block;color:var(--muted);font-weight:400;margin-top:4px}
+@container finance (max-width:540px){
+ .fin-scenario-grid{grid-template-columns:repeat(3,minmax(0,1fr));font-size:12px;text-align:left}
+ .fin-scenario-grid>span{grid-column:1/-1}
+}

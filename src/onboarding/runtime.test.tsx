@@ -7,6 +7,9 @@ import { Onboarding } from './index'
 import { Intelligence } from './Intelligence'
 import { HermesSetup } from '../runtime/Setup'
 import { type Authorization } from './runtime-types'
+import { Appoint, AssignTask } from '../people/Appoint'
+import { Founder } from '../business/founder'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 let persisted: Workspace | undefined
 let discoveryFailure = false
@@ -36,6 +39,7 @@ const runtime = vi.fn(async (method: string, payload: Record<string, unknown>): 
   if (method === 'discover') return available
   if (method === 'choose') return '/test/isolated'
   if (method === 'config') return noConnection
+  if (method === 'intelligence' && payload.action === 'list') return { records: [] }
   if (method === 'configure') return { provider: payload.provider, model: payload.model, ready: true }
   if (method === 'oauth') return { state: 'disconnected', detail: 'Sign in.' }
   throw new Error('Unexpected runtime method: ' + method)
@@ -65,6 +69,74 @@ describe('Hermes setup through a restricted desktop bridge', () => {
     delete window.desktop
     vi.useRealTimers()
     vi.resetAllMocks()
+  })
+
+  it('prepares a reviewed founder plan and editable hire without starting an employee', async () => {
+    render(<Onboarding />)
+    click('Get started')
+    click(/^Start a new business/)
+    type(
+      'Business idea',
+      'An AI receptionist agency for independent dental practices in South Florida. I have $1,000 and one hour a day available.',
+    )
+    next()
+    expect((screen.getByLabelText('Target customer') as HTMLInputElement).value).toBe(
+      'independent dental practices',
+    )
+    expect((screen.getByLabelText('Geographic market') as HTMLInputElement).value).toBe('South Florida')
+    click('Use your judgment')
+    expect((screen.getByLabelText('Starting capital') as HTMLInputElement).value).toBe('1000')
+    expect((screen.getByLabelText('Hours per day') as HTMLInputElement).value).toBe('1')
+    type('Risk tolerance', 'Low')
+    type('Desired outcome', 'Verify commercial demand and obtain five customers.')
+    next()
+    type('Company name', 'Reception Studio')
+    click('Use this plan')
+    click(/^Run locally/)
+    await screen.findByText('Runtime verified.')
+    next()
+    click('Set up later')
+    next()
+    type('Full name', 'Testing Owner')
+    next()
+    next()
+    expect(screen.getByText('Call Flow Specialist')).toBeDefined()
+    next()
+    next()
+    next()
+    await screen.findByText('Hermes test-version · Ready')
+    click('Create organization')
+    await waitFor(() => expect(data().ready).toBe(true))
+    const org = data().orgs[0]
+    expect(org.page).toBe('Business')
+    expect(org.founder?.brief.risk).toBe('Low')
+    expect(org.settings.spendingEnabled).toBe(false)
+    expect(org.tasks).toHaveLength(0)
+    cleanup()
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Founder />
+      </QueryClientProvider>,
+    )
+    click('Review assignment')
+    cleanup()
+    render(<AssignTask id={org.employees[0].id} />)
+    expect((screen.getByLabelText('Task') as HTMLInputElement).value).toBe(org.founder?.assignments[0].title)
+    cleanup()
+    act(() => open('appoint'))
+    render(<Appoint />)
+    type(
+      'What should this employee accomplish?',
+      'Identify qualified prospects and prepare personalized outreach.',
+    )
+    click('Prepare role')
+    type('Position', 'Business Development Associate')
+    click('Appoint employee')
+    const updated = data().orgs[0]
+    expect(updated.employees.at(-1)?.role).toBe('Business Development Associate')
+    expect(updated.conversations.at(-1)?.draft).toContain('Identify qualified prospects')
+    expect(updated.tasks).toHaveLength(0)
+    expect(runtime.mock.calls.some(([method]) => method === 'enqueue')).toBe(false)
   })
 
   it('resumes desktop discovery, creates real employees with empty threads and keeps demo identities separate', async () => {

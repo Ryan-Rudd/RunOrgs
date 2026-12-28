@@ -36,6 +36,8 @@ import { useShortcuts, Palette } from './commands'
 import { notifyNative } from './notifications'
 import { Settings, OrganizationSettings, Help } from './settings'
 import { Dialog, Logo, OrgIcon } from './ui'
+import { Business } from './business'
+import { AutomationEvents } from './business/automation/events'
 import { Intelligence } from './intelligence'
 
 function theme() {
@@ -119,6 +121,8 @@ function Content({ emergency }: { emergency: boolean }) {
   switch (org.page) {
     case 'Chat':
       return <Chat />
+    case 'Business':
+      return <Business key={org.id} />
     case 'Overview':
       return <Overview />
     case 'Employees':
@@ -349,6 +353,7 @@ function App() {
       ) : (
         <>
           <TopBar />
+          <AutomationEvents />
           {o ? <Shell key={o.id} /> : <Empty />}
         </>
       )}

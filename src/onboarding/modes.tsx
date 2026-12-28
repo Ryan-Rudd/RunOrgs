@@ -1,4 +1,5 @@
-import { ChevronRight, Cloud, Laptop, Play, Server } from 'lucide-react'
+import { Building2, ChevronRight, Cloud, Laptop, Play, Server, Sprout, Users } from 'lucide-react'
+import { useState } from 'react'
 import { type Org } from '../model'
 import { useRemoteHost } from './runtime-types'
 import { type Destination } from '../runtime/Setup'
@@ -20,32 +21,81 @@ const choices = [
   ],
 ] as const
 
-export function Modes({ choose, first }: { choose: (value: Destination | 'demo') => void; first: boolean }) {
+export function Modes({
+  choose,
+  first,
+  start,
+  planned,
+}: {
+  choose: (value: Destination | 'demo') => void
+  first: boolean
+  start: (existing: boolean) => void
+  planned?: boolean
+}) {
   const remote = useRemoteHost()
+  const [manual, setManual] = useState(false)
   return (
     <section className="ob-options">
+      {!planned && !manual && (
+        <>
+          {(
+            [
+              ['Start a new business', 'Turn an idea into a plan and an editable team.', Sprout],
+              [
+                'Connect an existing business',
+                'Describe your operations and prepare a team. Connect services later.',
+                Building2,
+              ],
+              ['Build your own organization', 'Choose employees and operating rules manually.', Users],
+            ] as const
+          ).map(([name, detail, Icon], i) => (
+            <div className="ob-option" key={name}>
+              <button
+                type="button"
+                className="ob-choice"
+                onClick={() => (i === 2 ? setManual(true) : start(i === 1))}
+              >
+                <Icon size={20} />
+                <span className="grow">
+                  <strong>{name}</strong>
+                  <small>{detail}</small>
+                </span>
+                <ChevronRight />
+              </button>
+            </div>
+          ))}
+        </>
+      )}
+      {manual && (
+        <button className="ob-link" onClick={() => setManual(false)}>
+          Back to business options
+        </button>
+      )}
       {remote && (
         <p className="ob-hint">
           The desktop is connected to a self-hosted RunOrgs service. Restart without a remote host to run locally.
         </p>
       )}
-      {choices.map(([mode, label, detail, Icon]) => (
-        <div key={mode} className="ob-option">
-          <button
-            type="button"
-            className="ob-choice"
-            disabled={remote && mode === 'local'}
-            onClick={() => choose(mode)}
-          >
-            <Icon size={20} />
-            <span className="grow">
-              <strong>{!first && mode === 'demo' ? 'Create a demo organization' : label}</strong>
-              <small>{detail}</small>
-            </span>
-            <ChevronRight />
-          </button>
-        </div>
-      ))}
+      {!planned && !manual && <span className="section-label">Quick setup</span>}
+      {choices
+        .filter(([mode]) => !planned || mode !== 'demo')
+        .map(([mode, label, detail, Icon]) => (
+          <div key={mode} className="ob-option">
+            <button
+              type="button"
+              className="ob-choice"
+              disabled={remote && mode === 'local'}
+              onClick={() => choose(mode)}
+            >
+              <Icon size={20} />
+              <span className="grow">
+                <strong>{!first && mode === 'demo' ? 'Create a demo organization' : label}</strong>
+                <small>{detail}</small>
+              </span>
+              <ChevronRight />
+            </button>
+          </div>
+        ))}
     </section>
   )
 }

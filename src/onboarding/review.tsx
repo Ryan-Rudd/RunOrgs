@@ -96,6 +96,28 @@ export function Review({ org, provider, edit }: Props) {
             <strong>{org.name}</strong>
           </div>
           <p>{org.objective || 'No objective set'}</p>
+          {org.founder && (
+            <details>
+              <summary>Founder brief and proposed work</summary>
+              <p>{org.description}</p>
+              <p>
+                {org.founder.brief.customer || 'Customer unknown'} · {org.founder.brief.market || 'Market open'}
+              </p>
+              <p>
+                Planning capital{' '}
+                {org.founder.brief.capital === undefined ? 'unspecified' : currency(org.founder.brief.capital)} ·
+                Spending disabled
+              </p>
+              <ul>
+                {org.founder.milestones.map((m) => (
+                  <li key={m.id}>
+                    {m.phase} · {m.title}
+                  </li>
+                ))}
+              </ul>
+              <p>Assignments remain drafts until you review and submit them in Business.</p>
+            </details>
+          )}
         </>,
       )}
       {row(

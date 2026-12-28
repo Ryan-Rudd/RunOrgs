@@ -21,6 +21,9 @@ import { Intelligence } from './Intelligence'
 import { createHermesOrganization } from './live'
 import { useRemoteHost } from './runtime-types'
 import { Modes, Access } from './modes'
+import { Interview } from '../business/founder/Interview'
+import { founderDraft } from '../business/founder/plan'
+import { briefSchema, type Brief } from '../business/founder/schema'
 import './onboarding.css'
 
 export { ProfileFields, OrganizationFields, ProviderFields, EnvironmentFields, profileSchema, orgSchema }
@@ -39,7 +42,7 @@ const steps = [
   ['How independently should your team operate?', 'Your policies and spending limits always apply.'],
   ['Connect your tools.', 'Choose the tools your employees can use. You can do this later.'],
   ['Review your organization.', 'Confirm your team and operating rules before creating the workspace.'],
-  ['Choose workspace mode', 'Choose where you want to run your employees.'],
+  ['What would you like to do?', 'Start with a goal, or choose a workspace mode directly.'],
   ['Set up Hermes Agent', 'Hermes powers the employees that operate your organizations.'],
 ]
 
@@ -151,6 +154,41 @@ export function Onboarding() {
   const next = flow[position + 1] ?? 8
   const previous = flow[position - 1] ?? 0
   const draft = setup?.draft
+  const interviewing = step === 9 && setup?.data?.interview === true
+  const planned = step === 9 && !!draft?.founder
+  function initialBrief(): Brief {
+    try {
+      const saved = briefSchema.safeParse(JSON.parse(String(setup?.data?.answers || 'null')))
+      if (saved.success) return saved.data
+    } catch {
+      /* An unfinished interview can be restarted. */
+    }
+    return draft?.founder?.brief || { idea: '', existing: setup?.data?.existing === true }
+  }
+  function interview(visible: boolean, existing?: boolean, answers?: Brief) {
+    update((w) => {
+      const s = w.onboarding
+      if (!s) return
+      if (!s.draft.founder && existing !== undefined && s.data?.existing !== existing)
+        s.data = { ...s.data, answers: '' }
+      s.data = {
+        ...s.data,
+        interview: visible,
+        existing: existing ?? !!s.data?.existing,
+        ...(answers ? { answers: JSON.stringify(answers) } : {}),
+      }
+    })
+  }
+  function plan(brief: Brief) {
+    if (!draft) return
+    const nextDraft = founderDraft(draft, brief, true)
+    update((w) => {
+      const s = w.onboarding
+      if (!s) return
+      s.draft = nextDraft
+      s.data = { ...s.data, template: 'Custom', interview: false, answers: JSON.stringify(brief) }
+    })
+  }
   const editing = !!setup?.data?.reviewing
   const heading = useRef<HTMLHeadingElement>(null)
   const [error, setError] = useState('')
@@ -372,12 +410,28 @@ export function Onboarding() {
             }}
           >
             <h1 ref={heading} tabIndex={-1}>
-              {title}
+              {interviewing ? 'Founder interview' : planned ? 'Where should your employees run?' : title}
             </h1>
-            <p className="ob-subtitle">{subtitle}</p>
-            {step === 9 && (
+            <p className="ob-subtitle">
+              {interviewing
+                ? 'Answer what you know. We’ll leave gaps open for research.'
+                : planned
+                  ? 'Choose a live workspace. Your team stays idle until you submit work.'
+                  : subtitle}
+            </p>
+            {interviewing && (
+              <Interview
+                initial={initialBrief()}
+                onExit={() => interview(false)}
+                onChange={(b) => interview(true, undefined, b)}
+                onComplete={plan}
+              />
+            )}
+            {step === 9 && !interviewing && (
               <Modes
                 first={first}
+                planned={planned}
+                start={(existing) => interview(true, existing)}
                 choose={(choice) => {
                   if (choice === 'demo' && first) {
                     void create(true)
@@ -456,60 +510,66 @@ export function Onboarding() {
                 edit={(target) => navigate(target, true)}
               />
             )}
-            <div className="ob-actions">
-              {error && <p role="alert">{error}</p>}
-              <div className="row">
-                {position > 0 || first || editing ? (
-                  <button
-                    className="ob-link"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => navigate(editing ? 8 : previous)}
-                  >
-                    <ArrowLeft /> Back
-                  </button>
-                ) : (
-                  <button disabled={busy} type="button" className="ob-link" onClick={cancel}>
-                    Back
-                  </button>
-                )}
-                <span className="grow" />
-                {live && (step === 10 || step === 2) && (
-                  <button type="button" disabled={busy} className="ob-link" onClick={() => advance(true)}>
-                    Set up later
-                  </button>
-                )}
-                {!live && (step === 2 || step === 7) && (
-                  <button type="button" className="ob-link" onClick={() => advance(true)}>
-                    Skip for now
-                  </button>
-                )}
-                {step !== 9 && (
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={busy}
-                    onClick={() => {
-                      if (live && step === 3 && destination !== host) setDestination(host)
-                      advance()
-                    }}
-                  >
-                    {step === 8
-                      ? 'Create organization'
-                      : editing
-                        ? 'Return to review'
-                        : live && step === 3 && destination !== host
-                          ? remote === undefined
-                            ? 'Use configured service'
-                            : remote
-                              ? 'Use self-hosted service'
-                              : 'Continue locally'
-                          : 'Continue'}
-                    {step !== 8 && <ArrowRight />}
-                  </button>
-                )}
+            {!interviewing && (
+              <div className="ob-actions">
+                {error && <p role="alert">{error}</p>}
+                <div className="row">
+                  {planned ? (
+                    <button type="button" className="ob-link" onClick={() => interview(true)}>
+                      Edit founder brief
+                    </button>
+                  ) : position > 0 || first || editing ? (
+                    <button
+                      className="ob-link"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => navigate(editing ? 8 : previous)}
+                    >
+                      <ArrowLeft /> Back
+                    </button>
+                  ) : (
+                    <button disabled={busy} type="button" className="ob-link" onClick={cancel}>
+                      Back
+                    </button>
+                  )}
+                  <span className="grow" />
+                  {live && (step === 10 || step === 2) && (
+                    <button type="button" disabled={busy} className="ob-link" onClick={() => advance(true)}>
+                      Set up later
+                    </button>
+                  )}
+                  {!live && (step === 2 || step === 7) && (
+                    <button type="button" className="ob-link" onClick={() => advance(true)}>
+                      Skip for now
+                    </button>
+                  )}
+                  {step !== 9 && (
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={busy}
+                      onClick={() => {
+                        if (live && step === 3 && destination !== host) setDestination(host)
+                        advance()
+                      }}
+                    >
+                      {step === 8
+                        ? 'Create organization'
+                        : editing
+                          ? 'Return to review'
+                          : live && step === 3 && destination !== host
+                            ? remote === undefined
+                              ? 'Use configured service'
+                              : remote
+                                ? 'Use self-hosted service'
+                                : 'Continue locally'
+                            : 'Continue'}
+                      {step !== 8 && <ArrowRight />}
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </motion.div>
         </main>
       )}

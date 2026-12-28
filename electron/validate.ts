@@ -1,3 +1,7 @@
+import { appsSchema } from '../src/business/apps/schema'
+import { founderSchema } from '../src/business/founder/schema'
+import { automationSchema } from '../src/business/automation/schema'
+import { financeSchema } from '../src/business/finance/schema'
 import { avatarPattern } from '../src/avatar'
 import { z } from 'zod'
 import { levels, type Org, type Workspace } from '../src/model'
@@ -183,6 +187,10 @@ export const org = z.strictObject({
   employees: employee.array(),
   departments: item.array(),
   objectives: item.array(),
+  apps: appsSchema.optional(),
+  founder: founderSchema.optional(),
+  finance: financeSchema.optional(),
+  automation: automationSchema.optional(),
   computers: computer.array(),
   conversations: conversation.array(),
   tasks: task.array(),
@@ -206,6 +214,7 @@ export const org = z.strictObject({
     'Files',
     'Knowledge',
     'Intelligence',
+    'Business',
     'Integrations',
     'Vault',
     'Governance',
@@ -234,6 +243,8 @@ function checkIdentity(rows: { id: string }[]) {
 
 function checkOrganization(o: Org) {
   for (const rows of Object.values(o)) if (Array.isArray(rows)) checkIdentity(rows)
+  if (o.apps?.items.some((app) => app.organizationId !== o.id))
+    throw Error('Application belongs to another company.')
   checkIdentity(o.conversations.flatMap((c) => c.messages))
   checkIdentity(o.employees.flatMap((e) => e.memory ?? []))
   for (const rows of [o.employees, o.files, o.tasks]) {

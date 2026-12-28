@@ -30,6 +30,7 @@ import { type Props } from './Live'
 import { RemoteInput, PrivateLogin } from './RemoteInput'
 import { useDesktop, type Session, type Quality } from './desktopSession'
 import { DesktopSettings, bytes } from './DesktopSettings'
+import { Teach } from '../business/automation/Teach'
 import './desktop.css'
 
 const apps = {
@@ -273,6 +274,7 @@ export function DesktopPanel({
             items={appItems}
           />
         )}
+        {lease && !s?.private && <Teach key={lease} org={org} person={person} session={session} />}
         {lease && !s?.private && (
           <IconButton label="Open computer file" disabled={waiting} onClick={() => setPicking(true)}>
             <FolderOpen />
