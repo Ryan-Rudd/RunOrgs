@@ -18,6 +18,14 @@ export type AssignmentDetails = {
   verification: string[]
   specification: string
   prompt: string
+  judgment?: string[]
+  examples?: string[]
+  alternatives?: string[]
+  quality?: string[]
+  route?: string[]
+  promptVersion?: string
+  structured?: boolean
+  selectedAt?: number
   depth?: string
   questions?: string[]
   references?: string[]

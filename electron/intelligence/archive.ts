@@ -2,6 +2,8 @@ import { z } from 'zod'
 import type { Ledger } from '../runtime/ledger'
 import type { LiveJob } from '../runtime/types'
 import type { AssignmentDetails, LibraryItem } from '../../src/assignment-types'
+import { PromptOptimizer } from './optimization'
+import { experienceModules } from './experience'
 import { IntelligenceMemory } from './memory'
 import { principles } from './library'
 import { packs, playbooks } from './playbooks'
@@ -47,6 +49,19 @@ function library(): LibraryItem[] {
       checks: b.checks,
       examples: b.deliverables,
     })),
+    ...experienceModules(),
+    ...Object.entries(rubrics).map(([key, criteria]) => ({
+      id: 'rubric.' + key,
+      kind: 'rubric',
+      title: key.charAt(0).toUpperCase() + key.slice(1) + ' review',
+      domain: key,
+      applicability: ['Check coverage of relevant criteria in substantial assignments.'],
+      steps: [
+        'Check the work against each criterion. Missing keywords are a review signal. Verify claims and artifacts separately.',
+      ],
+      checks: criteria.map(([name, weight]) => name + ' · default weight ' + weight),
+      examples: [],
+    })),
     ...packs.map((p) => ({
       id: p.id,
       kind: 'pack',
@@ -66,8 +81,10 @@ function section(label: string, rows?: string[]) {
 }
 export class AssignmentArchive {
   readonly memory: IntelligenceMemory
+  readonly optimizer: PromptOptimizer
   constructor(readonly ledger: Ledger) {
     this.memory = new IntelligenceMemory(ledger.db)
+    this.optimizer = new PromptOptimizer(ledger.db)
     ledger.atomic(() => {
       const version = ledger.get<number>('assignment-schema', 0)
       if (version > 1) throw Error('Assignment archive requires a newer execution service.')
@@ -84,6 +101,12 @@ export class AssignmentArchive {
     if (!this.ledger.get<string[]>('enabled', []).includes(organizationId))
       throw Error('Company is not enabled for Hermes.')
     const org = this.ledger.org(organizationId)
+    if (req.action === 'optimization') {
+      const report = this.optimizer.request(organizationId, req)
+      if (req.operation && req.operation !== 'list')
+        this.ledger.log(organizationId, 'Intelligence', 'Prompt version · ' + String(req.operation))
+      return report
+    }
     if (req.action === 'library') return library()
     if (req.action === 'rubrics')
       return Object.fromEntries(Object.entries(rubrics).map(([key, v]) => [key, v.map(([name]) => name)]))
@@ -115,6 +138,16 @@ export class AssignmentArchive {
       artifacts.push(...site.screenshots.map((s) => ({ name: s.name, text: s.content, mime: 'image/jpeg' })))
     }
     const versions = this.versions(j)
+    if (details.structured && versions.length && j.status === 'completed') {
+      const chosen = versions.find((v) => v.at === details.selectedAt)
+      if (chosen)
+        artifacts.push({
+          name: 'Structured report',
+          text: redact(chosen.output),
+          mime: 'text/plain',
+          at: chosen.at,
+        })
+    }
     if (versions.length > 1)
       artifacts.push(
         ...versions.map((v, i) => ({
@@ -137,16 +170,58 @@ export class AssignmentArchive {
       )
       .run(j.id, j.orgId, JSON.stringify(data))
   }
-  begin(j: LiveJob, a: Assignment, system: string, refs: string[], questions?: string[], deterministic?: string) {
+  begin(
+    j: LiveJob,
+    a: Assignment & { promptVersion?: string },
+    system: string,
+    refs: string[],
+    questions?: string[],
+    deterministic?: string,
+  ) {
     const prior = this.get(j)
     const selected = a.principles.filter((p) => p.kind !== 'excluded')
+    const examples = a.experience.map((item) =>
+      [
+        item.title +
+          ' · ' +
+          (a.includedExamples.includes(item.id) ? 'In guidance' : 'Retrieved only') +
+          ' · ' +
+          item.reason,
+        item.lesson,
+        item.limitation,
+        item.source,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    )
+    const judgment = [a.judgment.challenge, a.judgment.recommendation].filter((v): v is string => !!v)
+    const alternatives = a.judgment.options.map((option) =>
+      [option.mechanism, option.reason, option.tradeoff].join(' '),
+    )
+    const route = deterministic
+      ? [deterministic]
+      : [
+          a.routing.profile +
+            ' · ' +
+            a.routing.selectedBy +
+            ' · ' +
+            (a.provider || 'Configured provider') +
+            ' ' +
+            (a.model ?? ''),
+          ...a.routing.resources,
+        ]
     const specification = [
       'Version ' + a.version + ' · ' + a.domain + ' · ' + a.risk + ' risk · ' + (a.stage ?? a.impact),
       a.provider + ' · ' + a.model + ' · ' + a.estimatedInputTokens + ' estimated guidance tokens of ' + a.budget,
       section('Owner requirements', [j.text]),
       section('Constraints', a.constraints),
       section('Assumptions', a.assumptions),
+      section('Execution route', route),
       section('Research', a.research),
+      section('Transferable examples and limits', examples),
+      section('Provisional judgment', judgment),
+      section('Options considered in priority order', alternatives),
+      section('Decision guidance', a.judgment.guidance),
       section('Procedure', a.steps),
       section(
         'Methods',
@@ -164,6 +239,12 @@ export class AssignmentArchive {
       .join('\n')
     const clean = (items: string[]) => items.map(redact)
     this.write(j, {
+      examples: clean(examples),
+      judgment: clean(judgment),
+      alternatives: clean(alternatives),
+      route: clean(route),
+      structured: a.structuredReport,
+      promptVersion: a.promptVersion ?? 'Base v' + a.version,
       objective: redact(a.objective),
       approach: redact([a.method, ...a.steps.slice(0, 2)].filter(Boolean).join(' · ') || 'Direct answer'),
       depth: a.level,
@@ -192,6 +273,10 @@ export class AssignmentArchive {
   }
   selectDraft(j: LiveJob, draft: Version) {
     const details = this.get(j)!
+    details.selectedAt = draft.at
+    details.quality = draft.evaluation.usefulness?.checks
+      .filter((c) => c.status !== 'skip')
+      .map((c) => redact(c.name + ' · ' + (c.status === 'pass' ? 'Checked' : 'Review') + ' · ' + c.detail))
     details.verification = [...new Set([...(details.verification ?? []), ...draft.evaluation.passed])]
     this.write(j, details)
   }
@@ -218,6 +303,15 @@ export class AssignmentArchive {
       .prepare('UPDATE assignment SET site=? WHERE task=? AND org=?')
       .run(JSON.stringify(site), j.id, j.orgId)
     const details = this.get(j)!
+    if (site.creativeReview) {
+      const c = site.creativeReview
+      details.judgment = [c.direction, c.rationale, ...c.applied].map(redact)
+      details.alternatives = c.alternatives.map(redact)
+      details.quality = [...c.observations, ...c.concerns.map((x) => 'Owner review · ' + x)].map(redact)
+      details.specification += redact(
+        section('Creative direction', details.judgment) + section('Creative review', details.quality),
+      )
+    }
     details.specification += redact('\n' + site.specification + '\n' + section('Asset briefs', site.assetPrompts))
     this.write(j, details)
     this.review(j, {

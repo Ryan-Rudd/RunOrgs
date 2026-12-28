@@ -865,7 +865,7 @@ export class Coordinator {
               prompt: redact(j.text) + context + knowledge.context + guestContext + plan.extra,
               signal,
               onText: (chunk) => {
-                if (!signal.aborted)
+                if (!signal.aborted && !plan.assignment?.structuredReport)
                   this.partial.set(j.id, ((this.partial.get(j.id) || '') + chunk).slice(0, 60000))
               },
               onEvent: (type) => {
@@ -904,7 +904,9 @@ export class Coordinator {
       if (site) this.intelligence.saveSite(j, site)
       const action: Proposal | undefined = site
         ? { action: 'file', name: site.name, body: site.text }
-        : proposed(j.result)
+        : plan.assignment?.structuredReport && !j.desktop
+          ? undefined
+          : proposed(j.result)
       if (action && (j.researchRead || j.revision))
         throw Error('Review turns can only return analysis. No operation was performed.')
       if (action) delete j.result

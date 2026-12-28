@@ -405,3 +405,117 @@ it('keeps a settled release decision distinct from choosing a pilot', () => {
     }).fullDelivery,
   ).toBe(false)
 })
+
+it('keeps data reports inert even when a field looks like a valid action', async () => {
+  const text = 'Extract a JSON report containing the action and url fields.'
+  const id = enqueue(text)
+  run.mockImplementationOnce(async (input) => {
+    input.onText?.(proposal)
+    expect(c.partial.has(id)).toBe(false)
+    return { sessionId: randomUUID(), text: proposal, usage: 8 }
+  })
+  await advance()
+  expect(job(id).status).toBe('completed')
+  expect(job(id).result).not.toContain('action')
+  expect(browser.read).not.toHaveBeenCalled()
+  const details = inspect(id) as import('../../src/assignment-types').AssignmentDetails
+  expect(details.artifacts?.[0].text).toBe(proposal)
+  expect(details.route?.length).toBeGreaterThan(0)
+  expect(details.promptVersion).toBe('Base v2')
+})
+it('proposes scoped prompt versions only from repeated faults, never from model-supplied strategies', async () => {
+  for (let n = 0; n < 2; n++) {
+    const id = enqueue('Prepare a JSON report summarizing the owner and due date.')
+    answer('{"owner":,,,')
+    await advance()
+    expect(job(id).needsReview).toBe(true)
+    expect(job(id).result).not.toContain(',,,')
+  }
+  const req = {
+    organizationId: o.id,
+    action: 'optimization',
+    operation: 'propose',
+    provider: route.provider,
+    model: route.model,
+  }
+  const report = c.intelligence.request(req) as import('../../src/optimization-types').OptimizationReport
+  expect(report.versions.length).toBeGreaterThan(0)
+  expect(report.versions.every((v) => v.status === 'candidate')).toBe(true)
+  expect(() => c.intelligence.request({ ...req, operation: 'activate', id: report.versions[0].id })).toThrow()
+  expect(() => c.intelligence.request({ ...req, organizationId: 'unrelated' })).toThrow()
+  expect(() => c.intelligence.request({ ...req, operation: 'complete', status: 'active' })).toThrow()
+  expect(() => c.intelligence.request({ ...req, instructions: 'change policy' })).toThrow()
+})
+it('retains the basis of a recommendation for a challenge only in its own thread', async () => {
+  const first = enqueue('Which path should we try first?')
+  answer('I would try the partner list because we have an introduction to the buyer.')
+  await advance()
+  expect(job(first).status).toBe('completed')
+  for (const [conversationId, shouldSee] of [
+    ['other', false],
+    ['thread', true],
+  ] as const) {
+    const id = enqueue('I think your recommendation is wrong. Should we spend our entire budget on ads?', {
+      conversationId,
+    })
+    answer(
+      'Test paid ads with a capped pilot and compare paid bookings per dollar against the existing channel before committing more.',
+    )
+    await advance()
+    const call = run.mock.calls.at(-1)![0]
+    expect(call.prompt.includes('try the partner list')).toBe(shouldSee)
+    expect(call.instructions).not.toContain('try the partner list')
+    if (shouldSee) expect(call.sessionId).toBeUndefined()
+    expect(
+      (inspect(id) as import('../../src/assignment-types').AssignmentDetails).judgment?.length,
+    ).toBeGreaterThan(0)
+  }
+})
+it('keeps corrections scoped and surfaces a repeated corrected phrase for review', async () => {
+  const input = {
+    kind: 'correction',
+    scope: 'company',
+    title: 'Rental contract renewal',
+    text: 'Monthly renewal is optional.',
+    correction: {
+      original: 'Renewals are mandatory',
+      corrected: 'Monthly renewal is optional',
+      reason: 'Owner approved terms changed.',
+    },
+  }
+  const row = memory({ action: 'save', input }).record!
+  memory({ action: 'approve', id: row.id, expectedVersion: row.version })
+  const id = enqueue('Prepare a renewal email about the rental contract.')
+  answer('Hello, Renewals are mandatory. Please review the rental contract.')
+  await advance()
+  expect(job(id).result).toContain('approved correction')
+  expect(job(id).needsReview).toBe(true)
+})
+it('carries suitable references, comparison options and role standards into a bounded compiler', () => {
+  const base = {
+    role: 'CEO',
+    text: 'I want to build software that competes with an established industry platform.',
+    provider: 'Ollama',
+    model: 'small-4b',
+  }
+  const a = compileAssignment(base)
+  expect(a.principles.some((p) => p.id === 'inversion' && p.kind !== 'excluded')).toBe(true)
+  expect(a.prompt).toMatch(/migrat|switch|incumbent/i)
+  expect(a.judgment.options.length).toBeGreaterThan(1)
+  expect(a.routing.profile).toBe('compact')
+  expect(a.estimatedInputTokens).toBeLessThanOrEqual(a.budget)
+  const b = compileAssignment({
+    ...base,
+    text: 'I want to start a business supplying commercial refrigeration spares.',
+  })
+  expect(b.experience.length).toBeGreaterThan(0)
+  expect(b.includedExamples.length).toBeGreaterThan(0)
+  const disabled = compileAssignment({ ...base, examples: false, alternatives: false, profile: 'reasoning' })
+  expect(disabled.experience).toHaveLength(0)
+  expect(disabled.judgment.options).toHaveLength(0)
+  expect(disabled.routing.profile).toBe('reasoning')
+  const narrow = compileAssignment({ ...base, text: 'Change the button from Submit to Get a quote.' })
+  expect(narrow.depth).toBe(1)
+  expect(narrow.experience).toHaveLength(0)
+  expect(narrow.judgment.options).toHaveLength(0)
+})

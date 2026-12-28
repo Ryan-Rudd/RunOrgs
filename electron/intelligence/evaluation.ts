@@ -1,3 +1,4 @@
+import { assessUsefulness } from './quality'
 import type { Assignment } from './index'
 
 type Criterion = [dimension: string, weight: number, signal: RegExp]
@@ -143,6 +144,8 @@ export function evaluate(
   original: string,
   sources: string[],
   weights: Record<string, number> = {},
+  context = '',
+  delivered?: boolean,
 ) {
   const passed: string[] = [],
     issues: string[] = [],
@@ -238,6 +241,38 @@ export function evaluate(
     )
   )
     issues.push('No inspected source supports the research claim. Distinguish hypotheses from findings.')
+  const usefulness =
+    a.specificity && a.depth > 1 && !a.calculations.length
+      ? assessUsefulness({
+          text: original,
+          output,
+          domain: a.domain,
+          depth: a.depth,
+          business: a.business,
+          context,
+          sources,
+          delivered,
+          decided: a.decided,
+        })
+      : undefined
+  if (usefulness) issues.push(...usefulness.issues)
+  if (
+    a.domain === 'documents' &&
+    /\bjson\b/i.test(original) &&
+    /\b(report|summary|extract|return|output|format|respond)\b/i.test(original) &&
+    !/explain|instead of json|no json/i.test(original)
+  ) {
+    try {
+      const value: unknown = JSON.parse(output)
+      check(
+        value !== null && typeof value === 'object',
+        'Structured response is parseable',
+        'Return the requested structured report fields as a JSON object or array.',
+      )
+    } catch {
+      issues.push('Invalid JSON report. Check field types and delimiters, and remove any Markdown wrapper.')
+    }
+  }
   const expected = a.calculations[0]?.match(/Revenue parity requires (-?[\d.]+)%/)?.[1]
   if (expected)
     check(
@@ -280,6 +315,7 @@ export function evaluate(
     issues.push('Address missing criteria where relevant — ' + missing.slice(0, 3).join(', ') + '.')
   return {
     passed,
+    usefulness,
     issues,
     missing,
     coverage,
