@@ -1,0 +1,203 @@
+import {_electron as electron} from 'playwright'
+import {mkdtempSync,mkdirSync,readFileSync} from 'node:fs'
+import {resolve,join} from 'node:path'
+import {strict as assert} from 'node:assert'
+const live=process.argv.includes('--live')
+const base=resolve('tmp/desktop-qa')
+mkdirSync(base,{recursive:true})
+const root=mkdtempSync(join(base,'profile-'))
+const env={...process.env,RUNORGS_TEST_DIR:root}
+delete env.RUNORGS_PAPERCLIP_WORKSPACE_ID
+const errors=[]
+let app,page
+const trace=()=>page.locator('body').innerText().then(t=>t.slice(0,1100))
+const state=()=>page.evaluate(async()=> (await window.runorgs.call('state',{},null)).state.org)
+const click=name=>page.getByRole('button',{name,exact:typeof name==='string'}).first().click()
+async function start(){
+  app=await electron.launch({args:['.'],env,timeout:30000})
+  page=await app.firstWindow()
+  page.setDefaultTimeout(6000)
+  page.on('pageerror',err=>errors.push(err.message))
+  await app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]})},resolve('specification/fixtures/Forma Studio.csv'))
+  await page.locator('h1').first().waitFor()
+}
+async function capture(id){
+  await page.evaluate(()=>document.fonts.ready)
+  await page.locator('.toast[role="status"]').waitFor({state:'hidden',timeout:12000})
+  await page.screenshot({path:join(base,id+'.png')})
+  const overflow=await page.evaluate(()=>document.querySelector('main').scrollWidth-document.querySelector('main').clientWidth)
+  assert(overflow<2,id+' has '+overflow+'px of overflow')
+}
+async function review(kind){
+  const target=join(root,kind+'.pdf')
+  await app.evaluate(({dialog},filePath)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath})},target)
+  await click('See calculation')
+  await capture(kind+'-calc')
+  await click('Use $2,000')
+  await click('Save revised draft')
+  await page.getByRole('button',{name:'Approve draft'}).waitFor()
+  if(kind==='live'){
+    // Play the owner. Review original terms and correct draft wording separately
+    // from the calculated amount before authorizing the customer-facing copy.
+    const q=(await state()).quotes.find(q=>q.company==='Bloom Dental')
+    const compare=page.getByText('Compare wording with the brief',{exact:true})
+    if(await compare.count()){
+      await compare.click()
+      await capture('compare')
+      await click('Edit from original brief')
+      assert.equal(await page.locator('#qr-body').inputValue(),q.brief)
+    }else await click('Edit text')
+    const revised='We will refresh the website for new patients and add a clear booking link. The price includes one revision. Payment is due 15 days after invoicing. This offer is valid through January 22, 2027.'
+    await page.locator('#qr-body').fill(revised)
+    await click('Save revised draft')
+    await page.getByRole('button',{name:'Approve draft'}).waitFor()
+    const after=(await state()).quotes.find(x=>x.id===q.id)
+    assert.equal(after.version,q.version+1)
+    assert.equal(after.body,revised)
+    assert.equal(after.price,200000)
+  }
+  const confirm=page.getByRole('checkbox',{name:/I checked the terms/})
+  if(await confirm.count()) await confirm.check()
+  await click('Approve draft')
+  await click('Export PDF…')
+  // Capture the preview before the save receipt reveals a local file path.
+  await page.getByRole('button',{name:'Save PDF…'}).waitFor()
+  await capture(kind+'-preview')
+  await click('Save PDF…')
+  await page.getByRole('button',{name:'Show in folder'}).waitFor({timeout:20000})
+  assert.equal(readFileSync(target).subarray(0,4).toString(),'%PDF')
+  const org=await state(),q=org.quotes.find(q=>q.company==='Bloom Dental')
+  assert.equal(q.price,200000);assert(q.approved)
+  console.log(kind,'approved',q.id,'v'+q.version,'PDF',target)
+}
+async function check(){
+  await start()
+  await capture('first')
+  await click('Try an example')
+  await page.getByText('Review pricing',{exact:true}).waitFor()
+  await capture('home')
+  await click('Review pricing')
+  await review('sample')
+  for(const tab of ['Team','Business','Settings','Work','Inbox']){
+    await click(tab);await capture(tab)
+  }
+  await click(/^FYI · 1$/)
+  await click('Dismiss update')
+  await page.getByRole('button',{name:'FYI · 0'}).waitFor()
+  assert.equal((await state()).quotes.filter(q=>q.approved).length,1)
+  await click('Use my data')
+  await click('Connect my business')
+  await page.getByLabel('Company name').fill('Studio North')
+  await click('Create & import leads')
+  await click('Choose CSV…')
+  await click('Preview 6 rows')
+  await page.getByRole('button',{name:'Import 5 leads'}).waitFor()
+  await capture('import')
+  await click('Import 5 leads')
+  await page.getByRole('heading',{name:'Prepare 5 proposals'}).waitFor()
+  const org=await state()
+  assert.equal(org.leads.length,5);assert.equal(org.quotes.length,0)
+  console.log('Saved five unique leads in a separate company.')
+  if(live){
+    if(env.RUNORGS_PAPERCLIP_COMPANY_ID) await app.evaluate((_,id)=>{process.env.RUNORGS_PAPERCLIP_WORKSPACE_ID=id},org.id)
+    await page.getByLabel('Local model').waitFor({timeout:30000})
+    await capture('connect')
+    await click('Test connection')
+    await page.getByRole('button',{name:'Create 5 drafts'}).click({timeout:90000})
+    await page.getByRole('heading',{name:'Draft 5 proposals'}).waitFor()
+    await capture('running')
+    for(let i=0;i<600;i++){
+      const j=(await state()).jobs[0]
+      if(['failed','stopped','completed'].includes(j.status)&&!j.journal?.pending)break
+      if(i>60&&j.journal?.pending&&j.status!=='running')break
+      await new Promise(done=>setTimeout(done,400))
+    }
+    const result=await state()
+    const job=result.jobs[0]
+    console.log(job.status,job.error||'',job.journal?.identifier,job.journal?.status)
+    assert.equal(job.status,'completed');assert.equal(result.quotes.length,5)
+    assert.equal(new Set(result.quotes.map(q=>q.body)).size,5)
+    if(env.RUNORGS_PAPERCLIP_COMPANY_ID)assert.equal(job.journal.status,'done')
+    await capture('results')
+    await click('Team')
+    await click('Hire AI employee')
+    await click('Pricing')
+    await click('Add employee')
+    await page.getByRole('heading',{name:'Daniel'}).first().waitFor()
+    await click('Home')
+    await capture('owner')
+    await click('Review pricing')
+    await page.getByText('Ask a second employee to review',{exact:true}).click()
+    await page.getByRole('combobox',{name:/Reviewer/}).selectOption({label:'Daniel · Pricing'})
+    await click('Request review')
+    await page.getByText(/Advice only/).waitFor({timeout:60000})
+    const second=(await state()).jobs[0]
+    assert.equal(second.status,'completed')
+    assert.match(second.result,/Minimum price \$2,000\.00/)
+    assert.doesNotMatch(second.result,/2,400/)
+    assert.notEqual(second.employeeId,job.employeeId)
+    console.log('Second employee reviewed',second.review.quoteId,second.result.slice(0,320))
+    await capture('second')
+    await review('live')
+  }
+  await click('Business')
+  await click('Files')
+  await app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]})},resolve('specification/fixtures/Forma Studio brief.txt'))
+  await click('Add file…')
+  await click('Save privately')
+  await page.getByRole('combobox',{name:/Give access to/}).selectOption({label:'Mia · Proposals'})
+  await click('Grant read access')
+  await page.getByText(/Read access granted/).first().waitFor()
+  await capture('files')
+  if(live){
+    await click('Work')
+    await click('New assignment')
+    await page.getByLabel('Instructions',{exact:true}).fill('Summarize the project requested for Bloom Dental in one short sentence. Use only the attached source.')
+    await page.getByText('Reference files',{exact:true}).click()
+    await page.getByRole('checkbox',{name:/Forma Studio brief/}).check()
+    await click('Assign to Mia')
+    await page.locator('article.note').waitFor({timeout:80000})
+    const fileJob=(await state()).jobs[0]
+    assert.equal(fileJob.status,'completed')
+    assert.equal(fileJob.documents[0].version,1)
+    assert.match(fileJob.result,/booking|appointment|welcome page/i)
+    assert.doesNotMatch(fileJob.result,/\$|catalog|roofing|eight rooms/i)
+    console.log('Grounded text task returned',fileJob.result.slice(0,280))
+  }
+  await click('Home')
+  await page.getByLabel('Instruction',{exact:true}).fill('Did anything go out?')
+  await click('Show answer')
+  await page.getByText(/attempted no customer deliveries/).waitFor()
+  await page.getByLabel('Instruction',{exact:true}).fill('Keep these drafts private')
+  assert.equal((await state()).drafts.home,'Keep these drafts private')
+  const {randomUUID}=await import('node:crypto')
+  const passphrase=randomUUID()
+  await click('Settings')
+  await click('Set a passphrase')
+  await page.getByLabel(/New passphrase/).first().fill(passphrase)
+  await page.getByLabel('Repeat passphrase').first().fill(passphrase)
+  await click('Enable app lock')
+  await page.getByRole('button',{name:'Lock now'}).waitFor()
+  await app.close()
+  await start()
+  await page.getByText('RunOrgs is locked').waitFor()
+  assert.equal(await state(),null)
+  await page.getByLabel('App passphrase').fill(passphrase)
+  await click('Unlock')
+  await page.getByRole('button',{name:'Home'}).waitFor()
+  assert.equal((await state()).id,org.id)
+  assert.equal(await page.getByLabel('Instruction',{exact:true}).inputValue(),'Keep these drafts private')
+  if(live)assert((await state()).quotes.some(q=>q.approved&&q.price===200000))
+  await click('Switch company · Studio North')
+  await click(/Forma Studio/)
+  assert((await state()).sample)
+  assert.equal((await state()).drafts.home,undefined)
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(390,780))
+  await page.getByRole('button',{name:'Navigation'}).waitFor()
+  await capture('narrow')
+  await click('Navigation');await click('Business');await capture('narrow-business')
+  assert.deepEqual(errors,[])
+  console.log('PASS restart, workspace isolation and compact review.')
+}
+try{await check()}catch(err){console.error(errors,await trace().catch(()=>''));throw err}
+finally{if(app)await app.close().catch(()=>{})}

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; form-action 'none'; base-uri 'none'; frame-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Employee computer</title><link rel="stylesheet" href="./style.css"><script defer src="./guest.js"></script></head>
+<body>
+<header><div><span id="badge"></span> <strong id="name"></strong> <span id="role"></span></div>
+<span id="state"></span><button id="return" hidden>Return control</button></header>
+<div id="layout"><aside><nav id="nav" aria-label="Workspace"></nav><footer>Local workspace<br>Clipboard off</footer></aside>
+<main>
+<section id="doc"><div id="kind"></div><h1 id="title"></h1><div id="source"></div><div id="browser" hidden>
+  <div class="bar"><button id="back" hidden>Back a page</button><label>Find <input id="find" type="search" maxlength="100" placeholder="Find on page"/></label><button id="next">Next match</button><span id="matches" role="status"></span></div>
+  <details id="links"><summary>Follow a link on this site</summary>
+  <p>Only public pages on this site can open here. The site receives a request. History clears when you leave. Nothing is shared with the employee.</p>
+  <label>Link <select id="options"></select></label><button id="follow">Open page</button>
+  <p id="href"></p></details><p id="load" role="status"></p></div>
+  <article id="body"></article></section>
+<section id="edit" hidden><h1>Private scratchpad</h1>
+<p>Only you can see these notes. Saved notes stay on this device. Keep passwords and codes out.</p>
+<textarea id="note" aria-label="Private notes" rows="10" maxlength="8000" placeholder="Write a note or prepare a handoff…"></textarea>
+<div class="bar"><button id="save" class="primary">Save privately</button><button id="snap">Save snapshot</button><button id="restore">Swap with snapshot</button><button id="share">Share a copy…</button></div>
+<div id="sharing" hidden><p>The employee can read the saved copy when you attach it to an assignment. Future edits stay private.</p><div class="bar"><input id="filename" aria-label="File name" value="Handoff.txt" maxlength="120"><button id="publish">Share saved copy</button><button id="cancel">Cancel</button></div></div>
+<p id="saved" role="status"></p></section>
+</main></div>
+<div id="controls" hidden><span>Private control · Locks after 5 idle minutes</span><button id="keys">Release keyboard</button><button id="leave">Lock and leave</button></div>
+<dialog id="confirm"><h2>Return control?</h2><p id="reason"></p><p>Private notes stay here. Unsaved changes will be lost. No sign-in or clipboard will transfer.</p>
+<div class="bar"><button id="resume" class="primary">Return and continue</button><button id="pause">Return and stay paused</button><button id="keep">Keep private</button></div></dialog>
+</body></html>

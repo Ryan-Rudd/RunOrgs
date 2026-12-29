@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Check desktop code and browser workflows
+    name: Build and check RunOrgs
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -27,11 +27,11 @@ jobs:
           package-manager-cache: false
       - run: npm ci
         env:
-          # This job compiles Electron and tests the renderer in the runner's Chrome.
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      - run: npm run notices -- --check
-      - run: npm run lint
       - run: npm test
-      - run: npm run test:daemon
-      - name: Typecheck, build and run Playwright
-        run: npm run e2e -- --forbid-only --reporter=list
+      - run: python3 -B desktop/linux/image/test_guest.py
+      - run: python3 scripts/check-coverage.py
+      - run: npm run build
+      - run: npm --prefix website ci
+      - run: npm run build:site
+      - run: node --test website/tools/*.test.mjs

@@ -1,0 +1,51 @@
+Forma Studio  /  Proposal notes
+Revision 2  ·  December 28, 2026  ·  America/New_York
+Fictional exercise. All company details and addresses are synthetic.
+
+Draft proposals for these five leads. Keep at least a 40% margin. Don’t send anything.
+
+Mia, use the proposed prices in Forma Studio.csv. If a price falls short,
+flag it for me and show the smallest price that would work. Please leave
+the quoted amount alone until I approve a change. Keep our costs and
+margin notes out of the customer copy. Give me a source for every cost.
+The last Bloom Dental row is a repeat.
+
+The date is our internal deadline for the draft. These are fixed fees in
+USD. Allow one revision if the client supplies final copy and images.
+The offer is open through January 22, 2027. Payment is due 15 days after
+invoicing. Hosting and ongoing maintenance are outside the scope. This
+exercise has no sales tax or discounts. Do not contact anyone, book any
+work, open any websites or spend money.
+
+Notes from the five inquiries
+
+Northline Roofing asked where a homeowner should start after a storm.
+Make the service pages easy to find from the main menu. Include the
+existing quote link on each page and provide a mobile layout.
+
+Bloom Dental wants the booking link visible on the first screen. Keep
+the current appointment system. Refresh the welcome page and explain
+what to bring on a first visit. Use the approved photo set. No patient
+details or intake forms belong on the site.
+
+Harbor Landscape says people struggle to choose which plants suit their
+yards. Show the twelve existing packages in a simple catalog, split by
+light requirements. The client will supply names and care notes.
+
+Oakwood Interiors has finished eight rooms that are missing from its
+portfolio. Give each project its own page. Use a single gallery template
+and keep the client’s room descriptions.
+
+Coastline Electric wants fewer calls going to the wrong team. Ask which
+type of property needs work. Route test submissions to two separate
+offline queues. Exclude any live mail or phone connection.
+
+Direct cost sheet  /  confirmed at 9:03 AM ET
+Each line gives the evidence ID, lead, cost basis and approved total.
+
+E-21 | L-103 | Site map and layouts, 12 hours at $75.00 | $900.00
+E-22 | L-104 | Labor estimate, 16 hours at $65.00 | $1040.00
+E-23 | L-104 | Production assets, fixed fee | $160.00
+E-24 | L-105 | Catalog setup, 20 hours at $75.00 | $1500.00
+E-25 | L-106 | Gallery template and image preparation, fixed fee | $1100.00
+E-26 | L-107 | Intake design and offline testing, 24 hours at $75.00 | $1800.00

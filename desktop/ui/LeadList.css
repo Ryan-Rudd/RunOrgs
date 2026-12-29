@@ -1,0 +1,32 @@
+.biz .lead-check { display:inline-flex; gap:6px; align-items:center; min-height:var(--control); cursor:pointer; font-size:13px; color:var(--muted); }
+.biz .lead-header { display:flex; align-items:center; }
+.biz .lead-header button.ghost { padding:0; min-height:24px; gap:4px; font:inherit; color:inherit; }
+.biz .biz-lead-table [data-col=price] .lead-header,.biz .biz-lead-table [data-col=cost] .lead-header { justify-content:flex-end; }
+.biz .biz-lead-table .lead-identity { display:flex; gap:10px; align-items:center; }
+.biz .lead-identity div { min-width:0; flex:1; }
+.biz .biz-lead-table .lead-identity button.icon { flex-shrink:0; color:var(--muted); }
+.biz .biz-lead-table tbody tr[data-selected=true]>* { background:var(--tint); }
+.biz .lead-review { margin-inline-start:auto; }
+.biz .lead-rule-chip { background:var(--bg); color:var(--muted); font-size:13px; }
+.biz .lead-dialog { width:min(680px,94vw); max-height:90dvh; overflow:auto; }
+.biz .lead-dialog h2 { margin:0; }
+.biz .lead-rule { display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end; }
+.biz .lead-rule .field { flex:1 1 110px; min-width:min(110px,100%); }
+.biz .lead-rule select { width:100%; }
+.biz .lead-batch-rows { max-height:40dvh; overflow:auto; }
+.biz .lead-batch-rows>div { padding:10px; border-bottom:1px solid var(--line); }
+.biz .lead-batch-rows small { margin-top:3px; }
+.lead-context { position:fixed; z-index:55; width:min(230px,94vw); max-height:calc(100dvh - 16px); overflow:auto; border:1px solid var(--line); border-radius:10px; background:var(--paper); padding:6px; box-shadow:0 5px 16px #12130d20; }
+.lead-context strong,.lead-context small { display:block; color:var(--muted); margin:5px 11px; font-size:13px; overflow-wrap:anywhere; }
+.lead-context button { display:flex; justify-content:flex-start; background:transparent; border:none; width:100%; }
+.lead-context button:focus { background:var(--wash); }
+.lead-context hr { border:none; border-top:1px solid var(--line); margin:4px; }
+@container (width < 650px) {
+  .biz-lead-table thead button { display:none; }
+}
+@media(max-width:680px) {
+  .biz .lead-dialog { padding:14px; }
+  .biz .lead-check,.biz .lead-dialog :is(button,input,select),.lead-context button { min-height:44px; }
+  .biz .lead-review { margin:0; }
+  .biz .lead-rule+.lead-rule { padding-top:12px; border-top:1px solid var(--line); }
+}

@@ -1,8 +1,0 @@
-node_modules
-release
-qa
-dist*
-coverage
-test-results
-public
-build

@@ -1,174 +1,36 @@
 {
   "name": "runorgs",
-  "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Desktop workspace for supervising Hermes employees across companies",
-  "main": "dist-electron/main.cjs",
-  "author": "RunOrgs",
-  "license": "Apache-2.0",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Ryan-Rudd/RunOrgs.git"
-  },
-  "bugs": {
-    "url": "https://github.com/Ryan-Rudd/RunOrgs/issues"
-  },
-  "homepage": "https://github.com/Ryan-Rudd/RunOrgs#readme",
+  "description": "RunOrgs local draft workspace",
   "scripts": {
-    "dev": "npm run desktop && concurrently -k \"vite\" \"wait-on http://127.0.0.1:5186 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5186 electron .\"",
-    "preview": "vite",
-    "desktop": "node scripts/desktop.mjs",
-    "build": "npm run typecheck && vite build && npm run desktop",
-    "start": "electron .",
-    "package": "npm run build && electron-builder --dir",
-    "dist": "npm run build && electron-builder",
-    "typecheck": "tsc --noEmit",
-    "lint": "eslint src electron tests",
-    "test": "vitest run --exclude \"website/**\" --exclude \"qa/**\"",
-    "e2e": "npm run build && playwright test",
-    "smoke": "node scripts/desktop-smoke.mjs",
-    "doctor": "node scripts/doctor.mjs",
-    "team": "node scripts/team.mjs",
-    "business:check": "node scripts/check-competitive-research.mjs && node --test scripts/doctor-test.mjs scripts/intelligence-bench-test.mjs scripts/runorgs-bench-test.mjs scripts/runorgs-bench-operations-test.mjs",
-    "business:ui": "node scripts/desktop-business.mjs",
-    "business:challenge": "node scripts/business-challenge.mjs",
-    "business:sales": "node scripts/business-sales.mjs",
-    "business:finance": "node scripts/finance-proof.mjs",
-    "business:teaching": "node scripts/automation-proof.mjs",
-    "business:reliability": "node scripts/competitive-reliability.mjs",
-    "visual": "node scripts/visual.mjs",
-    "docs:media": "node scripts/docs-media.mjs",
-    "notices": "node scripts/third-party-notices.mjs",
-    "daemon": "npm run desktop && node dist-electron/runorgsd.cjs",
-    "smoke:runtime": "node scripts/desktop-runtime.mjs",
-    "benchmark:runtime": "node scripts/runtime-benchmark.mjs",
-    "poc:hermes": "node scripts/hermes-poc.mjs",
-    "test:daemon": "npm run desktop && node scripts/test-daemon.mjs",
-    "smoke:setup": "node scripts/desktop-setup.mjs",
-    "proof:desktop": "node scripts/desktop-proof.mjs",
-    "intelligence:proof": "node scripts/intelligence-proof.mjs",
-    "intelligence:site": "node scripts/intelligence-site.mjs",
-    "intelligence:ui": "node scripts/intelligence-ui.mjs",
-    "intelligence:checks": "node --test scripts/intelligence-bench-test.mjs scripts/runorgs-bench-test.mjs",
-    "intelligence:revision": "node scripts/intelligence-proof.mjs --revision",
-    "intelligence:quality": "node scripts/intelligence-quality.mjs",
-    "intelligence:trial": "node scripts/intelligence-optimize.mjs --synthetic",
-    "bench:judgment": "node scripts/runorgs-bench.mjs ABCDEFGH --all",
-    "computer:build": "docker build -t runorgs-computer:1 infra/computer",
-    "workstation:build": "node scripts/workstation-images.mjs",
-    "workstation:verify": "node scripts/workstation-verify.mjs",
-    "workstation:hire": "node scripts/workstations-hiring.mjs",
-    "workstation:dashboard": "node scripts/computer-dashboard.mjs",
-    "workstation:network": "node scripts/computer-network.mjs",
-    "workstation:requests": "node scripts/workstation-requests.mjs",
-    "workstation:pressure": "node scripts/workstation-pressure.mjs",
-    "workstation:recovery": "node scripts/workstation-recovery.mjs && node scripts/workstation-service-recovery.mjs",
-    "workstation:resume": "node scripts/workstation-service-recovery.mjs --reattach && node scripts/workstation-service-recovery.mjs --sleep",
-    "workstation:benchmark": "node scripts/workstation-benchmark.mjs",
-    "computer:proof": "node scripts/computer-proof.mjs",
-    "computer:recovery": "node scripts/computer-recovery.mjs",
-    "computer:benchmark": "node scripts/computer-benchmark.mjs",
-    "computer:login": "node scripts/computer-login.mjs",
-    "computer:private": "node scripts/computer-private.mjs",
-    "computer:vault": "node scripts/computer-vault.mjs",
-    "computer:apps": "node scripts/computer-apps.mjs",
-    "computer:files": "node scripts/computer-files.mjs",
-    "computer:acceptance": "node scripts/computer-acceptance.mjs"
-  },
-  "dependencies": {
-    "@fontsource-variable/inter": "^6.0.1",
-    "@hookform/resolvers": "^7.0.36",
-    "@radix-ui/react-dropdown-menu": "^2.3.3",
-    "@radix-ui/react-popover": "^1.5.1",
-    "@tanstack/react-query": "^5.109.0",
-    "exceljs": "^4.4.0",
-    "immer": "^11.2.26",
-    "jszip": "^3.10.2",
-    "lucide-react": "^1.96.0",
-    "motion": "^15.0.3",
-    "pdfjs-dist": "^6.5.438",
-    "radix-ui": "^1.10.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-hook-form": "^7.94.0",
-    "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1",
-    "simple-icons": "^16.42.0",
-    "zod": "^4.6.7",
-    "zustand": "^5.1.1"
+    "build:site": "npm --prefix website run build",
+    "test:site": "npm --prefix website test",
+    "build": "vite build --config desktop/vite.config.mjs",
+    "start": "npm run build && electron .",
+    "test": "node --test tests/*.test.mjs",
+    "test:computers": "npm run build && node tests/computer-e2e.mjs",
+    "test:computers:live": "npm run build && node tests/computer-e2e.mjs --live",
+    "test:linux:interactive": "npm run build && node tests/linux-interactive-e2e.mjs",
+    "test:linux:live": "npm run build && node tests/linux-e2e.mjs",
+    "test:e2e": "npm run build && node tests/client.mjs",
+    "package": "npm run build && node scripts/package.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.1",
-    "@tailwindcss/vite": "^4.3.5",
-    "@testing-library/react": "^16.3.3",
-    "@types/node": "^24.19.5",
-    "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.4.0",
-    "concurrently": "^10.1.0",
-    "cross-env": "^10.1.0",
-    "electron": "^44.13.3",
-    "electron-builder": "^26.18.0",
-    "esbuild": "^0.28.2",
-    "eslint": "^10.17.0",
-    "jsdom": "^29.1.1",
-    "prettier": "^3.10.3",
-    "sharp": "^0.35.6",
-    "tailwindcss": "^4.3.5",
-    "typescript": "5.9",
-    "typescript-eslint": "^8.77.0",
-    "vite": "^8.4.6",
-    "vitest": "^5.1.2",
-    "wait-on": "^9.5.1"
+    "@electron/packager": "20.3.1",
+    "@fontsource-variable/inter": "6.0.1",
+    "@types/node": "24.19.5",
+    "electron": "44.13.3",
+    "lucide-react": "1.96.0",
+    "playwright": "1.66.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sharp": "0.35.6",
+    "typescript": "5.9.3",
+    "vite": "8.4.6"
   },
-  "build": {
-    "appId": "com.runorgs.desktop",
-    "productName": "RunOrgs",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "dist/**/*",
-      "dist-electron/*.cjs",
-      "!node_modules/**/*"
-    ],
-    "npmRebuild": false,
-    "mac": {
-      "category": "public.app-category.productivity",
-      "icon": "build/icon.icns",
-      "target": [
-        "zip"
-      ],
-      "extendInfo": {
-        "NSMicrophoneUsageDescription": "Record audio only when you start a voice message."
-      },
-      "identity": "-"
-    },
-    "linux": {
-      "icon": "build/icon.png",
-      "target": [
-        "AppImage"
-      ]
-    },
-    "win": {
-      "icon": "build/icon.png",
-      "target": [
-        "nsis"
-      ]
-    },
-    "extraResources": [
-      "LICENSE",
-      "THIRD_PARTY_NOTICES.txt"
-    ]
-  },
-  "overrides": {
-    "exceljs": {
-      "unzipper": "^0.12.5",
-      "uuid": "^11.1.1"
-    },
-    "minimatch@>=7 <11.0.8": "^11.0.28",
-    "tar@7": "^8.0.2",
-    "semver@>=7 <7.8.6": "^7.8.6"
-  }
+  "version": "1.0.0-alpha.5",
+  "productName": "RunOrgs",
+  "main": "desktop/main.mjs",
+  "license": "Apache-2.0"
 }

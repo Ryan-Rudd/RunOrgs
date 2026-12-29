@@ -15,7 +15,8 @@ body:
       options:
         - Packaged desktop app
         - Desktop development build
-        - Browser preview
+        - Employee Linux desktop
+        - Website
         - Installation, build or tests
     validations:
       required: true
@@ -32,9 +33,9 @@ body:
       label: How can we reproduce it?
       description: Start from a fresh demo workspace when possible.
       placeholder: |
-        1. Open the demo.
-        2. Take control of James Foster's computer.
-        3. Edit a cell and reopen the workbook.
+        1. Choose Try an example.
+        2. Select Review pricing on Home.
+        3. Choose See calculation.
     validations:
       required: true
   - type: textarea

@@ -1,0 +1,31 @@
+*{box-sizing:border-box}body{margin:0;background:#fff;color:#191a18;font:16px/1.52 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;display:flex;height:100vh;flex-direction:column}
+[hidden]{display:none!important}header,#controls,.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,#controls{padding:12px 22px;border-bottom:1px solid #dddeda}header>div,#controls span{flex:1}#controls{background:#f6f6f2;border-top:1px solid #dedfd7;font-size:14px}
+#badge{display:inline-grid;place-items:center;width:32px;height:32px;background:#ac421a;color:#fff;font-weight:650;border-radius:9px;margin-right:7px}
+#role{color:#65675f;margin-left:7px;font-size:15px}#state{font-weight:550;font-size:14px;color:#974015}
+#layout{display:flex;min-height:0;flex:1}aside{width:24%;min-width:180px;max-width:270px;background:#f7f7f4;border-right:1px solid #e2e3de;display:flex;flex-direction:column}
+nav{overflow:auto;padding:4px 12px;flex:1}footer{font-size:13px;padding:18px 12px 18px 24px;color:#63665f}
+button,input,textarea{font:inherit;border-radius:8px;border:1px solid #dadbd7;padding:8px 12px;max-width:100%;background:white;color:inherit}
+button{cursor:pointer;font-size:14px;font-weight:550}button:hover{background:#f3f2ee}button:disabled{cursor:default;opacity:.6}
+button.primary,#return{color:white;background:#23241f;border-color:#23241f}
+nav button{width:100%;text-align:left;border:0;margin-bottom:3px;background:transparent;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;font-size:15px}
+nav button[aria-current]{background:#fff;box-shadow:inset 0 0 0 1px #deded7;color:#923910}
+nav h2{font-size:13px;color:#64675e;margin:22px 0 6px 12px}
+main{flex:1;min-width:0;overflow:auto;padding:clamp(24px,5vw,64px);overflow-wrap:anywhere}
+section{max-width:780px;margin:auto}h1{font-size:30px;line-height:1.25;letter-spacing:-.9px;margin:6px 0 14px;font-weight:640}
+#kind{font-size:15px;color:#a03e15;font-weight:600}
+#source,#saved,p{font-size:15px;color:#595b55;overflow-wrap:anywhere}
+article{margin-top:30px;padding-top:24px;white-space:pre-wrap;font-size:19px;line-height:1.65;border-top:1px solid #e6e7e3}
+textarea{width:100%;resize:vertical;min-height:180px;margin-bottom:12px;line-height:1.55}
+dialog{border:1px solid #dcded5;border-radius:14px;max-width:min(540px,90vw);padding:22px}dialog h2{margin:0}dialog::backdrop{background:#1115}
+:focus-visible{outline:3px solid #aa4214;outline-offset:2px}
+#browser{padding:12px 0;border-bottom:1px solid #e2e3de;font-size:14px}
+#browser details{padding:10px 0 0}#browser summary{cursor:pointer;color:#923910;font-weight:550}
+#options{font:inherit;max-width:65%;padding:9px}#find{width:200px}#load:empty{display:none}
+mark{background:#ffe091}
+@media(prefers-color-scheme:dark){
+ body,button,input,textarea,dialog,nav button[aria-current],select{color:#eeeee8;background:#22231f;border-color:#52544b;color-scheme:dark}
+ header,#controls,aside,article,#browser{border-color:#44453e}
+ #controls,aside,button:hover{background:#30322a}
+ #role,#source,#saved,p,nav h2,footer{color:#c0c2b9}
+ #kind,#state,#browser summary{color:#ffad86}button.primary,#return{background:#ebeee0;color:#181a16}
+}

@@ -1,0 +1,7 @@
+# The Linux image is also built from Windows checkouts.
+desktop/linux/image/*.sh text eol=lf
+desktop/linux/image/*.py text eol=lf
+desktop/linux/image/Dockerfile text eol=lf
+
+# Keep the exported spreadsheet's CRLF records identical to the manual bundle.
+output/pdf/RunOrgs-Coverage.csv -text whitespace=cr-at-eol

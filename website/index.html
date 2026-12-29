@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>RunOrgs — An open-source desktop for running a company with AI employees</title>
+<meta name="description" content="Build a team of AI employees, give them computers, follow an assignment and review their work. Explore a sample company or run RunOrgs on your own infrastructure.">
+<meta property="og:title" content="RunOrgs — A company of one">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<!-- origin -->
+<link rel="icon" href="/icon.svg">
+<link rel="preload" href="/fonts/sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/company.css">
+<link rel="stylesheet" href="/demo.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"RunOrgs","applicationCategory":"BusinessApplication","license":"https://www.apache.org/licenses/LICENSE-2.0","description":"An open-source desktop for supervising AI employees across companies.","url":"https://github.com/Ryan-Rudd/RunOrgs"}</script>
+</head>
+<body>
+<a class="skip" href="/docs/#install">Skip to installation</a>
+<main id="track">
+<div id="stage">
+<div id="environment">
+<picture id="still"><source media="(max-aspect-ratio: 4/5)" srcset="/posters/portrait.webp"><img src="/posters/opening.webp" alt="One orange founder’s chair at an oak desk with an olive tree." fetchpriority="high"></picture>
+<canvas id="world" aria-label="Interactive company office"></canvas>
+</div>
+<div id="tags"></div>
+<header id="bar">
+<a href="#opening" class="brand"><svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 2h14a10 10 0 0 1 4 19.17L30 30h-9.8L10 19.4V30H3zm7 4.2v12l10-6z"/></svg>RunOrgs</a>
+<button id="sound" aria-pressed="false"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span>Sound off</span></button>
+<button id="menuBtn" aria-label="Open menu" aria-haspopup="dialog"><i></i><i></i></button>
+</header>
+<section class="beat on" data-at="0" id="opening">
+<h1>How big can<span class="mobileBr"></span> a company<br class="desktopBr"> of<span class="mobileBr"></span> <em>one</em> become?</h1>
+</section>
+<section class="beat" id="creation" data-at="1" inert>
+<h2>It starts with an idea.</h2>
+<p>Describe your new company or the one you run.</p>
+<div id="setup">
+<div class="deskhead"><img src="/icon.svg" alt="">RunOrgs <small>Interactive demo</small></div>
+<form id="ideaForm">
+<label for="idea">What would you like to build?</label>
+<div class="inputline"><textarea rows="3" id="idea" maxlength="420" required>I want to start a web design agency that finds local businesses with outdated websites, creates proposals and manages projects.</textarea><button class="enter" aria-label="Submit idea">↑</button></div>
+<div class="choices"><button type="button" aria-pressed="true">A web design agency</button><button type="button">An online furniture store</button><button type="button">A commercial cleaning company</button></div>
+</form>
+<div id="plan" hidden></div>
+</div>
+</section>
+<section class="beat left" id="employee" data-at="2" inert>
+<h2>Meet your first <br>employee.</h2>
+<p>Give an AI employee a role, a computer and an objective.</p>
+<div class="ctas"><button class="solid" data-view="profile">Meet Olivia ↗</button><button data-view="computer">View computer</button></div>
+</section>
+<section class="beat left" id="organization" data-at="3" inert>
+<h2>Hire for the work <br>you need done.</h2>
+<p>Choose who does what and who they report to.</p>
+<div class="ctas"><button class="solid" data-view="hire">Hire employee ↗</button><button data-view="people">View team</button></div>
+</section>
+<section class="beat left" id="assignment" data-at="4" inert>
+<div id="ask">
+<h2>What should your company do next?</h2>
+<form id="assign"><textarea aria-label="Company objective" maxlength="350" required rows="4">Find five local businesses that need a better website. Research each business, create personalized proposals and bring them back for my approval.</textarea>
+<button class="solid">Assign objective ↗</button><small>Simulation · No outreach</small></form>
+</div>
+<div id="journey" hidden><small></small><h2></h2><p></p><div class="ctas"><button class="solid"></button><button id="nextTask">Next →</button></div></div>
+</section>
+<section class="beat left" id="applications" data-at="5" inert>
+<h2>Everything your company runs on.</h2>
+<p>Mark a deal won. Watch a project, an invoice and an onboarding task appear.</p>
+<div class="ctas"><button class="solid" data-view="crm">Open CRM ↗</button><button data-view="overview">All apps</button></div>
+</section>
+<section class="beat left" id="control" data-at="6" inert>
+<h2>You decide what happens without you.</h2>
+<p id="pending">Mia wants to launch a $500 campaign. Her limit is $250.</p>
+<div class="ctas"><button class="solid" data-view="approvals">Review request ↗</button><button data-view="activity">Activity</button></div>
+</section>
+<section class="beat left" id="autonomy" data-at="7" inert>
+<h2>Your day ends. <br>Theirs doesn’t.</h2>
+<p>Scheduled work continues while your infrastructure is running.</p>
+<button class="textlink" data-view="activity" id="shift"></button>
+<label id="time"><output>6:45 PM</output><input type="range" aria-label="Review the workday" min="8" max="24" step=".25" value="18.75"><span>8 AM</span><span>Noon</span><span>6 PM</span><span>Midnight</span></label>
+</section>
+<section class="beat" id="software" data-at="8" inert>
+<div id="reveal"><h2>An entire company. One application.</h2>
+<div class="boundary"><div class="deskhead"><img src="/icon.svg" alt=""> RunOrgs <small>Desktop preview</small></div>
+<button class="desktopShot" data-view="actual" aria-label="Inspect the actual desktop"><img loading="lazy" width="1300" height="900" alt="RunOrgs employee desktop dashboard" src="/screens/workstation-dashboard.webp"></button></div>
+<div class="ctas"><button class="solid" data-view="overview">Explore the demo ↗</button><button data-view="actual">Actual desktop</button></div></div>
+<div id="stack" hidden>
+<button data-view="people">Your organization</button>
+<button data-view="profile">AI employees</button>
+<button data-view="crm">Business applications</button>
+<button data-view="computer">Virtual computers</button>
+<button data-view="infrastructure">Models and infrastructure</button>
+<button data-view="knowledge">Your data</button>
+</div><div id="layers" hidden><h2>Your company. <br>Your infrastructure.</h2>
+<p>Self-host RunOrgs. Choose your models and keep your data on your infrastructure.</p>
+<div class="ctas"><button data-view="infrastructure" class="solid">Inspect layers ↗</button><a href="/cloud/">Cloud plans</a></div></div>
+</section>
+<section class="beat" id="finale" data-at="9" inert>
+<h2>What will you build?</h2>
+<p>Start building your company with RunOrgs.</p>
+<div class="ctas"><a class="solid" href="/docs/#install">Get started free ↗</a><a href="https://github.com/Ryan-Rudd/RunOrgs">Explore GitHub ↗</a></div>
+<a class="cloudLink" href="/cloud/">RunOrgs Cloud · Coming soon</a>
+</section>
+<div id="hud"><div id="counter"><span>01 / 01</span><span>Founder</span></div>
+<button id="continue"><svg width="14" height="22" viewBox="0 0 14 22" fill="none" stroke="currentColor"><path d="M7 1v19m-6-6 6 6 6-6"/></svg><span>Scroll to build</span></button>
+<button id="explore" hidden>Explore ＋</button></div>
+<div id="orbit" hidden><button id="resetCamera">Reset camera</button><button class="solid" id="return">Return to story ×</button></div>
+<div id="hint" hidden></div><div id="toast" role="status"></div>
+</div>
+</main>
+<footer><b>RunOrgs</b><span>Open-source software for running a company.</span>
+<nav><a href="/product/">Product</a><a href="/docs/">Documentation</a><a href="/open-source/">Open source</a><a href="https://github.com/Ryan-Rudd/RunOrgs">Star on GitHub ↗</a><a href="https://github.com/Ryan-Rudd/RunOrgs/issues">Community</a><a href="/cloud/">Cloud</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a></nav></footer>
+<dialog id="nav" aria-label="Site navigation">
+<button class="exit" aria-label="Close menu">×</button>
+<div><small>Chapters</small><nav></nav></div>
+<div class="resources"><small>RunOrgs</small><a href="/product/">Product</a><a href="/open-source/">Open source</a><a href="/docs/">Documentation</a><a href="/cloud/">Cloud · Planned</a><a href="https://github.com/Ryan-Rudd/RunOrgs">GitHub ↗</a><a href="/docs/#install" class="solid">Get started free ↗</a><button id="reset">Reset sample company</button></div></dialog>
+<dialog id="demo" aria-label="RunOrgs interactive preview"><button class="exit" aria-label="Close preview">×</button><div id="app"></div></dialog>
+<noscript><style>#track{height:auto}#bar button,#continue{display:none}</style><a href="/product/">Explore RunOrgs</a> · <a href="/docs/#install">Installation</a></noscript>
+<script type="module" src="/src/main.ts"></script>
+</body></html>

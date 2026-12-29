@@ -1,0 +1,120 @@
+.setup-welcome.narrow {
+  max-width: 572px;
+  margin: clamp(32px, 15vh, 156px) auto 32px;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.setup-welcome h1 {
+  font-size: clamp(26px, 3.5vw, 34px);
+  letter-spacing: -.04em;
+  line-height: 1.18;
+  margin: 0 0 10px;
+}
+.setup-welcome h1:focus, .setup-import:focus {outline: none}
+.setup-welcome p, .setup-import p {margin: 0; line-height: 1.5}
+.setup-welcome .notice {margin-top: 20px;}
+.setup-welcome form {gap: 24px}
+.setup-welcome form input, .setup-welcome form textarea {width: 100%}
+.setup-welcome .field .muted {font-weight: 400}
+.setup-welcome form .between {gap: 12px}
+.setup-options {margin: 28px 0 16px; display: grid; gap: 12px;}
+.setup-options .setup-choice {
+  width: 100%; text-align: left;
+  display: grid; grid-template-columns: 42px 1fr 18px; align-items: center;
+  padding: 20px; gap: 16px;
+  background: var(--paper);
+  border: 1px solid var(--line); border-radius: 10px; white-space: normal;
+  height: auto; color: var(--ink); line-height: 1.4;
+  transition: border-color .12s;
+}
+.setup-options .setup-choice:is(:hover,:focus-visible) {border-color: var(--accent)}
+.setup-mark {
+  color: var(--muted); background: var(--bg); display: grid; place-items: center;
+  width: 42px; height: 42px; border-radius: 10px;
+}
+.setup-choice:first-child .setup-mark, .setup-choice:is(:hover,:focus-visible) .setup-mark {
+  color: var(--accent); background: var(--tint);
+}
+.setup-choice strong {display: block; font-size: 16px; font-weight: 600; letter-spacing: -.018em;}
+.setup-choice small {display: block; margin-top: 4px; color: var(--muted); font-size: 14px; font-weight: 400; line-height: 1.5}
+.setup-choice > svg {color: var(--muted);}
+.setup-import {overflow-wrap: anywhere; font-variant-numeric: tabular-nums;}
+.setup-import > *, .setup-import .stack, .setup-welcome .field {min-width: 0}
+.setup-import .narrow {width: 100%; margin: 32px auto;}
+.setup-import .between {gap: 12px}
+.setup-import h1 {margin: 0 0 6px;}
+.setup-import .setup-drop {
+  background: var(--paper);
+  border: 1px dashed color-mix(in srgb, var(--muted) 65%, transparent);
+  border-radius: 10px;
+  padding: 36px 20px;
+  display: flex; flex-direction: column; align-items: center;
+  gap: 16px; text-align: center; margin: 8px 0;
+}
+.setup-drop > svg {color: var(--accent)}
+.setup-drop strong {font-size: 17px}
+.setup-drop p {font-size: 13px; margin-top: 4px}
+.setup-drop.is-drag {background: var(--tint); border-color: var(--accent)}
+.setup-explain {font-size: 14px; line-height: 1.5; border-inline-start: 2px solid var(--line); padding-inline-start: 14px}
+.setup-explain p {color: var(--muted); margin: 3px 0 0}
+.setup-welcome .setup-error {margin-top: 16px}
+.setup-error {color: var(--danger); overflow-wrap: anywhere}
+.setup-history {margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line)}
+.setup-history h2 {display: flex; gap: 8px; align-items: center; margin: 0}
+.setup-history summary, .setup-lead summary {cursor: pointer; font-size: 14px; padding-block: 10px}
+.setup-history details > div {padding: 12px 0}
+.setup-affected {max-height: 160px; overflow: auto; font-size: 13px}
+.setup-map, .setup-rows {background: var(--paper); border: 1px solid var(--line); border-radius: 10px;}
+.setup-map > div {
+  display: grid; grid-template-columns: minmax(110px, .7fr) minmax(140px, 1fr) 1.5fr;
+  align-items: center; gap: 16px; padding: 6px 16px;
+  font-size: 14px; min-height: 44px;
+}
+.setup-map > div + div, .setup-rows > details + details {border-top: 1px solid var(--line)}
+.setup-map label {font-weight: 500}
+.setup-import .setup-map-head {font-size: 13px;}
+.setup-map select {width: 100%; min-width: 0}
+.setup-map .setup-cell {color: var(--muted); max-height: 68px; overflow: auto; white-space: pre-wrap}
+.setup-counts {display: flex; flex-wrap: wrap; gap: 8px}
+.setup-counts button[aria-pressed=true] {background: var(--tint); color: var(--accent); border-color: currentColor}
+.setup-rows .setup-lead {padding: 0 16px}
+.setup-lead summary {
+  display: grid; grid-template-columns: 48px 1fr auto minmax(90px,auto) 10px;
+  align-items: baseline; gap: 12px; min-height: 44px; line-height: 1.5;
+}
+.setup-lead summary::-webkit-details-marker {display: none}
+.setup-lead summary::after {
+  content: ''; justify-self: center; width: 6px; height: 6px;
+  border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted);
+  transform: rotate(45deg); align-self: center;
+}
+.setup-lead[open] summary::after {transform: rotate(225deg)}
+.setup-lead summary strong {font-size: 13px; text-align: right; font-weight: 500}
+.setup-lead-skipped, .setup-prices {color: var(--muted)}
+.setup-lead-rejected strong, .setup-lead-conflict strong {color: var(--danger)}
+.setup-lead .stack {font-size: 14px; padding: 10px 0 20px 60px}
+.setup-data {margin: 0; display: grid; grid-template-columns: 120px 1fr; gap: 8px}
+.setup-data dt {color: var(--muted)}
+.setup-data dd {margin: 0; white-space: pre-wrap;}
+.setup-check {display: flex; align-items: baseline; gap: 8px}
+.setup-check input {flex: none}
+@media (max-width: 860px) {
+  .setup-import .setup-map-head {display: none}
+  .setup-map > div {grid-template-columns: minmax(78px,.7fr) minmax(0,1.2fr); gap: 6px 12px; padding: 10px 14px}
+  .setup-map .setup-cell {grid-column: 1 / -1; font-size: 13px}
+  .setup-lead .stack {padding-left: 0}
+}
+@media (max-width: 560px) {
+  .setup-welcome.narrow {margin-top: 28px}
+  .setup-options .setup-choice {padding: 16px 12px; gap: 10px; grid-template-columns: 36px 1fr 16px}
+  .setup-mark {width: 36px; height: 36px}
+  .setup-lead summary {grid-template-columns: 1fr auto 10px; gap: 4px 12px}
+  .setup-lead summary > span:first-child {grid-column: span 3; font-size: 12px}
+  .setup-lead summary .setup-prices {grid-row: 3; grid-column: span 3}
+  .setup-data {grid-template-columns: 1fr; gap: 3px}
+  .setup-data dd {margin-bottom: 5px}
+  .setup-import .narrow {margin: 0 auto}
+}
+@media (prefers-reduced-motion: reduce) {
+  .setup-options .setup-choice {transition: none}
+}

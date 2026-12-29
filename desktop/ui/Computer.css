@@ -1,0 +1,9 @@
+.computers{gap:22px}
+.computers .machine-status{margin-top:6px;display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)}
+.computers .pulse{width:8px;height:8px;border-radius:100%;background:var(--muted)}.computers .pulse.on{background:#418052}
+.computers summary{font-weight:580;font-size:15px}.computers .screen{overflow:hidden;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
+.computers .screen>.between{padding:8px 14px;gap:6px}.computers .screen .row{gap:5px}.computers .screen button{padding:5px 9px}
+.computers .glass{overflow:auto;background:#dbdbd6;max-height:68vh;min-height:130px}
+.computers .glass img{display:block;margin:auto}.computers .glass p{padding:32px;color:#393d38}
+.computers .glass:focus-visible{outline-offset:-3px}.computers .ledger-line{margin-block:-6px}
+@media(max-width:600px){.computers .row{gap:6px}.computers .screen button{min-height:40px}}

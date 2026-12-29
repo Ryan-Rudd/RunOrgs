@@ -31,3 +31,10 @@ infra/secrets/
 *.vmdk
 *.raw
 __pycache__/
+
+# Local document production
+/tmp/
+
+# Local design briefs and editor preferences
+/.impeccable.md
+/RunOrgs-Website-Prompt*.md

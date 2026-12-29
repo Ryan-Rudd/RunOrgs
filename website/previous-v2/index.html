@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head>@head</head><body>
+<header>
+<a class="logo" aria-label="RunOrgs home" href="#home"><svg viewBox="0 0 32 32" fill="currentColor"><path fill-rule="evenodd" d="M3 2h14a10 10 0 0 1 4 19.17L30 30h-9.8L10 19.4V30H3zm7 4.2v12l10-6z"/></svg></a>
+<nav><a href="#brief">Story</a><a href="/screens/workstation-dashboard.webp" data-panel="computers">Computers</a><a href="@repo/tree/main/docs">Docs</a></nav>
+<div class="right"><a class="midInstall" href="/install.html" data-panel="install">Run locally ↗</a>
+<a class="pill git" href="@repo" data-event="github_star_click" aria-label="Star on GitHub"><svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M12 .6a11.7 11.7 0 0 0-3.7 22.8c.58.11.8-.25.8-.56l-.02-2.18c-3.25.71-3.94-1.38-3.94-1.38-.53-1.35-1.3-1.71-1.3-1.71-1.06-.73.08-.71.08-.71 1.18.08 1.8 1.2 1.8 1.2 1.04 1.79 2.74 1.27 3.41.98.1-.76.41-1.27.75-1.56-2.6-.3-5.33-1.3-5.33-5.78 0-1.28.46-2.32 1.21-3.14-.12-.3-.52-1.49.12-3.1 0 0 .99-.31 3.22 1.2a11 11 0 0 1 5.86 0c2.23-1.51 3.22-1.2 3.22-1.2.64 1.61.24 2.8.12 3.1.75.82 1.2 1.86 1.2 3.14 0 4.5-2.73 5.48-5.34 5.77.42.36.8 1.07.8 2.16v3.2c0 .31.21.68.81.56A11.7 11.7 0 0 0 12 .6"/></svg><span>Star on GitHub</span><i>↗</i></a></div>
+</header>
+<main id="track">
+<div class="stage">
+<section id="home" class="scene">
+<h1>RunOrgs</h1>
+<a class="portrait" href="#brief" aria-label="Pull the paper to follow the assignment"><img draggable="false" fetchpriority="high" src="/tray/0.webp" srcset="/tray/m0.webp 832w, /tray/0.webp 1536w" sizes="(max-width:700px) 110vw, 65vw" width="1536" height="1344" alt="RunOrgs assignment tray with a clipped brief"></a>
+<div class="promise"><p>An open-source desktop for your AI team.</p>
+<a class="pill" href="/install.html" data-panel="install">Run locally <i>↗</i></a></div>
+<a class="cue" href="#brief" aria-label="Follow the assignment"></a>
+</section>
+<div id="film" aria-hidden="true"></div>
+<section id="brief" class="scene">
+<div class="split">
+<div><h2>Give it <br>one job.</h2><a class="link" href="@repo#from-a-request-to-a-draft" data-panel="request">Original request ↗</a></div>
+<article class="paper">
+<div class="stamp"><img src="/icon.svg" width="23" height="23" alt=""> Fieldwork Press <small>01 / 03</small></div>
+<p>Check example.org. Draft an email quoting <em>one sentence.</em></p>
+<a data-panel="eleanor" href="/screens/hermes-delegation.webp"><img src="/screens/hermes-delegation-detail.webp" width="1146" height="336" alt="Eleanor delegated the assignment to Robin and Sam. Inspect the original desktop."></a>
+</article></div>
+</section>
+<section id="team" class="scene">
+<div class="cast"><h2>Follow <br>the work.</h2>
+<a href="/screens/hermes-delegation.webp" data-panel="eleanor"><b>Eleanor</b> Assigns <i>↗</i></a>
+<a href="/screens/hermes-live.webp" data-panel="robin"><b>Robin</b> Checks the source <i>↗</i></a>
+<a href="/screens/hermes-unsent.webp" data-panel="sam"><b>Sam</b> Drafts <i>↗</i></a>
+</div>
+<img class="still" width="1536" height="1344" src="/tray/46.webp" loading="lazy" alt="Three separated trays for assignment, source and draft.">
+</section>
+<section id="review" class="scene">
+<div class="review">
+<h2>What would you cut?</h2>
+<small>Requested · One sentence</small>
+<div class="quote"><button aria-pressed="false">This domain is for use in documentation examples without needing permission.</button> <button aria-pressed="false">This is not a service; avoid relying on it for testing and monitoring purposes.</button></div>
+<div class="answer"><span aria-live="polite">Sam quoted two.</span> <button class="link" hidden>Undo</button></div>
+<div class="actions"><a class="link" href="/screens/hermes-live.webp" data-panel="compare">Compare with source ↗</a><a class="link" href="/screens/hermes-unsent.webp" data-panel="sam">Original review ↗</a></div>
+<small>Interactive replay · Nothing is sent</small>
+</div>
+</section>
+<section id="finish" class="scene">
+<div class="closing"><h2>Your team.<br>Your call.</h2>
+<div class="actions"><a class="pill" href="/install.html" data-panel="install">Run locally <i>↗</i></a>
+<a class="link" href="@repo" data-event="github_star_click">Star on GitHub ↗</a></div></div>
+<img class="still" width="1536" height="1344" loading="lazy" src="/tray/94.webp" alt="The closed assignment tray">
+<footer><a href="#home" id="replay">Replay ↑</a><a href="@repo/tree/main/docs">Docs</a><a href="@repo/blob/main/CONTRIBUTING.md">Contribute</a><a href="@repo/blob/main/SECURITY.md">Security</a><a href="@repo/blob/main/LICENSE">Apache 2.0</a></footer>
+</section>
+</div>
+</main>
+<nav class="rail" aria-label="Chapters"><a href="#brief" aria-label="Brief"></a><a href="#team" aria-label="Team"></a><a href="#review" aria-label="Review"></a><a href="#finish" aria-label="Finish"></a></nav>
+<dialog id="panel" aria-labelledby="panelTitle"><button class="close" aria-label="Close">×</button><div id="content"></div></dialog>
+<template id="install">@setup</template>
+</body></html>

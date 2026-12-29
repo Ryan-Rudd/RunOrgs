@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>RunOrgs</title>
+  <defs>
+    <linearGradient id="paper" x1="0" y1="0" x2=".12" y2="1">
+      <stop stop-color="#fffefa"/>
+      <stop offset="1" stop-color="#f7f4ed"/>
+    </linearGradient>
+    <linearGradient id="ink" x1=".15" y1="0" x2=".7" y2="1">
+      <stop stop-color="#e75a1a"/>
+      <stop offset="1" stop-color="#ba390c"/>
+    </linearGradient>
+    <path id="tile" d="M512 100c214 0 321 0 366 81 46 74 46 135 46 331s0 257-46 331c-45 81-152 81-366 81S191 924 146 843c-46-74-46-135-46-331s0-257 46-331C191 100 298 100 512 100Z"/>
+  </defs>
+  <use href="#tile" y="9" fill="#43240f" opacity=".12"/>
+  <use href="#tile" fill="url(#paper)" stroke="#dedad2" stroke-width="4"/>
+  <path fill="url(#ink)" fill-rule="evenodd" d="M282 274a12 12 0 0 1 12-12h242c132 0 207 73 207 174 0 86-47 144-123 167l143 141a10 10 0 0 1-7 17H594a23 23 0 0 1-16-7L432 603v146a12 12 0 0 1-12 12H294a12 12 0 0 1-12-12Zm150 71a10 10 0 0 0-15 9v181a10 10 0 0 0 15 9l155-91a10 10 0 0 0 0-17Z"/>
+</svg>
